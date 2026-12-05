@@ -229,6 +229,12 @@ local SEC_PARKING = { id = "parking", label = "UI_MinidoracatMiniMap_Parking", i
     master = { label = "UI_MinidoracatMiniMap_Parking", members = LM.parking, tooltip = MapRows.TIP },
     maps = { { label = MapRows.SHOW_ON, cells = LM.parking } },
 }
+-- 加油機：同停車場（MinidoracatMiniMapPumps.lua 的內部 provider 讀「顯示在」兩格）。框架沒有加油機圖示，
+-- 分類圖示用本 MOD 的彩色方牌；掛在 MapRows 不開新的 chunk local（同 ROADS）
+MapRows.PUMPS = { id = "pumps", label = "UI_MinidoracatMiniMap_Pumps", iconTex = "media/ui/poi_icons/color/poi_pump.png",
+    master = { label = "UI_MinidoracatMiniMap_Pumps", members = LM.pumps, tooltip = MapRows.TIP },
+    maps = { { label = MapRows.SHOW_ON, cells = LM.pumps } },
+}
 local SEC_ZOMBIE = { id = "zombie", label = "UI_MinidoracatMiniMap_SecZombie", icon = "skull",
     gate = "AllowZombieDots",
     -- 「顯示在」兩格：世界地圖（M）與小地圖獨立；風格/顏色/篩選共用小地圖設定
@@ -397,7 +403,7 @@ local SEC_MAPPACK = { id = "mappack", label = "UI_MinidoracatMiniMap_SecMapPack"
 local SEC_ADMIN = { id = "admin", label = "UI_MinidoracatMiniMap_SecAdmin", icon = "shieldCheck" }
 -- 自訂道路排在其他玩家標記之後：單機緊接「玩家與導航」，多人時其他玩家標記仍緊接玩家
 local LAYER_SECTIONS = { SEC_BASE, SEC_PLACES, SEC_REMOTE, MapRows.ROADS, MapRows.SKETCH, SEC_POI, SEC_PARKING,
-    SEC_ZOMBIE, SEC_ANIMALS, SEC_VEHICLES, SEC_SAFEHOUSE }
+    MapRows.PUMPS, SEC_ZOMBIE, SEC_ANIMALS, SEC_VEHICLES, SEC_SAFEHOUSE }
 local WINDOW_SECTIONS = { SEC_WINDOW, SEC_PERF }
 
 local function adminSectionEligible(pn)
@@ -1810,6 +1816,8 @@ local function addNotes(ctx, sec)
         addNote(ctx, getText("UI_MinidoracatMiniMap_RemoteAuthorsNote"))
     elseif sec == SEC_PARKING then
         addNote(ctx, getText("UI_MinidoracatMiniMap_ParkingHow"))
+    elseif sec == MapRows.PUMPS then
+        addNote(ctx, getText("UI_MinidoracatMiniMap_PumpHow"), nil, nil)
     elseif sec == MapRows.ROADS then
         -- 這個分類只管顯示；翻設定找道路的人要在這裡看到怎麼建立（設計稿 minimap-roads-entry-1025 主張 2.3）
         addNote(ctx, getText("UI_MinidoracatMiniMap_RoadHow"))

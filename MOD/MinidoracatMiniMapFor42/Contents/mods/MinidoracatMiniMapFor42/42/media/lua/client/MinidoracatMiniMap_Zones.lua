@@ -475,7 +475,7 @@ local function zoneFrame(inner)
     f.acx, f.acy = acx, acy
     f.p0x, f.p0y, f.sxx, f.sxy, f.syx, f.syy = deriveAffine(mapAPI, acx, acy)
     f.ppx, f.ppy, f.pdist2, f.zdist2, f.poiBlocked, f.zoneBlocked = distGateParams(inner)
-    -- 「顯示在」這張地圖的格（Core.LAYER_MAPS）：provider.layer＝內部 provider 的圖層名（poi／parking），
+    -- 「顯示在」這張地圖的格（Core.LAYER_MAPS）：provider.layer＝內部 provider 的圖層名（poi／parking／pumps），
     -- 外部 provider 一律是自訂區域（zones）。表重用、不每幀配置
     local on = f.layerOn
     if not on then
@@ -485,6 +485,7 @@ local function zoneFrame(inner)
     local surface = inner == ISWorldMap_instance and "world" or "mini"
     on.poi = Core.layerOn("poi", surface)
     on.parking = Core.layerOn("parking", surface)
+    on.pumps = Core.layerOn("pumps", surface)
     on.zones = Core.layerOn("zones", surface)
     f.tok = tok -- 最後才標記：中途拋錯的半套不會被同幀其他 pass 沿用
     return f

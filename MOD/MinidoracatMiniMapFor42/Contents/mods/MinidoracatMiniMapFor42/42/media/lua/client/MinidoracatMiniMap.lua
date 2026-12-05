@@ -175,7 +175,7 @@ end
 -- 未來多 addon。⚠ 主 MOD 端勿以「provider 數」動態隱藏已註冊的母開關——會產生
 -- 雙向幽靈（玩家關過的 ini 值被靜默翻回顯示、日後第二個 addon 裝上時又復活——
 -- codex review 裁決）；要不要母開關由 addon 端「傳或不傳」靜態決定。
--- 選配第四參 internal：本體內部 provider 傳 Core.LAYER_MAPS 的圖層名（"poi"／"parking"），
+-- 選配第四參 internal：本體內部 provider 傳 Core.LAYER_MAPS 的圖層名（"poi"／"parking"／"pumps"），
 -- 不受自訂區域的開關連坐、由該圖層的「顯示在」格與自家開關控制；外部 addon 一律省略
 -- （受自訂區域「顯示在」兩格）。internal 必須整表替換、不原地改表：_Zones.lua 的候選快取與
 -- 衍生清單只在回傳表換了才重建。
@@ -895,6 +895,9 @@ Core.LAYER_MAPS = {
     parking = { layer = true,
         { id = "ParkingLayer", label = "UI_MinidoracatMiniMap_ParkingLayer", default = true, on = true },
         { id = "WMParkingLayer", label = "UI_MinidoracatMiniMap_WMParkingLayer", default = true, on = true } },
+    pumps = { layer = true,
+        { id = "PumpLayer", label = "UI_MinidoracatMiniMap_PumpLayer", default = true, on = true },
+        { id = "WMPumpLayer", label = "UI_MinidoracatMiniMap_WMPumpLayer", default = true, on = true } },
     zones = { layer = true,
         { id = "ZoneLayer", label = "UI_MinidoracatMiniMap_ZoneLayer", default = true, on = true },
         { id = "WMZoneLayer", label = "UI_MinidoracatMiniMap_WMZoneLayer", default = true, on = true } },
@@ -1307,6 +1310,11 @@ if PZAPI and PZAPI.ModOptions then
     modOptions:addTickBox("ParkingLayer", "UI_MinidoracatMiniMap_ParkingLayer", true,
         "UI_MinidoracatMiniMap_ParkingLayer_tooltip")
     modOptions:addTickBox("WMParkingLayer", "UI_MinidoracatMiniMap_WMParkingLayer", true,
+        "UI_MinidoracatMiniMap_WMCell_tooltip")
+    -- 加油機圖層（兩格預設開；繪製與 provider 在 MinidoracatMiniMapPumps.lua，跟 POI 同一道距離閘）
+    modOptions:addTickBox("PumpLayer", "UI_MinidoracatMiniMap_PumpLayer", true,
+        "UI_MinidoracatMiniMap_PumpLayer_tooltip")
+    modOptions:addTickBox("WMPumpLayer", "UI_MinidoracatMiniMap_WMPumpLayer", true,
         "UI_MinidoracatMiniMap_WMCell_tooltip")
     -- 20 類別勾選（預設全開）：ORDER 定順序，逐鍵到 CATEGORIES 取 nameKey，缺鍵略過。
     local poiCats = MinidoracatMiniMapPOICategories and MinidoracatMiniMapPOICategories.CATEGORIES

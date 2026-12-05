@@ -263,31 +263,34 @@ end
 -- A4-1b：「顯示在」兩格依表面判（小地圖 inner／世界地圖＝ISWorldMap_instance）；外部 provider 吃自訂區域兩格，
 -- 內部 provider 吃自己那層（layer），世界地圖另看「MiniMap 圖層」按鈕（WMLayers）
 do
-    local calls = { poi = 0, park = 0, ext = 0 }
+    local calls = { poi = 0, park = 0, pump = 0, ext = 0 }
     zone.addProvider("poi", function() calls.poi = calls.poi + 1; return visibleZone() end, true, "poi")
     zone.addProvider("park", function() calls.park = calls.park + 1; return visibleZone() end, true, "parking")
+    zone.addProvider("pump", function() calls.pump = calls.pump + 1; return visibleZone() end, true, "pumps")
     zone.addProvider("ext", function() calls.ext = calls.ext + 1; return visibleZone() end)
     local function run(surfaceWorld)
-        calls.poi, calls.park, calls.ext = 0, 0, 0
+        calls.poi, calls.park, calls.pump, calls.ext = 0, 0, 0, 0
         local inner = makeInner()
         ISWorldMap_instance = surfaceWorld and inner or nil
         zone.fill(inner)
         ISWorldMap_instance = nil
-        return calls.poi, calls.park, calls.ext
+        return calls.poi, calls.park, calls.ext, calls.pump
     end
     zone.setBoolOverride("PoiIcons", false) -- 資源點只關小地圖
     zone.setBoolOverride("WMZoneLayer", false) -- 自訂區域只關世界地圖
-    local p, k, e = run(false)
-    assert(p == 0 and k == 1 and e == 1, "小地圖：資源點那格關＝不畫，停車場與自訂區域照畫")
-    p, k, e = run(true)
-    assert(p == 1 and k == 1 and e == 0, "世界地圖：資源點照畫，自訂區域的世界地圖格關＝不畫")
+    zone.setBoolOverride("PumpLayer", false) -- 加油機只關小地圖
+    local p, k, e, g = run(false)
+    assert(p == 0 and k == 1 and e == 1 and g == 0, "小地圖：資源點與加油機那格關＝不畫，停車場與自訂區域照畫")
+    p, k, e, g = run(true)
+    assert(p == 1 and k == 1 and e == 0 and g == 1, "世界地圖：資源點與加油機照畫，自訂區域的世界地圖格關＝不畫")
     zone.setBoolOverride("WMLayers", false)
-    p, k, e = run(true)
-    assert(p == 0 and k == 0 and e == 0, "世界地圖收起地圖圖層＝三者都不畫")
+    p, k, e, g = run(true)
+    assert(p == 0 and k == 0 and e == 0 and g == 0, "世界地圖收起地圖圖層＝四者都不畫")
     p, k, e = run(false)
     assert(k == 1 and e == 1, "收起地圖圖層只管世界地圖，小地圖照畫")
     zone.setBoolOverride("PoiIcons", nil)
     zone.setBoolOverride("WMZoneLayer", nil)
+    zone.setBoolOverride("PumpLayer", nil)
     zone.setBoolOverride("WMLayers", nil)
     zone.clearProviders()
     zone.resetLogs()

@@ -18,6 +18,7 @@ if not (WorldMapOptions and ISTickBox) then return end
 -- OTHERS 不是圖層、不受總開關影響（同世界地圖 prerender wrap 的分法）
 local LAYERS = {
     { "poi", "UI_MinidoracatMiniMap_SecPOI" }, { "parking", "UI_MinidoracatMiniMap_Parking" },
+    { "pumps", "UI_MinidoracatMiniMap_Pumps" },
     { "zones", "UI_MinidoracatMiniMap_SecZones" }, { "zombie", "UI_MinidoracatMiniMap_SecZombie" },
     { "wild", "UI_MinidoracatMiniMap_RowWild" }, { "livestock", "UI_MinidoracatMiniMap_RowLivestock" },
     { "vehicles", "UI_MinidoracatMiniMap_SecVehicles" }, { "safehouse", "UI_MinidoracatMiniMap_SecSafehouse" },

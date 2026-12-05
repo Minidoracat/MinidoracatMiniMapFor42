@@ -89,7 +89,7 @@ chunk()
 print = realPrint
 local R = MinidoracatMiniMapResourceAPI
 check(type(R) == "table", "R0 MinidoracatMiniMapResourceAPI 在檔尾發布")
-eq(R.resourceApiVersion, 4, "R0 resourceApiVersion")
+eq(R.resourceApiVersion, 5, "R0 resourceApiVersion")
 
 --------------------------------------------------------------------------------
 -- R1-R4 房間資料：分類、落點、外框、大小寫、世界還沒載入
@@ -328,8 +328,8 @@ check(#conv.zones() == 2 and conv.zones()[1].category == "police", "P10 小地�
 -- M 地圖資源（v3）：registerMapResources、照地圖優先序過濾、別名、停車場
 --------------------------------------------------------------------------------
 local Res = MinidoracatMiniMapResources
-check(type(Res) == "table" and type(Res.minimapEntries) == "function" and type(Res.parkingEntries) == "function",
-    "M0 內部合併清單（資源點、停車場）在檔尾發布")
+check(type(Res) == "table" and type(Res.minimapEntries) == "function" and type(Res.parkingEntries) == "function"
+    and type(Res.pumpEntries) == "function", "M0 內部合併清單（資源點、停車場、加油機）在檔尾發布")
 check(type(R.registerMapResources) == "function", "M0 registerMapResources")
 
 printed = {}
@@ -338,11 +338,13 @@ local okA, whyA = R.registerMapResources("", { mapMod = "A", mapDir = "A", cells
 local okB, whyB = R.registerMapResources("Pack", { mapMod = "A", cells300 = {} })
 local okC, whyC = R.registerMapResources("Pack", { mapMod = "A", mapDir = "A", cells300 = {}, poi = 5 })
 local okD, whyD = R.registerMapResources("Pack", { mapMod = "A", mapDir = "A", cells300 = {}, parking = "x" })
+local okE, whyE = R.registerMapResources("Pack", { mapMod = "A", mapDir = "A", cells300 = {}, pumps = "x" })
 print = realPrint
 check(okA == false and whyA == "badowner", "M1 owner 是空字串：false, badowner")
 check(okB == false and whyB == "badspec", "M1 缺 mapDir：false, badspec")
 check(okC == false and whyC == "badspec", "M1 poi 不是表：false, badspec")
 check(okD == false and whyD == "badspec", "M1 parking 不是表：false, badspec")
+check(okE == false and whyE == "badspec", "M1 pumps 不是表：false, badspec")
 eq(#printed, 2, "M1 參數錯只 log、不丟錯；同一個 owner 的 badspec 只印一次")
 
 -- 原版：(0,0)、(1,0) 兩格；(2,0) 原版不擁有（地圖邊緣），但沒有別的地圖擁有時引擎照樣留下
@@ -359,6 +361,13 @@ MinidoracatMiniMapParkingData = {
     { rn = 1, r = { { x = 750, y = 10, w = 5, h = 10 } }, b = { x = 750, y = 10, w = 5, h = 10 } },
     count = 3,
 }
+-- 加油機也是同一套格子規則（錨點＝b 的左上角）：(0,0)、(1,0)、(2,0) 各一處
+MinidoracatMiniMapPumpData = {
+    { n = 1, r = { { x = 160, y = 10, w = 1, h = 2 } }, b = { x = 160, y = 10, w = 1, h = 2 } },
+    { n = 1, r = { { x = 460, y = 10, w = 1, h = 2 } }, b = { x = 460, y = 10, w = 1, h = 2 } },
+    { n = 1, r = { { x = 760, y = 10, w = 1, h = 2 } }, b = { x = 760, y = 10, w = 1, h = 2 } },
+    count = 3,
+}
 check(R.registerMapResources("Pack", { mapMod = "Frogtown", mapDir = "Frogtown", cells300 = { 1, 0 },
     poi = {
         { cat = "prison", rn = 1, r = { { x = 355, y = 55, w = 3, h = 3 } }, b = { x = 350, y = 50, w = 10, h = 10 } },
@@ -368,6 +377,11 @@ check(R.registerMapResources("Pack", { mapMod = "Frogtown", mapDir = "Frogtown",
     parking = {
         { rn = 1, r = { { x = 380, y = 10, w = 5, h = 10 } }, b = { x = 380, y = 10, w = 5, h = 10 }, i = 1 },
         { rn = 1, r = { { x = 1080, y = 10, w = 5, h = 10 } }, b = { x = 1080, y = 10, w = 5, h = 10 }, i = 1 },
+        count = 2,
+    },
+    pumps = {
+        { n = 1, r = { { x = 390, y = 10, w = 1, h = 2 } }, b = { x = 390, y = 10, w = 1, h = 2 } },
+        { n = 1, r = { { x = 1090, y = 10, w = 1, h = 2 } }, b = { x = 1090, y = 10, w = 1, h = 2 } },
         count = 2,
     },
     aliases = { Teshuyaopin = "medical", policeoffice = "prisoncells", Foo = "nothere" },
@@ -392,6 +406,12 @@ local function parkingXs()
     for i = 1, data.count do xs[i] = data[i].b.x end
     return table.concat(xs, ",")
 end
+local function pumpXs()
+    local data = Res.pumpEntries()
+    local xs = {}
+    for i = 1, data.count do xs[i] = data[i].b.x end
+    return table.concat(xs, ",")
+end
 local function newWorld(d, m)
     dirs, mods = d, m
     grid = newGrid({})
@@ -404,6 +424,7 @@ local xsM3 = entryXs()
 print = realPrint
 eq(xsM3, "350,1000,100,710", "M3 Frogtown 排前面：它擁有的 (1,0) 藏掉原版那筆；沒人擁有的格子兩邊都留")
 eq(parkingXs(), "380,1080,150,750", "M3 停車場同一套地圖優先序：Frogtown 的 (1,0) 藏掉原版那區")
+eq(pumpXs(), "390,1090,160,760", "M3 加油機同一套地圖優先序：Frogtown 的 (1,0) 藏掉原版那處")
 do
     -- poi_blocks.json 匯出靠 spans 分出原版與地圖 MOD：照地圖優先序接成連續區段、被藏的那筆不在任何區段
     local spans, entries = Res.minimapSpans()
@@ -416,10 +437,10 @@ end
 local reportLine, aliasWarn = false, 0
 for i = 1, #printed do
     if printed[i]:find("Frogtown 2; Muldraugh, KY 2 (1 hidden by map priority)", 1, true)
-        and printed[i]:find("4 parking areas", 1, true) then reportLine = true end
+        and printed[i]:find("4 parking areas, 4 pump sites", 1, true) then reportLine = true end
     if printed[i]:find("of map dir 'Frogtown' ignored", 1, true) then aliasWarn = aliasWarn + 1 end
 end
-check(reportLine, "M3 建好時印一行各地圖筆數、被藏的筆數與停車場數")
+check(reportLine, "M3 建好時印一行各地圖筆數、被藏的筆數、停車場與加油機數")
 eq(aliasWarn, 2, "M3 兩個不能用的別名（鍵是 20 類房名、目標不是）各警告一次")
 list, why = R.buildingsIn(0, 0, 2000, 2000, "minimap")
 eq(why, 4, "M3 buildingsIn(minimap) 也讀合併清單")
@@ -455,6 +476,7 @@ end
 newWorld({ "Muldraugh, KY", "Frogtown" }, { "Frogtown" })
 eq(entryXs(), "100,400,710,1000", "M4 原版排前面：原版擁有的 (1,0) 藏掉 Frogtown 那筆")
 eq(parkingXs(), "150,450,750,1080", "M4 停車場：原版擁有的 (1,0) 藏掉 Frogtown 那區")
+eq(pumpXs(), "160,460,760,1090", "M4 加油機：原版擁有的 (1,0) 藏掉 Frogtown 那處")
 newWorld({ "Frogtown", "Muldraugh, KY" }, {})
 eq(entryXs(), "100,400,710", "M5 Frogtown 的 MOD 沒啟用：不用它的資料，也不藏原版")
 newWorld({ "Muldraugh, KY" }, { "Frogtown" })
@@ -478,6 +500,7 @@ newWorld({}, { "Frogtown" })
 getLotDirectories = nil
 eq(entryXs(), "100,400,710", "M8 拿不到地圖目錄：照舊只有原版、全部保留")
 eq(parkingXs(), "150,450,750", "M8 拿不到地圖目錄：原版停車場全部保留")
+eq(pumpXs(), "160,460,760", "M8 拿不到地圖目錄：原版加油機全部保留")
 do
     local spans, entries = Res.minimapSpans()
     check(spans.count == 1 and spans[1].vanilla == true and spans[1].from == 1 and spans[1].to == entries.count
@@ -518,10 +541,15 @@ getLotDirectories, getActivatedMods = nil, nil
 -- 只有停車場資料（POIData 缺席）也建原版 spec；換世界（新 metagrid）時重算
 grid = newGrid({})
 eq(parkingXs(), "150,450,750", "M12 沒有 POIData：原版停車場照樣顯示")
+eq(pumpXs(), "160,460,760", "M12 沒有 POIData：原版加油機照樣顯示")
 eq(Res.minimapEntries().count, 0, "M12 沒有 POIData：資源點是空的")
 MinidoracatMiniMapParkingData = nil
 grid = newGrid({})
 eq(Res.parkingEntries().count, 0, "M12 沒有停車場資料＝沒有停車場")
+eq(pumpXs(), "160,460,760", "M12 只有加油機資料也建得出原版 spec")
+MinidoracatMiniMapPumpData = nil
+grid = newGrid({})
+eq(Res.pumpEntries().count, 0, "M12 沒有加油機資料＝沒有加油機")
 
 do
     MinidoracatMiniMapParkingData = {
@@ -595,6 +623,93 @@ do
     eq(#providers[1].fn(), 0, "Z7 合併清單換了就重建")
     Events = savedEvents
     MinidoracatMiniMapAPI, MinidoracatMiniMapCore, MinidoracatMiniMapResources, getText = nil, nil, nil, nil
+end
+
+--------------------------------------------------------------------------------
+-- U 加油機 zone provider（client/MinidoracatMiniMapPumps.lua，整份載入、假 Core／Events）
+--------------------------------------------------------------------------------
+do
+    local opts = {}
+    local providers, onStart, onTick = {}, nil, nil
+    local entries = { count = 4,
+        { n = 2, r = { { x = 10, y = 10, w = 1, h = 2 }, { x = 14, y = 10, w = 1, h = 2 } },
+            b = { x = 10, y = 10, w = 5, h = 2 } },
+        { n = 1, r = { { x = 40, y = 10, w = 2, h = 1 } } }, -- 沒有 b
+        { n = 0, r = {}, b = { x = 50, y = 10, w = 1, h = 1 } }, -- 沒有台
+        { n = 1, r = { { x = 60, y = 10, w = 0, h = 1 } }, b = { x = 60, y = 10, w = 1, h = 1 } } } -- 台全無效
+    local savedEvents = Events
+    Events = { OnGameStart = { Add = function(fn) onStart = fn end }, OnTick = { Add = function(fn) onTick = fn end } }
+    MinidoracatMiniMapAPI = { registerZoneProvider = function(owner, fn, label, internal)
+        providers[#providers + 1] = { owner = owner, fn = fn, label = label, internal = internal } end }
+    MinidoracatMiniMapCore = {
+        getBoolOption = function(id, default) if opts[id] == nil then return default end return opts[id] end,
+        poiIconTexture = function(cat, color) return "TEX_" .. cat .. (color and "_c" or ""), color end,
+    }
+    assert((loadstring or load)("local Core, getBoolOption = ...\n" .. layerMaps))(MinidoracatMiniMapCore,
+        MinidoracatMiniMapCore.getBoolOption)
+    MinidoracatMiniMapResources = { pumpEntries = function() return entries end }
+    getText = function(k, a) if a == nil then return k end return k .. ":" .. tostring(a) end
+    assert(loadfile(ROOT .. "client/MinidoracatMiniMapPumps.lua"))()
+    check(#providers == 1 and providers[1].internal == "pumps" and providers[1].label == nil,
+        "U1 載入時就註冊內部 provider（帶「顯示在」圖層名，排在 OnGameStart 才註冊的停車場前）")
+    eq(#providers[1].fn(), 0, "U1 OnGameStart 前還沒建")
+    onStart()
+    local z = providers[1].fn()
+    eq(#z, 1, "U2 一處一個 zone；沒有 b、沒有台、台全無效的跳過")
+    check(z[1].rects[2].x1 == 14 and z[1].rects[2].x2 == 15 and z[1].lodRect.x1 == 10 and z[1].lodRect.x2 == 15,
+        "U2 rects＝每一台、lodRect＝整處 b")
+    check(z[1].icon.tex == "TEX_pump" and math.abs(z[1].icon.r - 0.56) < 1e-9 and z[1].iconOnce
+        and z[1].iconRect == z[1].lodRect, "U3 每處都帶單色方牌（染加油站紫），釘在 b 的中心")
+    check(z[1].tip == "UI_MinidoracatMiniMap_PumpCount:2" and z[1].category == "pump" and z[1].bw == nil
+        and z[1].fillAlpha > 0, "U4 停留提示帶台數；不帶 bw（去過／已清空不認加油機）")
+    check(z.hasFill == true and z.hasLine == false and z.hasIcon == true, "U4 聚合旗標")
+    opts.PoiColorIcons = true
+    for _ = 1, 15 do onTick() end
+    z = providers[1].fn()
+    check(z[1].icon.tex == "TEX_pump_c" and z[1].icon.r == 1 and z[1].icon.b == 1, "U5 彩色圖標染白")
+    opts.PumpLayer = false
+    for _ = 1, 15 do onTick() end
+    eq(#providers[1].fn(), 1, "U6 只關小地圖：照建（哪張地圖畫由 _Zones 判）")
+    opts.WMPumpLayer = false
+    for _ = 1, 15 do onTick() end
+    z = providers[1].fn()
+    check(#z == 0 and z.hasFill == false and z.hasIcon == false, "U6 兩張地圖都關：空表")
+    opts.PumpLayer, opts.WMPumpLayer = nil, nil
+    entries = { count = 0 }
+    for _ = 1, 15 do onTick() end
+    eq(#providers[1].fn(), 0, "U7 合併清單換了就重建")
+    Events = savedEvents
+    MinidoracatMiniMapAPI, MinidoracatMiniMapCore, MinidoracatMiniMapResources, getText = nil, nil, nil, nil
+end
+
+--------------------------------------------------------------------------------
+-- D 烘焙的原版加油機資料（shared/MinidoracatMiniMapPumpData.lua）：形狀契約與玩家回報的三月嶺那處
+--------------------------------------------------------------------------------
+do
+    local saved = MinidoracatMiniMapPumpData
+    assert(loadfile(ROOT .. "shared/MinidoracatMiniMapPumpData.lua"))()
+    local data = MinidoracatMiniMapPumpData
+    MinidoracatMiniMapPumpData = saved
+    local count, ok, march = data.count, true, false
+    for i = 1, count do
+        local e, b = data[i], data[i].b
+        local rn = 0
+        for k, r in ipairs(e.r) do
+            rn = k
+            ok = ok and r.x >= b.x and r.y >= b.y and r.x + r.w <= b.x + b.w and r.y + r.h <= b.y + b.h
+        end
+        ok = ok and rn >= 1 and e.n == rn
+        if b.x == 10140 and b.y == 12805 and b.w == 12 and b.h == 6 and e.n == 4 then march = true end
+        for j = 1, i - 1 do
+            local o = data[j].b
+            local gx = math.max(0, math.max(b.x, o.x) - math.min(b.x + b.w, o.x + o.w))
+            local gy = math.max(0, math.max(b.y, o.y) - math.min(b.y + b.h, o.y + o.h))
+            ok = ok and math.max(gx, gy) > 20
+        end
+    end
+    check(count >= 1 and data[count] ~= nil and data[count + 1] == nil, "D1 count 等於實際筆數")
+    check(ok, "D2 每處 n 等於台數、每台在外框裡、任兩處相距超過 20 格")
+    check(march, "D3 玩家回報的三月嶺 (10129,12810) 那處：4 台，外框 12x6")
 end
 
 --------------------------------------------------------------------------------

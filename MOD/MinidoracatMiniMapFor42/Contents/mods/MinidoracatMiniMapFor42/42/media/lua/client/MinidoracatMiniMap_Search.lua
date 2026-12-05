@@ -374,6 +374,27 @@ local function doSearch(text, px, py, pn, filter)
             results[#results + 1] = finalizeItem(hits[i])
         end
     end
+    -- 加油機：查詢字是「加油機」譯名的子字串→有界最近-N 列出每一處，標籤帶台數，落點＝範圍框 b 的中心
+    -- （同圖標）。搜「加油」會同時命中加油站與加油機（類別比對是譯名包含查詢字）。不看 PumpLayer（同停車場）
+    local pumps = Res and Res.pumpEntries() or nil
+    if type(pumps) == "table" and getText("UI_MinidoracatMiniMap_Pumps"):lower():find(q, 1, true) then
+        local hits = {}
+        for i = 1, pumps.count or 0 do
+            local e = pumps[i]
+            local b = e.b
+            if type(b) == "table" then
+                local ex, ey = b.x + b.w / 2, b.y + b.h / 2
+                local d = math.sqrt(dist2(px, py, ex, ey))
+                if #hits < MAX_POI_RESULTS or d < hits[#hits].d then
+                    boundedInsert(hits, MAX_POI_RESULTS, { kind = "poi", x = ex, y = ey, d = d,
+                        label = getText("UI_MinidoracatMiniMap_PumpCount", tostring(e.n)) })
+                end
+            end
+        end
+        for i = 1, #hits do
+            results[#results + 1] = finalizeItem(hits[i])
+        end
+    end
     return results
 end
 

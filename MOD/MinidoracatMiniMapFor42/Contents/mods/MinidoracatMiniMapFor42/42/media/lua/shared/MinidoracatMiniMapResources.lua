@@ -88,11 +88,12 @@ local function warnOnce(key, msg)
 end
 
 --------------------------------------------------------------------------------
--- 地圖資源（resourceApiVersion 3）：原版與註冊地圖都是同一種 spec
--- { mapMod, mapDir, cells300 = { cx, cy, … }, poi = POIData 形狀, parking = ParkingData 形狀, aliasesRaw }
+-- 地圖資源（resourceApiVersion 3 起；v5 加 pumps）：原版與註冊地圖都是同一種 spec
+-- { mapMod, mapDir, cells300 = { cx, cy, … }, poi = POIData 形狀, parking = ParkingData 形狀,
+--   pumps = PumpData 形狀, aliasesRaw }
 --------------------------------------------------------------------------------
 local specs, specCount = {}, 0
-local vanillaSpec = nil -- 由 MinidoracatMiniMapPOIData／ParkingData 建，任一資料表換了才重建
+local vanillaSpec = nil -- 由 MinidoracatMiniMapPOIData／ParkingData／PumpData 建，任一資料表換了才重建
 local world = nil       -- 目前世界算好的結果（buildWorld）
 
 local function cellSet(list)
@@ -191,13 +192,14 @@ local function appendEntries(out, data, keep)
 end
 
 local function currentVanillaSpec()
-    local data, parking = MinidoracatMiniMapPOIData, MinidoracatMiniMapParkingData
+    local data, parking, pumps = MinidoracatMiniMapPOIData, MinidoracatMiniMapParkingData, MinidoracatMiniMapPumpData
     if type(data) ~= "table" then data = nil end
     if type(parking) ~= "table" then parking = nil end
-    if not data and not parking then return nil end
-    if not vanillaSpec or vanillaSpec.poi ~= data or vanillaSpec.parking ~= parking then
+    if type(pumps) ~= "table" then pumps = nil end
+    if not data and not parking and not pumps then return nil end
+    if not vanillaSpec or vanillaSpec.poi ~= data or vanillaSpec.parking ~= parking or vanillaSpec.pumps ~= pumps then
         vanillaSpec = { mapDir = data and type(data.mapDir) == "string" and data.mapDir or VANILLA_DIR,
-            cells300 = data and data.cells300, poi = data, parking = parking }
+            cells300 = data and data.cells300, poi = data, parking = parking, pumps = pumps }
     end
     return vanillaSpec
 end
@@ -206,14 +208,15 @@ end
 -- spans＝每張地圖在 entries 裡的區段 { vanilla, mapMod, mapDir, from, to }（poi_blocks.json 匯出分原版與地圖 MOD 用）。
 -- 拿不到地圖目錄（世界還沒載入、離線測試）時照舊只有原版、全部保留；這種結果不快取，下次再算。
 local function buildWorld(grid)
-    local w = { grid = grid, final = false, entries = { count = 0 }, parking = { count = 0 }, order = {},
-        anyAlias = false, spans = { count = 0 } }
+    local w = { grid = grid, final = false, entries = { count = 0 }, parking = { count = 0 }, pumps = { count = 0 },
+        order = {}, anyAlias = false, spans = { count = 0 } }
     local vanilla = currentVanillaSpec()
     local dirs, n = lotDirs()
     if not dirs then
         if vanilla then
             appendEntries(w.entries, vanilla.poi, nil)
             appendEntries(w.parking, vanilla.parking, nil)
+            appendEntries(w.pumps, vanilla.pumps, nil)
             w.spans.count = 1
             w.spans[1] = { vanilla = true, from = 1, to = w.entries.count }
         end
@@ -272,6 +275,7 @@ local function buildWorld(grid)
         local function keep(cx, cy) return topRank(cx, cy) >= i end
         local hidden = appendEntries(w.entries, s.poi, keep)
         appendEntries(w.parking, s.parking, keep)
+        appendEntries(w.pumps, s.pumps, keep)
         w.spans.count = i
         w.spans[i] = { vanilla = s == vanilla, mapMod = s.mapMod, mapDir = s.mapDir, from = before + 1,
             to = w.entries.count }
@@ -281,7 +285,7 @@ local function buildWorld(grid)
     end
     print("[MinidoracatMiniMap] map resources: " .. tostring(m) .. " maps with data in this world ("
         .. tostring(specCount) .. " registered), " .. tostring(w.entries.count) .. " minimap POIs, "
-        .. tostring(w.parking.count) .. " parking areas: " .. report)
+        .. tostring(w.parking.count) .. " parking areas, " .. tostring(w.pumps.count) .. " pump sites: " .. report)
     return w
 end
 
@@ -457,7 +461,7 @@ local function copyBuilding(b)
     return { x = b.x, y = b.y, w = b.w, h = b.h, cats = cats, anchors = anchors }
 end
 
-local API = { resourceApiVersion = 4 }
+local API = { resourceApiVersion = 5 }
 
 -- 外框與矩形相交（半開區間 [x, x+w)×[y, y+h)）的建築，回 list, n（list 是副本）；
 -- 失敗回 nil, reason："badrect"／"badversion"／"pending"（房間資料還沒掃完，已開始背景掃描）
@@ -564,6 +568,7 @@ end
 -- 註冊一張地圖的資源資料（v3；地圖包在 shared 載入時呼叫，客戶端與伺服器都要註冊）。
 -- spec＝{ mapMod, mapDir, cells300 = { cx, cy, … }, poi = 和 MinidoracatMiniMapPOIData 同形狀|nil,
 --        parking = 和 MinidoracatMiniMapParkingData 同形狀|nil（v3 起）,
+--        pumps = 和 MinidoracatMiniMapPumpData 同形狀|nil（v5 起；舊版主 MOD 不讀這個欄位）,
 --        aliases = { [自訂房名] = 原版房名 }|nil }。回 true；參數不對回 false, reason，只 log 一次、不丟錯
 function API.registerMapResources(ownerModId, spec)
     if type(ownerModId) ~= "string" or ownerModId == "" then
@@ -574,14 +579,16 @@ function API.registerMapResources(ownerModId, spec)
         or type(spec.mapDir) ~= "string" or spec.mapDir == "" or type(spec.cells300) ~= "table"
         or (spec.poi ~= nil and type(spec.poi) ~= "table")
         or (spec.parking ~= nil and type(spec.parking) ~= "table")
+        or (spec.pumps ~= nil and type(spec.pumps) ~= "table")
         or (spec.aliases ~= nil and type(spec.aliases) ~= "table") then
         warnOnce("reg:badspec:" .. ownerModId, "registerMapResources(" .. ownerModId
-            .. "): spec needs mapMod, mapDir, cells300 and optional poi/parking/aliases tables; ignored")
+            .. "): spec needs mapMod, mapDir, cells300 and optional poi/parking/pumps/aliases tables; ignored")
         return false, "badspec"
     end
     specCount = specCount + 1
     specs[specCount] = { owner = ownerModId, mapMod = spec.mapMod, mapDir = spec.mapDir,
-        cells300 = spec.cells300, poi = spec.poi, parking = spec.parking, aliasesRaw = spec.aliases }
+        cells300 = spec.cells300, poi = spec.poi, parking = spec.parking, pumps = spec.pumps,
+        aliasesRaw = spec.aliases }
     world = nil
     scan.grid = nil -- 房間資料要用新的別名重掃（下一次 prepare／查詢時重新開始）
     return true
@@ -589,11 +596,13 @@ end
 -- test:room-resources:end
 
 MinidoracatMiniMapResourceAPI = API
--- 主 MOD 內部用（client 的資源點／停車場繪製與搜尋）：小地圖資源版的合併清單，形狀同 MinidoracatMiniMapPOIData
--- ／MinidoracatMiniMapParkingData（陣列＋count），唯讀、不複製。不是公開 API：addon 用 buildingsIn／parkingIn。
+-- 主 MOD 內部用（client 的資源點／停車場／加油機繪製與搜尋）：小地圖資源版的合併清單，形狀同
+-- MinidoracatMiniMapPOIData／ParkingData／PumpData（陣列＋count），唯讀、不複製。不是公開 API：addon 用
+-- buildingsIn／parkingIn（加油機沒有公開查詢）。
 MinidoracatMiniMapResources = {
     minimapEntries = function() return currentWorld().entries end,
     parkingEntries = function() return currentWorld().parking end,
+    pumpEntries = function() return currentWorld().pumps end,
     -- poi_blocks.json 匯出用：回 (spans, entries)，spans[i] 是第 i 張地圖在 entries 的 from..to（見 buildWorld）
     minimapSpans = function()
         local w = currentWorld()

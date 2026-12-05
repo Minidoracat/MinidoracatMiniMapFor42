@@ -113,6 +113,7 @@ local TEXTS = {
     UI_MinidoracatMiniMap_SearchKindStreet = "Street",
     UI_MinidoracatMiniMap_SearchKindPoi = "Place",
     Cat_food = "Food", Cat_gun = "Armory", UI_MinidoracatMiniMap_Parking = "Parking lot",
+    UI_MinidoracatMiniMap_Pumps = "Gas pumps", UI_MinidoracatMiniMap_PumpCount = "Gas pumps: %1",
     UI_MinidoracatMiniMap_SearchModMapSource = "MOD map: %1", UI_MapA = "Localized Map A",
 }
 local function getText(k, arg)
@@ -164,8 +165,16 @@ local fixtureParking = {
 }
 for k = 1, 33 do fixtureParking[#fixtureParking + 1] = { rn = 1, r = {}, b = { x = 1000 + k, y = 0, w = 2, h = 2 }, i = 1 } end
 fixtureParking.count = #fixtureParking
+-- 加油機：每一處都列，標籤帶台數，落點＝b 的中心；沒有 b 的不列，35 處只列 30 處
+local fixturePumps = {
+    { n = 1, r = {}, b = { x = 200, y = 0, w = 2, h = 2 } },
+    { n = 1, r = {} },
+    { n = 4, r = {}, b = { x = 40, y = 0, w = 4, h = 2 } },
+}
+for k = 1, 33 do fixturePumps[#fixturePumps + 1] = { n = 1, r = {}, b = { x = 2000 + k, y = 0, w = 2, h = 2 } } end
+fixturePumps.count = #fixturePumps
 MinidoracatMiniMapResources = { minimapEntries = function() return MinidoracatMiniMapPOIData end,
-    parkingEntries = function() return fixtureParking end }
+    parkingEntries = function() return fixtureParking end, pumpEntries = function() return fixturePumps end }
 ]]
     local chunk3 = assert((loadstring or load)(prelude .. sourceHints .. "\n" .. finalizer .. "\n" .. seg3
         .. "\nreturn doSearch, function(items) fixtureStreets = items end, Core", "search-dosearch"))
@@ -184,7 +193,8 @@ MinidoracatMiniMapResources = { minimapEntries = function() return MinidoracatMi
     eq(#doSearch("b", 0, 0), 0, "單字元不觸發 baseHit")
     eq(#doSearch("st", 0, 0), 1, "st 只命中街名（Oak St），不灑地下條目")
     eq(doSearch("st", 0, 0)[1].kind, "street", "st 命中的是街道")
-    eq(#doSearch("as", 0, 0), 0, "中段子串 as 不觸發（前綴語義）")
+    -- 用 sem 而不是 as：as 也是加油機譯名 "Gas pumps" 的子字串（類別、停車場、加油機都是子字串比對）
+    eq(#doSearch("sem", 0, 0), 0, "中段子串 sem 不觸發（前綴語義）")
     eq(#doSearch("(", 0, 0), 0, "括號不觸發（匹配鍵無標點）")
     -- 房間資料版：搜尋讀地圖上同一份建築清單（Core.poiRoomBuildings），落點＝該類最大房間中心；
     -- 一筆多類各自一個結果，地下後綴看該類的落點；烘焙資料不再出現
@@ -330,6 +340,15 @@ MinidoracatMiniMapResources = { minimapEntries = function() return MinidoracatMi
     eq(park[1].kind, "poi", "停車場：結果類型同資源點")
     eq(park[30].x, 1029, "停車場：超出上限的遠處停車場被剪掉")
     eq(#doSearch("garage", 0, 0), 0, "停車場：查詢字不在譯名裡就不列")
+    local pump = doSearch("GAS P", 0, 0)
+    eq(#pump, 30, "加油機：命中譯名子字串（不分大小寫），列到 MAX_POI_RESULTS 為止")
+    eq(pump[1].x, 42, "加油機：最近的排第一，落點＝b 的中心 X")
+    eq(pump[1].y, 1, "加油機：落點＝b 的中心 Y")
+    eq(pump[1].label, "Gas pumps: 4", "加油機：結果名稱帶台數")
+    eq(pump[1].kind, "poi", "加油機：結果類型同資源點")
+    eq(pump[2].x, 201, "加油機：第二近；沒有 b 的不列")
+    eq(pump[30].x, 2029, "加油機：超出上限的遠處被剪掉")
+    eq(#doSearch("PARK", 0, 0), 30, "加油機：停車場搜尋不混進加油機")
 end
 
 -- 完整搜尋模組：資料故障不能冒充查無命中，恢復提示也不能被當作導航座標。
@@ -365,7 +384,7 @@ end
 local MinidoracatMiniMapPOICategories = { CATEGORIES = { food = { nameKey = "Cat_food" } } }
 local MinidoracatMiniMapPOIData = { { cat = "food", rn = 1, r = { { x = 10, y = 20, w = 4, h = 4 } } } }
 local MinidoracatMiniMapResources = { minimapEntries = function() return MinidoracatMiniMapPOIData end,
-    parkingEntries = function() return { count = 0 } end }
+    parkingEntries = function() return { count = 0 } end, pumpEntries = function() return { count = 0 } end }
 ]]
     local suffix = [[
 return {

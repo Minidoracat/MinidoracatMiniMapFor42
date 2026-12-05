@@ -12,7 +12,7 @@ toolbar icons using Codex image generation:
   media/ui/poi_icons/color/poi_*.png
   media/ui/minimap_wm_layers.png
   media/ui/minimap_wm_paw.png
-(except poi_parking.png). These icons are also offered under MIT to the
+(except poi_parking.png and poi_pump.png). These icons are also offered under MIT to the
 extent that Minidoracat owns licensable rights in them. AI generation is not
 a warranty of originality, exclusive copyright or clearance of third-party
 rights.
@@ -26,6 +26,12 @@ scripts/make_road_icon.py) and the visited / cleared / restocked badges
 minimap_badge_refreshed.png, made by scripts/make_cleared_badges.py) were
 drawn programmatically for this project and are licensed under MIT.
 
+The two gas pump icons (media/ui/poi_icons/poi_pump.png and
+media/ui/poi_icons/color/poi_pump.png, made by scripts/make_pump_icon.py) put
+the pump outline of the Codex-generated gas station icon (poi_gas.png) on a
+programmatically drawn sign. They are offered under MIT on the same terms as
+the Codex-generated icons above.
+
 2. Project Zomboid and map-derived data - NOT MIT
 
 Project Zomboid and its assets belong to The Indie Stone and their respective
@@ -36,10 +42,11 @@ This exclusion includes the game-derived data in these repository files:
 and these files relative to this mod's 42 directory:
   media/lua/shared/MinidoracatMiniMapPOIData.lua
   media/lua/shared/MinidoracatMiniMapParkingData.lua
+  media/lua/shared/MinidoracatMiniMapPumpData.lua
   media/lua/shared/MinidoracatMiniMapStreetNames.lua
   media/lua/shared/MinidoracatMiniMapRoadPatches.lua
 
-These contain building/room geometry and parking areas extracted from game map
+These contain building/room geometry, parking areas and gas pump positions extracted from game map
 files, street names and positions, road geometry/width sets, surface
 classifications and map-based road repairs. They are provided for this
 Project Zomboid mod under the applicable game terms, not as an independently
