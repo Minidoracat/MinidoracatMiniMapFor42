@@ -234,7 +234,7 @@
     "UI_MinidoracatMiniMap_RowWild": "Дикие животные",
     "UI_MinidoracatMiniMap_RowLivestock": "Скот",
     "UI_MinidoracatMiniMap_AnimalNames": "Показывать имена животных",
-    "UI_MinidoracatMiniMap_AnimalNames_tooltip": "Подписывает каждый значок животного его видом (например, «Телёнок»; кличка, если задана) и полом. Обновляется вместе с опросом значков каждые 0,5 с.",
+    "UI_MinidoracatMiniMap_AnimalNames_tooltip": "Подписывает каждый значок животного его видом (например, «Телёнок»; кличка, если задана) и полом, если он не ясен из названия. Обновляется вместе с опросом значков каждые 0,5 с.",
     "UI_MinidoracatMiniMap_AnimalNameDistance": "Дальность имён животных",
     "UI_MinidoracatMiniMap_AnimalNameFmt": "%1 (%2)",
     "UI_MinidoracatMiniMap_AnimalIconStyle": "Стиль значков животных",

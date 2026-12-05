@@ -234,7 +234,7 @@
     "UI_MinidoracatMiniMap_RowWild": "Wild animals",
     "UI_MinidoracatMiniMap_RowLivestock": "Livestock",
     "UI_MinidoracatMiniMap_AnimalNames": "Show animal names",
-    "UI_MinidoracatMiniMap_AnimalNames_tooltip": "Label each animal icon with its type (e.g. \"Calf\"; custom name if set) plus male/female. Refreshed with the icon sampling every 0.5s.",
+    "UI_MinidoracatMiniMap_AnimalNames_tooltip": "Label each animal icon with its type (e.g. \"Calf\"; custom name if set), plus male/female when the name doesn't already say it. Refreshed with the icon sampling every 0.5s.",
     "UI_MinidoracatMiniMap_AnimalNameDistance": "Animal name distance",
     "UI_MinidoracatMiniMap_AnimalNameFmt": "%1 (%2)",
     "UI_MinidoracatMiniMap_AnimalIconStyle": "Animal icon style",

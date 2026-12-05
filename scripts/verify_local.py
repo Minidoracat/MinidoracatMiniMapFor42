@@ -212,6 +212,7 @@ _lua_tests = [
     ("test_feature_gate.lua", "功能閘門 registerFeatureGate／featureAllowed", False),
     ("test_title_status.lua", "小地圖標題列狀態 registerTitleStatus", False),
     ("test_scan_listener.lua", "定時掃描更新通知 registerScanListener", False),
+    ("test_animal_names.lua", "動物名稱：種類名稱已表示性別時不再接公母", False),
     ("test_zombie_floors.lua", "殭屍點別層變淡：取樣記樓層、畫時比地圖的玩家", False),
     ("test_npc_dots.lua", "殭屍點裡的 NPC 換色：登記規則、只讀選進來的點、每個 MOD 一色、勾選與沙盒閘門", False),
     ("test_heat_void.lua", "殭屍熱度：視野碰到沒有地圖資料的格子就關（防引擎閃退）", False),

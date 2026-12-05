@@ -234,7 +234,7 @@
     "UI_MinidoracatMiniMap_RowWild": "野生動物",
     "UI_MinidoracatMiniMap_RowLivestock": "家畜",
     "UI_MinidoracatMiniMap_AnimalNames": "動物の名前を表示",
-    "UI_MinidoracatMiniMap_AnimalNames_tooltip": "動物アイコンの下に種類（例：「子牛」。カスタム名があれば優先）とオス／メスを表示。アイコンのサンプリングと同じく 0.5 秒ごとに更新。",
+    "UI_MinidoracatMiniMap_AnimalNames_tooltip": "動物アイコンの下に種類（例：「子牛」。カスタム名があれば優先）を表示し、名前でオス／メスが分からないときはオス／メスも添えます。アイコンのサンプリングと同じく 0.5 秒ごとに更新。",
     "UI_MinidoracatMiniMap_AnimalNameDistance": "動物名の表示距離",
     "UI_MinidoracatMiniMap_AnimalNameFmt": "%1（%2）",
     "UI_MinidoracatMiniMap_AnimalIconStyle": "動物アイコンのスタイル",

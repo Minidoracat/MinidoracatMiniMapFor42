@@ -234,7 +234,7 @@
     "UI_MinidoracatMiniMap_RowWild": "Animales salvajes",
     "UI_MinidoracatMiniMap_RowLivestock": "Ganado",
     "UI_MinidoracatMiniMap_AnimalNames": "Mostrar nombres de animales",
-    "UI_MinidoracatMiniMap_AnimalNames_tooltip": "Etiqueta cada icono de animal con su tipo (p. ej., \"Ternero\"; o su nombre personalizado si tiene) y si es macho/hembra. Se actualiza con el muestreo de iconos cada 0.5 s.",
+    "UI_MinidoracatMiniMap_AnimalNames_tooltip": "Etiqueta cada icono de animal con su tipo (p. ej., \"Ternero\"; o su nombre personalizado si tiene) y, si el nombre no lo indica ya, si es macho/hembra. Se actualiza con el muestreo de iconos cada 0.5 s.",
     "UI_MinidoracatMiniMap_AnimalNameDistance": "Distancia de nombres de animales",
     "UI_MinidoracatMiniMap_AnimalNameFmt": "%1 (%2)",
     "UI_MinidoracatMiniMap_AnimalIconStyle": "Estilo de iconos de animales",

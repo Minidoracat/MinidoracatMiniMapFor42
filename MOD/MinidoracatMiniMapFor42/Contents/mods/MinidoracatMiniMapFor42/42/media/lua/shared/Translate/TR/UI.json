@@ -234,7 +234,7 @@
     "UI_MinidoracatMiniMap_RowWild": "Vahşi hayvanlar",
     "UI_MinidoracatMiniMap_RowLivestock": "Çiftlik hayvanları",
     "UI_MinidoracatMiniMap_AnimalNames": "Hayvan adlarını göster",
-    "UI_MinidoracatMiniMap_AnimalNames_tooltip": "Her hayvan simgesini türüyle (ör. \"Buzağı\"; ayarlandıysa özel adı) ve erkek/dişi bilgisiyle etiketler. Simge örneklemesiyle birlikte 0,5 sn'de bir yenilenir.",
+    "UI_MinidoracatMiniMap_AnimalNames_tooltip": "Her hayvan simgesini türüyle (ör. \"Buzağı\"; ayarlandıysa özel adı) ve ad zaten belirtmiyorsa erkek/dişi bilgisiyle etiketler. Simge örneklemesiyle birlikte 0,5 sn'de bir yenilenir.",
     "UI_MinidoracatMiniMap_AnimalNameDistance": "Hayvan adı mesafesi",
     "UI_MinidoracatMiniMap_AnimalNameFmt": "%1 (%2)",
     "UI_MinidoracatMiniMap_AnimalIconStyle": "Hayvan simgesi stili",

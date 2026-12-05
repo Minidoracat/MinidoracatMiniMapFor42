@@ -234,7 +234,7 @@
     "UI_MinidoracatMiniMap_RowWild": "Animais selvagens",
     "UI_MinidoracatMiniMap_RowLivestock": "Animais de criação",
     "UI_MinidoracatMiniMap_AnimalNames": "Mostrar nomes dos animais",
-    "UI_MinidoracatMiniMap_AnimalNames_tooltip": "Rotula cada ícone de animal com seu tipo (ex.: \"Bezerro\"; nome personalizado, se houver) e macho/fêmea. Atualizado junto com a amostragem dos ícones a cada 0,5s.",
+    "UI_MinidoracatMiniMap_AnimalNames_tooltip": "Rotula cada ícone de animal com seu tipo (ex.: \"Bezerro\"; nome personalizado, se houver) e, quando o nome ainda não indica, macho/fêmea. Atualizado junto com a amostragem dos ícones a cada 0,5s.",
     "UI_MinidoracatMiniMap_AnimalNameDistance": "Distância dos nomes de animais",
     "UI_MinidoracatMiniMap_AnimalNameFmt": "%1 (%2)",
     "UI_MinidoracatMiniMap_AnimalIconStyle": "Estilo dos ícones de animais",

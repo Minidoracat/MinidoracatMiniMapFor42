@@ -534,6 +534,35 @@ local function adotsGroup(atype)
     return g
 end
 
+-- 種類名稱已表示性別就不再接公母（「公牛（公）」「貓（公）（公）」，2026-12-05 使用者裁定）。
+-- 看定義、不比對譯文（各語言寫法不同）：成年種類標了 female／male（原版 CowDefinitions.lua:201、
+-- :268 等；Companion Dogs、CD: Cats、Horse 同），這兩旗也固定 isFemale（AnimalData.java:109-115）；
+-- 幼體沒標，照舊接。同 group 沒有異性種類，或異性種類譯名相同時也照舊接（RU 原版 raccoonsow／
+-- raccoonboar 都譯成同一個字，省掉就看不出公母）。換語言要重開遊戲（MainOptions.lua:3853 needreboot），整局快取
+-- test:animal-name-sex:start
+local adotsSexInNameCache = {} -- [animalType] = 種類名稱是否已表示性別
+local function adotsSexInName(atype)
+    local v = adotsSexInNameCache[atype]
+    if v == nil then
+        local defs = AnimalDefinitions and AnimalDefinitions.animals
+        local def = defs and defs[atype]
+        v = def ~= nil and (def.female or def.male) and true or false
+        if v then
+            v = false -- 要有同 group 的異性種類、而且每個都叫別的名字，名稱才分得出公母
+            local name = getText("IGUI_AnimalType_" .. atype)
+            for t, d in pairs(defs) do
+                if d.group == def.group and (def.female and d.male or def.male and d.female) then
+                    v = getText("IGUI_AnimalType_" .. t) ~= name
+                    if not v then break end
+                end
+            end
+        end
+        adotsSexInNameCache[atype] = v
+    end
+    return v
+end
+-- test:animal-name-sex:end
+
 -- 牲畜歸屬只能用所在安全屋代理：動物與畜養區（DesignationZoneAnimal.java
 -- 全檔無 owner 欄位）都沒有持久化的玩家擁有者資料。成員判定同 drawSafehouses
 -- （String 版 playerAllowed，SafeHouse.java:290-292）。
@@ -591,7 +620,7 @@ end
 
 -- 取樣狀態掛在地圖元件上（分槽理由同 zdotsStateFor：兩表面/分割畫面各自持有）
 -- test:animal-sampling:start
--- wantNames＝一併取動物名稱（getFullName＋公母；每 500ms 取樣一次，不逐幀跨界）；
+-- wantNames＝一併取動物名稱（種類名＋公母，種類名已表示性別時不接；每 500ms 取樣一次，不逐幀跨界）；
 -- gateMax＝功能閘門 scan 的 maxDist（nil＝不限，與動物、載具距離各取小）；
 -- scanKey＝掃描間隔的沙盒鍵（每 ADOTS_INTERVAL_MS 才重讀一次，語意同 sampleZombieDots）
 local function sampleAnimalDots(inner, wantWild, wantLive, wantVeh, wantNames, gateMax, scanKey)
@@ -700,7 +729,8 @@ local function sampleAnimalDots(inner, wantWild, wantLive, wantVeh, wantNames, g
     -- 名稱：自訂名優先（getCustomName，原版用例 ISAnimalUI.lua:626），否則只取種類
     -- IGUI_AnimalType_<type>（同 IsoAnimal.getFullName 的種類段，刻意不帶品種——
     -- 「安格斯牛 小牛」太長，小地圖只要「小牛」）；性別 isFemale／IGUI_Animal_Female|Male
-    -- （原版用例 ISAnimalUI.lua:73-75）；性別譯文每輪只查兩次。野生不另標（顏色已區分）
+    -- （原版用例 ISAnimalUI.lua:73-75），種類名已表示性別時不接（adotsSexInName；自訂名照接）；
+    -- 性別譯文每輪只查兩次。野生不另標（顏色已區分）
     local femaleTxt = wantNames and getText("IGUI_Animal_Female") or nil
     local maleTxt = wantNames and getText("IGUI_Animal_Male") or nil
     local typeNames = wantNames and {} or nil -- type → 譯文（每輪每種類只查一次）
@@ -744,14 +774,16 @@ local function sampleAnimalDots(inner, wantWild, wantLive, wantVeh, wantNames, g
                             local name = nil
                             if wantNames then
                                 local base = a:getCustomName()
+                                local bare = false
                                 if base == nil or base == "" then
                                     base = typeNames[atype]
                                     if not base then
                                         base = getText("IGUI_AnimalType_" .. atype)
                                         typeNames[atype] = base
                                     end
+                                    bare = adotsSexInName(atype)
                                 end
-                                name = getText("UI_MinidoracatMiniMap_AnimalNameFmt",
+                                name = bare and base or getText("UI_MinidoracatMiniMap_AnimalNameFmt",
                                     base, a:isFemale() and femaleTxt or maleTxt)
                             end
                             if push(ax, ay, false, wild, group, name) then break end

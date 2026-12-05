@@ -234,7 +234,7 @@
     "UI_MinidoracatMiniMap_RowWild": "야생 동물",
     "UI_MinidoracatMiniMap_RowLivestock": "가축",
     "UI_MinidoracatMiniMap_AnimalNames": "동물 이름 표시",
-    "UI_MinidoracatMiniMap_AnimalNames_tooltip": "각 동물 아이콘에 종류(예: \"송아지\", 이름을 지정했으면 그 이름)와 수컷/암컷을 표시합니다. 아이콘 샘플링과 함께 0.5초마다 갱신됩니다.",
+    "UI_MinidoracatMiniMap_AnimalNames_tooltip": "각 동물 아이콘에 종류(예: \"송아지\", 이름을 지정했으면 그 이름)를 표시하고, 이름에 성별이 드러나지 않으면 수컷/암컷도 붙입니다. 아이콘 샘플링과 함께 0.5초마다 갱신됩니다.",
     "UI_MinidoracatMiniMap_AnimalNameDistance": "동물 이름 거리",
     "UI_MinidoracatMiniMap_AnimalNameFmt": "%1 (%2)",
     "UI_MinidoracatMiniMap_AnimalIconStyle": "동물 아이콘 스타일",

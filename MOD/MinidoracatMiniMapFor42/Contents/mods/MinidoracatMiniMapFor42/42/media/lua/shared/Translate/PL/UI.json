@@ -234,7 +234,7 @@
     "UI_MinidoracatMiniMap_RowWild": "Dzikie zwierzęta",
     "UI_MinidoracatMiniMap_RowLivestock": "Zwierzęta hodowlane",
     "UI_MinidoracatMiniMap_AnimalNames": "Pokaż nazwy zwierząt",
-    "UI_MinidoracatMiniMap_AnimalNames_tooltip": "Opisuje każdą ikonę zwierzęcia jego rodzajem (np. „Cielę”; własna nazwa, jeśli ustawiona) oraz płcią (samiec/samica). Odświeżane razem z próbkowaniem ikon co 0,5 s.",
+    "UI_MinidoracatMiniMap_AnimalNames_tooltip": "Opisuje każdą ikonę zwierzęcia jego rodzajem (np. „Cielę”; własna nazwa, jeśli ustawiona) oraz płcią (samiec/samica), gdy nazwa jej nie określa. Odświeżane razem z próbkowaniem ikon co 0,5 s.",
     "UI_MinidoracatMiniMap_AnimalNameDistance": "Zasięg nazw zwierząt",
     "UI_MinidoracatMiniMap_AnimalNameFmt": "%1 (%2)",
     "UI_MinidoracatMiniMap_AnimalIconStyle": "Styl ikon zwierząt",

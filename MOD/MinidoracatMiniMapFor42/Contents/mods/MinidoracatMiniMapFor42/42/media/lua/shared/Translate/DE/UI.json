@@ -234,7 +234,7 @@
     "UI_MinidoracatMiniMap_RowWild": "Wildtiere",
     "UI_MinidoracatMiniMap_RowLivestock": "Nutztiere",
     "UI_MinidoracatMiniMap_AnimalNames": "Tiernamen zeigen",
-    "UI_MinidoracatMiniMap_AnimalNames_tooltip": "Beschriftet jedes Tier-Icon mit seiner Art (z. B. \"Kalb\"; ggf. eigener Name) plus männlich/weiblich. Aktualisiert mit der Icon-Abtastung alle 0,5 s.",
+    "UI_MinidoracatMiniMap_AnimalNames_tooltip": "Beschriftet jedes Tier-Icon mit seiner Art (z. B. \"Kalb\"; ggf. eigener Name), plus männlich/weiblich, wenn der Name es nicht schon sagt. Aktualisiert mit der Icon-Abtastung alle 0,5 s.",
     "UI_MinidoracatMiniMap_AnimalNameDistance": "Weite Tiernamen",
     "UI_MinidoracatMiniMap_AnimalNameFmt": "%1 (%2)",
     "UI_MinidoracatMiniMap_AnimalIconStyle": "Stil Tier-Icons",

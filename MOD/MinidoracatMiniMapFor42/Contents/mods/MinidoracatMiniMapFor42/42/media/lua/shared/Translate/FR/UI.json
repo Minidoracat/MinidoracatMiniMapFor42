@@ -234,7 +234,7 @@
     "UI_MinidoracatMiniMap_RowWild": "Animaux sauvages",
     "UI_MinidoracatMiniMap_RowLivestock": "Bétail",
     "UI_MinidoracatMiniMap_AnimalNames": "Afficher le nom des animaux",
-    "UI_MinidoracatMiniMap_AnimalNames_tooltip": "Étiquette chaque icône d'animal avec son type (ex. « Veau » ; nom personnalisé s'il y en a un) plus mâle/femelle. Actualisé avec l'échantillonnage des icônes toutes les 0,5 s.",
+    "UI_MinidoracatMiniMap_AnimalNames_tooltip": "Étiquette chaque icône d'animal avec son type (ex. « Veau » ; nom personnalisé s'il y en a un), plus mâle/femelle si le nom ne l'indique pas déjà. Actualisé avec l'échantillonnage des icônes toutes les 0,5 s.",
     "UI_MinidoracatMiniMap_AnimalNameDistance": "Distance des noms d'animaux",
     "UI_MinidoracatMiniMap_AnimalNameFmt": "%1 (%2)",
     "UI_MinidoracatMiniMap_AnimalIconStyle": "Style des icônes d'animaux",

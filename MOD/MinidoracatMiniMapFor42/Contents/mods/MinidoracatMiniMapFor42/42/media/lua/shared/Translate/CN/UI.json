@@ -234,7 +234,7 @@
     "UI_MinidoracatMiniMap_RowWild": "野生动物",
     "UI_MinidoracatMiniMap_RowLivestock": "畜养动物",
     "UI_MinidoracatMiniMap_AnimalNames": "显示动物名称",
-    "UI_MinidoracatMiniMap_AnimalNames_tooltip": "在动物图标下方标出种类（如「小牛」；有取名的显示自定义名）并附上公／母。每 0.5 秒随图标采样更新。",
+    "UI_MinidoracatMiniMap_AnimalNames_tooltip": "在动物图标下方标出种类（如「小牛」；有取名的显示自定义名），名称本身没分公母时再附上公／母。每 0.5 秒随图标采样更新。",
     "UI_MinidoracatMiniMap_AnimalNameDistance": "动物名称显示距离",
     "UI_MinidoracatMiniMap_AnimalNameFmt": "%1（%2）",
     "UI_MinidoracatMiniMap_AnimalIconStyle": "动物图标风格",
