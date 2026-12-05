@@ -121,6 +121,14 @@ CATEGORY_PRIORITY = [
 ]
 _PRIORITY_INDEX = {key: i for i, key in enumerate(CATEGORY_PRIORITY)}
 
+# 同一組的類別都通過門檻時改比觸發房面積，大的贏、平手照優先序（2026-12-06，玩家回報
+# 加油站標成超市後全圖重查）：加油站與超市常同棟，只調優先序會顧此失彼——
+# Rosewood Fossoil (8283,12221) 209sq fossoil 被 12sq grocerystorage 標超市；反過來
+# 地圖包 SafeharborGarrison 744sq gigamart、Mount Crow 106sq 便利商店也不該因 36sq
+# gasstore、2sq fossoil 變加油站。實測原版只改 Rosewood，地圖包改 3 棟（皆加油站）。
+AREA_TIERS = (frozenset({"grocery", "gas"}),)
+_TIER_OF = {key: tier for tier in AREA_TIERS for key in tier}
+
 # 附屬型觸發房（v2 房間級規則，2026-08-06）：這些 room 是「設施的附屬空間」，
 # 也大量出現在公寓/商場/場館等其他身分的建物裡。主身分候選的觸發房「全部」屬
 # 此清單時，其房間面積須佔建物房間總面積 >= ACCESSORY_MIN_SHARE 才成立，否則
@@ -140,6 +148,9 @@ ACCESSORY_ROOMS = frozenset({
     "contraband",
     "schoolstorage", "schoolgymstorage", "universitystorage",
     "gymstorage", "sportstorage",
+    # 2026-12-06：Raven Creek 10 排儲物棚（20sq gasstorage，佔 7.8%）原標加油站，
+    # 90 格內沒有加油泵；原版唯一純 gasstorage 的加油站附屬棟 (8040,11140) 佔 37.5%
+    "gasstorage",
 })
 # 門檻分母＝建物全部房間面積（含 empty/hall 等未分類填充房與無名房），故門檻
 # 偏保守；敏感度實測 8%→10% 翻 2 棟、10%→12% 翻 3 棟，非過擬合魔數。已知貼線
@@ -300,7 +311,7 @@ def group_records(raw_buildings):
 def build_entries(raw_buildings, categories):
     """Return (entries, stats, dup_count).
 
-    每棟建築依 CATEGORY_PRIORITY 產出至多一個主身分條目；觸發房全屬
+    每棟建築依 CATEGORY_PRIORITY 產出至多一個主身分條目（同一組 AREA_TIERS 的候選改比觸發房面積）；觸發房全屬
     ACCESSORY_ROOMS 且面積佔比低於 ACCESSORY_MIN_SHARE 的候選被跳過、
     落給下一個命中類別。條目帶主身分觸發房的逐矩形清單（主樓層過濾＋
     相鄰合併＋面積大→小，rects[0] 為圖標錨點；非整棟外框），另帶
@@ -346,6 +357,7 @@ def build_entries(raw_buildings, categories):
         matched.sort(key=lambda k: _PRIORITY_INDEX.get(k, len(CATEGORY_PRIORITY)))
         key = None
         pairs = None
+        key_area = 0
         bedroom_area = sum(
             r[2] * r[3] for n in room_set & HOUSE_ROOMS for _, r in name_rects[n])
         is_house = bool(
@@ -353,6 +365,9 @@ def build_entries(raw_buildings, categories):
             and total_area <= HOUSE_MAX_ROOM_AREA
             and bedroom_area / total_area >= HOUSE_MIN_BEDROOM_SHARE)
         for cand in matched:
+            # 選定後只再看同組（AREA_TIERS）的後順位候選
+            if key is not None and cand not in _TIER_OF.get(key, ()):
+                continue
             trig = room_set & catmap[cand]
             cat_area = sum(
                 r[2] * r[3] for n in trig for _, r in name_rects[n])
@@ -369,9 +384,8 @@ def build_entries(raw_buildings, categories):
             # 觸發房無幾何＝無從錨定，同樣落給下一候選（與 gate 語意一致）
             if not cand_pairs:
                 continue
-            key = cand
-            pairs = cand_pairs
-            break
+            if key is None or cat_area > key_area:
+                key, key_area, pairs = cand, cat_area, cand_pairs
         if key is None or pairs is None:
             continue
         # 主樓層過濾：同類房間跨樓層在 2D 投影整片重疊（三層餐廳的二樓用餐區

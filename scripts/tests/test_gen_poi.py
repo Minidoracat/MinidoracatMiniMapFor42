@@ -446,6 +446,52 @@ def test_house_gate_real_corpus_decisions_if_raw_present():
         assert by_bbox.get(xy) == cat, f"{xy} 應翻回 {cat}：{why}"
 
 
+def test_grocery_gas_tier_picks_larger_trigger_area():
+    """超市與加油站同棟時比觸發房面積（AREA_TIERS），平手照優先序：加油站的小倉庫
+    不把加油站變超市，超市裡的小加油櫃台也不把超市變加油站。"""
+    categories = [
+        ("grocery", frozenset({"gigamart", "grocerystorage"})),
+        ("gas", frozenset({"fossoil", "gasstore"})),
+    ]
+    raw = [
+        _bld(_room("fossoil", (0, 0, 20, 10)), _room("grocerystorage", (20, 0, 3, 4))),
+        _bld(_room("gigamart", (100, 0, 30, 30)), _room("gasstore", (130, 0, 6, 6))),
+        _bld(_room("gigamart", (200, 0, 5, 5)), _room("gasstore", (205, 0, 5, 5))),
+    ]
+    entries, _, _ = g.build_entries(raw, categories)
+    by_x = {e["rects"][0][0]: e["cat"] for e in entries}
+    assert by_x == {0: "gas", 100: "grocery", 200: "grocery"}, by_x
+
+
+def test_gasstorage_alone_needs_share_gate():
+    """儲物棚裡 20sq 的 gasstorage（不到 10%）不算加油站；整棟以 gasstorage 為主的才算。"""
+    categories = [("gas", frozenset({"gasstorage"}))]
+    raw = [
+        _bld(_room("garagestorage", (0, 0, 47, 5)), _room("gasstorage", (47, 0, 4, 5))),
+        _bld(_room("gasstorage", (100, 0, 6, 6)), _room("storage", (106, 0, 6, 10))),
+    ]
+    entries, _, _ = g.build_entries(raw, categories)
+    assert [e["rects"][0][0] for e in entries] == [100]
+
+
+def test_gas_beats_grocery_real_corpus_if_raw_present():
+    """超市與加油站比面積＋gasstorage 是附屬房（2026-12-06）的真實 corpus 錨點：
+    拿掉面積比較，Rosewood Fossoil（209sq fossoil）照舊被 12sq grocerystorage 標成
+    超市；Louisville 倉儲樓只有 20sq gasstorage（0.5%），30 格內沒有加油泵。
+    """
+    if not g.DEFAULT_RAW.exists():
+        print(f"SKIP: {g.DEFAULT_RAW} not present in this checkout")
+        return
+    import json
+
+    raw = json.loads(g.DEFAULT_RAW.read_text(encoding="utf-8"))
+    entries, _, _ = g.build_entries(raw, g.parse_categories(g.DEFAULT_CATEGORIES_LUA))
+    by_bbox = {(e["bbox"][0], e["bbox"][1]): e["cat"] for e in entries if e.get("bbox")}
+    assert by_bbox.get((8283, 12221)) == "gas", "Rosewood Fossoil 應是加油站"
+    assert by_bbox.get((12165, 1563)) == "grocery", "Louisville 倉儲樓不得變加油站"
+    assert by_bbox.get((8040, 11140)) == "gas", "純 gasstorage 37.5% 的加油站附屬棟要保留"
+
+
 def test_baked_output_matches_fresh_bake_if_raw_present():
     """Committed MinidoracatMiniMapPOIData.lua must be byte-identical to a
     fresh bake -- catches 'edited Categories.lua but forgot to re-run

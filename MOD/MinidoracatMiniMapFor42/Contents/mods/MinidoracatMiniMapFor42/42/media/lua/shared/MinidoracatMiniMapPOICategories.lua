@@ -190,6 +190,10 @@
 --   +1 從 retail 翻回）、electronics 52→51、tools 85→84，其餘不變；
 --   合計 1692→1669 筆、4714 個矩形。
 --
+-- 2026-12-06 超市與加油站同棟（玩家回報加油站標成超市）：gen_poi_data.py 的 AREA_TIERS
+--   讓兩類都成立時比觸發房面積，gasstorage 列為附屬房。原版只改 Rosewood Fossoil
+--   (8283,12221) grocery→gas；房名沒有加油站、只有門口加油泵的地方不在此列（看不到物件）。
+--
 -- ⚠ CATEGORIES 各 entry 內不要插註解行——scripts/gen_poi_data.py 以 regex 解析
 --   nameKey/rooms 相鄰結構，entry 內註解會使該類別解析失敗而整類消失。
 
