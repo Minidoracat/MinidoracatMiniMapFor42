@@ -165,8 +165,64 @@ local function aliasTable(s, rc)
     return s.aliases
 end
 
--- 把 data 的條目接到 out 後面；keep(cx, cy) 回 false 的不接。回不接的筆數
-local function appendEntries(out, data, keep)
+local function rectOk(c)
+    return type(c) == "table" and type(c.x) == "number" and type(c.y) == "number"
+        and type(c.w) == "number" and type(c.h) == "number" and c.w > 0 and c.h > 0
+end
+
+-- 整筆外框：b，沒有就用 r[1]（appendEntries 取錨點也是這個順序）
+local function boxOf(e)
+    local c = e.b
+    if not rectOk(c) and type(e.r) == "table" then c = e.r[1] end
+    return rectOk(c) and c or nil
+end
+
+-- seen：前面幾張地圖已收的條目，照外框蓋到的 300 格分桶（[cx * 1000 + cy] = { n = 筆數, e1, e2, .. }）
+local function indexSeen(seen, out, from, to)
+    for k = from, to do
+        local e = out[k]
+        local c = boxOf(e)
+        if c then
+            for cx = math.floor(c.x / CELL), math.floor((c.x + c.w - 1) / CELL) do
+                for cy = math.floor(c.y / CELL), math.floor((c.y + c.h - 1) / CELL) do
+                    local key = cx * 1000 + cy
+                    local bucket = seen[key]
+                    if bucket == nil then
+                        bucket = { n = 0 }
+                        seen[key] = bucket
+                    end
+                    bucket.n = bucket.n + 1
+                    bucket[bucket.n] = e
+                end
+            end
+        end
+    end
+end
+
+-- 前面地圖已收同類（停車場都沒有 cat）、外框相交的一筆：地圖 lotheader 涵蓋到鄰格的建築，
+-- 原版那一格的資料也有同一棟，兩份都過得了 300 格規則
+local function seenBefore(seen, e)
+    local c = boxOf(e)
+    if c == nil then return false end
+    for cx = math.floor(c.x / CELL), math.floor((c.x + c.w - 1) / CELL) do
+        for cy = math.floor(c.y / CELL), math.floor((c.y + c.h - 1) / CELL) do
+            local bucket = seen[cx * 1000 + cy]
+            if bucket then
+                for j = 1, bucket.n do
+                    local o = bucket[j]
+                    local b = boxOf(o)
+                    if o.cat == e.cat and c.x < b.x + b.w and b.x < c.x + c.w and c.y < b.y + b.h and b.y < c.y + c.h then
+                        return true
+                    end
+                end
+            end
+        end
+    end
+    return false
+end
+
+-- 把 data 的條目接到 out 後面；keep(cx, cy) 回 false 的、和前面地圖已收的（seen）是同一棟的不接。回不接的筆數
+local function appendEntries(out, data, keep, seen)
     if type(data) ~= "table" then return 0 end
     local total = type(data.count) == "number" and data.count or #data
     local hidden = 0
@@ -180,6 +236,7 @@ local function appendEntries(out, data, keep)
                 ok = type(c) == "table" and type(c.x) == "number" and type(c.y) == "number"
                     and keep(math.floor(c.x / CELL), math.floor(c.y / CELL))
             end
+            if ok and seen and seenBefore(seen, e) then ok = false end
             if ok then
                 out.count = out.count + 1
                 out[out.count] = e
@@ -189,11 +246,6 @@ local function appendEntries(out, data, keep)
         end
     end
     return hidden
-end
-
-local function rectOk(c)
-    return type(c) == "table" and type(c.x) == "number" and type(c.y) == "number"
-        and type(c.w) == "number" and type(c.h) == "number" and c.w > 0 and c.h > 0
 end
 
 -- 加油機條目接到 out 後面：形狀不對的不接（地圖包資料走公開 API）。加油機是圖塊，引擎讓優先序高的
@@ -246,8 +298,8 @@ local function buildWorld(grid)
     local dirs, n = lotDirs()
     if not dirs then
         if vanilla then
-            appendEntries(w.entries, vanilla.poi, nil)
-            appendEntries(w.parking, vanilla.parking, nil)
+            appendEntries(w.entries, vanilla.poi, nil, nil)
+            appendEntries(w.parking, vanilla.parking, nil, nil)
             appendPumps(w.pumps, vanilla.pumps, nil, 0)
             w.spans.count = 1
             w.spans[1] = { vanilla = true, from = 1, to = w.entries.count }
@@ -300,14 +352,20 @@ local function buildWorld(grid)
     w.topRank = topRank
     local rc = roomCatTable()
     local report = ""
+    -- 前面地圖已收的資源點與停車場（最後一張地圖不用建）
+    local seenPoi, seenParking = {}, {}
     for i = 1, m do
         local s = order[i]
-        local before = w.entries.count
+        local before, parkingBefore = w.entries.count, w.parking.count
         -- 排在前面的地圖都不擁有這一格，引擎才會留下這張地圖的建築
         local function keep(cx, cy) return topRank(cx, cy) >= i end
-        local hidden = appendEntries(w.entries, s.poi, keep)
-        appendEntries(w.parking, s.parking, keep)
+        local hidden = appendEntries(w.entries, s.poi, keep, i > 1 and seenPoi or nil)
+        appendEntries(w.parking, s.parking, keep, i > 1 and seenParking or nil)
         appendPumps(w.pumps, s.pumps, keep, w.pumps.count)
+        if i < m then
+            indexSeen(seenPoi, w.entries, before + 1, w.entries.count)
+            indexSeen(seenParking, w.parking, parkingBefore + 1, w.parking.count)
+        end
         w.spans.count = i
         w.spans[i] = { vanilla = s == vanilla, mapMod = s.mapMod, mapDir = s.mapDir, from = before + 1,
             to = w.entries.count }

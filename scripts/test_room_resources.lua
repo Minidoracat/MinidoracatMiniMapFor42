@@ -400,6 +400,19 @@ R.registerMapResources("Pack", { mapMod = "PumpMod", mapDir = "PumpMap", cells30
         { n = 1, r = { { x = 920, y = 10, w = 1, h = 2 } }, b = { x = 920, y = 10, w = 1 } },
         count = 5,
     } })
+-- 同一棟兩份：地圖不擁有 (0,0)～(2,0)，它的條目照收；原版同類、外框相交的那筆不收
+R.registerMapResources("Pack", { mapMod = "BldgMod", mapDir = "BldgMap", cells300 = { 3, 3 },
+    poi = {
+        { cat = "police", rn = 1, r = { { x = 110, y = 110, w = 4, h = 4 } }, b = { x = 100, y = 100, w = 20, h = 20 } },
+        { cat = "medical", rn = 1, r = { { x = 105, y = 105, w = 4, h = 4 } }, b = { x = 100, y = 100, w = 20, h = 20 } },
+        { cat = "medical", rn = 1, r = { { x = 415, y = 115, w = 4, h = 4 } }, b = { x = 410, y = 110, w = 20, h = 20 } },
+        { cat = "police", rn = 1, r = { { x = 714, y = 110, w = 4, h = 4 } } },
+        count = 4,
+    },
+    parking = {
+        { rn = 1, r = { { x = 150, y = 10, w = 5, h = 10 } }, b = { x = 150, y = 10, w = 5, h = 10 } },
+        count = 1,
+    } })
 
 local dirs, mods = {}, {}
 function getLotDirectories() return jlist(dirs) end
@@ -492,6 +505,24 @@ eq(pumpXs(), "159,170,460,760",
     "M13 加油機：(0,0) 不歸 PumpMap 也照收它的；原版 160 那處和它相交不收；形狀不對的三筆不收")
 newWorld({ "Muldraugh, KY", "PumpMap" }, { "PumpMod" })
 eq(pumpXs(), "160,460,760", "M13 原版排前面：PumpMap 在原版擁有的 (0,0) 那兩處都不收")
+printed = {}
+print = function(s) printed[#printed + 1] = tostring(s) end
+newWorld({ "BldgMap", "Muldraugh, KY" }, { "BldgMod" })
+local xsM14 = entryXs()
+print = realPrint
+eq(xsM14, "100,100,410,714,710", "M14 原版和地圖同類、外框相同（100）或相交（400）的不收；"
+    .. "不同類同外框照收；只碰到邊（710 與 714）不算相交")
+check(Res.minimapEntries()[1].r[1].x == 110 and Res.minimapEntries()[3].r[1].x == 415,
+    "M14 留下的是優先序高的地圖那份")
+eq(parkingXs(), "150,450,750", "M14 停車場：原版和地圖外框相同的那區不收")
+check(Res.parkingEntries()[1].i == nil, "M14 停車場留下的是地圖那區")
+local reportM14 = false
+for i = 1, #printed do
+    if printed[i]:find("BldgMap 4; Muldraugh, KY 1 (2 hidden by map priority)", 1, true) then reportM14 = true end
+end
+check(reportM14, "M14 不收的重複算進 hidden by map priority")
+newWorld({ "Muldraugh, KY", "BldgMap" }, { "BldgMod" })
+eq(entryXs(), "100,400,710,714", "M14 原版排前面：地圖在原版擁有的格子照舊藏掉，(2,0) 那筆不相交照收")
 newWorld({ "Frogtown", "Muldraugh, KY" }, {})
 eq(entryXs(), "100,400,710", "M5 Frogtown 的 MOD 沒啟用：不用它的資料，也不藏原版")
 newWorld({ "Muldraugh, KY" }, { "Frogtown" })
