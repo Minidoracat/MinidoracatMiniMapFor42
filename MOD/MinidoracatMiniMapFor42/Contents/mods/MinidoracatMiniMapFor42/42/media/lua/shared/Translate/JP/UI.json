@@ -785,5 +785,5 @@
     "UI_MinidoracatMiniMap_SketchShareWhy_savefailed": "サーバーで保存に失敗しました。次にログインしたときにもう一度送ります。",
     "UI_MinidoracatMiniMap_SketchShareWhy_readonly": "サーバーの手描きファイルを読めないため、共有を止めています。",
     "UI_MinidoracatMiniMap_SketchShareWhy_identity": "画面分割の 2～4 人目は本人確認ができないため、手描きを共有できません。",
-    "UI_MinidoracatMiniMap_WhatsNew": "ミニマップのサイズに「ミニ」を追加。端をドラッグすればさらに小さくできます。入りきらないボタンは「その他」メニューへ。"
+    "UI_MinidoracatMiniMap_WhatsNew": "ガスポンプのレイヤーを追加：両マップにガスポンプを表示し、看板にカーソルを合わせると台数が出ます。"
 }

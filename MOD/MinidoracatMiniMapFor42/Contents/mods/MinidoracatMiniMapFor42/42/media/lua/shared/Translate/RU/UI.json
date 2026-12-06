@@ -785,5 +785,5 @@
     "UI_MinidoracatMiniMap_SketchShareWhy_savefailed": "Сервер не смог сохранить; при следующем входе данные будут отправлены снова.",
     "UI_MinidoracatMiniMap_SketchShareWhy_readonly": "Файл рисунков на сервере не читается; обмен приостановлен.",
     "UI_MinidoracatMiniMap_SketchShareWhy_identity": "Игроков 2–4 на разделённом экране нельзя проверить, поэтому они не могут делиться.",
-    "UI_MinidoracatMiniMap_WhatsNew": "Новый размер мини-карты «Мини»; потяните за край, чтобы уменьшить ещё. Лишние кнопки — в меню «Ещё»."
+    "UI_MinidoracatMiniMap_WhatsNew": "Новый слой «Бензоколонки»: обе карты отмечают колонки; наведите на значок, чтобы увидеть их число."
 }

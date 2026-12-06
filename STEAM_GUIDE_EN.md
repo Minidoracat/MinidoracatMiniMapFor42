@@ -1,7 +1,7 @@
 <!-- 指南網址：https://steamcommunity.com/sharedfiles/filedetails/?id=3817841972 -->
 <!-- Steam guide source (English): the full reference for this mod; the Workshop description only summarizes. Format and sync: pz-family-docs/release.md「完整說明：Steam 指南」 -->
 <!-- 標題：📖 MiniMap Mod Guide: Features, Navigation & Road Data -->
-<!-- 摘要：Illustrated guide to the Minidoracat MiniMap mod: map imagery, resource points (with visited and cleared marks), parking lots, search and multi-target navigation, home and favorites, custom roads, world map sketches, mini-map controls, facing arrows and floors, icons and NPC dot colors, Map Display Settings and server sandbox options, and road data for mod maps. -->
+<!-- 摘要：Illustrated guide to the Minidoracat MiniMap mod: map imagery, resource points (with visited and cleared marks), parking lots, gas pumps, search and multi-target navigation, home and favorites, custom roads, world map sketches, mini-map controls, facing arrows and floors, icons and NPC dot colors, Map Display Settings and server sandbox options, and road data for mod maps. -->
 === 🚀 Quick start
 [b]繁體中文版：[/b][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3817841920]小地圖 MOD 完整說明[/url]
 
@@ -98,6 +98,21 @@ Both go by the room names inside buildings, which are also what decides the loot
 [*] Single spots and home driveways are not. On the vanilla map, street-side parking and spots on grass are left out too.
 [*] This is automatic, so a few places may be wrong or missing.
 [/list]
+=== 🧰 Gas pumps
+[list]
+[*] [b]On the maps[/b]: both maps mark places with gas pumps with a purple sign, one sign per place; zoom in to see where each pump stands.
+[*] [b]Hover[/b]: hover the sign to see "Gas pumps: N".
+[*] [b]Count[/b]: 45 places and 141 pumps on the vanilla map; with [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3763914102]MOD Maps[/url], the map mods it covers get them too (MOD Maps needs its update with gas pump data).
+[*] [b]Toggle[/b]: on by default; turn it off in the "Gas pumps" settings category (one switch for each map), on the ESC options page or in the world map's MiniMap panel.
+[*] [b]Size and distance[/b]: icon size, opacity and display distance follow the resource point settings, including the server's resource point display distance.
+[/list]
+[h3]How pumps are found[/h3]
+[list]
+[*] From the gas pump tiles on the map (the ones you can refuel from), not from room names.
+[*] Separate from the "Gas station" resource point: a shop whose rooms aren't a gas station but has pumps out front keeps its resource point, and the pumps are marked on their own.
+[*] Touching squares count as one pump; pumps 20 squares or less apart are one place.
+[*] This is automatic, so a few places may be wrong or missing.
+[/list]
 === 🧰 Search & trip window
 {{img:05-search-street.jpg}}
 [list]
@@ -108,6 +123,7 @@ Both go by the room names inside buildings, which are also what decides the loot
 [*] a street name (original or translated)
 [*] one of 20 facility categories
 [*] "parking lot" for the nearest lots
+[*] "gas pumps" for the nearest pumps and how many each place has
 [*] a favorite's name (listed first)
 [/list]
 [*] [b]Order[/b]: sorted by distance.
@@ -329,7 +345,7 @@ Draw freehand lines, straight lines and notes on the world map with a pen; the m
 [list]
 [*] [b]Four groups[/b] in the side list:
 [list]
-[*] Map layers: Base map & text, Players & navigation, Remote Symbols (MP only), Custom roads, Sketches, Resource points, Parking lot, Zombies, Animals, Vehicles, Safehouses
+[*] Map layers: Base map & text, Players & navigation, Remote Symbols (MP only), Custom roads, Sketches, Resource points, Parking lot, Gas pumps, Zombies, Animals, Vehicles, Safehouses
 [*] Window & controls: Mini-map window, Performance notes
 [*] Add-ons
 [*] Admin: only when the server allows Tactical view and you have the permission
