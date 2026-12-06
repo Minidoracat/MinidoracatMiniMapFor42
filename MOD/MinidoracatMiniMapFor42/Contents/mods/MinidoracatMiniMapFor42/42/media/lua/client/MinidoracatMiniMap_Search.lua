@@ -362,7 +362,8 @@ local function doSearch(text, px, py, pn, filter)
         for i = 1, parking.count or 0 do
             local e = parking[i]
             local b = e.i == 1 and e.b or nil
-            if b then
+            if type(b) == "table" and type(b.x) == "number" and type(b.y) == "number"
+                and type(b.w) == "number" and type(b.h) == "number" then
                 local ex, ey = b.x + b.w / 2, b.y + b.h / 2
                 local d = math.sqrt(dist2(px, py, ex, ey))
                 if #hits < MAX_POI_RESULTS or d < hits[#hits].d then
@@ -380,15 +381,13 @@ local function doSearch(text, px, py, pn, filter)
     if type(pumps) == "table" and getText("UI_MinidoracatMiniMap_Pumps"):lower():find(q, 1, true) then
         local hits = {}
         for i = 1, pumps.count or 0 do
-            local e = pumps[i]
+            local e = pumps[i] -- 合併時已驗過形狀（Resources.lua appendPumps）
             local b = e.b
-            if type(b) == "table" then
-                local ex, ey = b.x + b.w / 2, b.y + b.h / 2
-                local d = math.sqrt(dist2(px, py, ex, ey))
-                if #hits < MAX_POI_RESULTS or d < hits[#hits].d then
-                    boundedInsert(hits, MAX_POI_RESULTS, { kind = "poi", x = ex, y = ey, d = d,
-                        label = getText("UI_MinidoracatMiniMap_PumpCount", tostring(e.n)) })
-                end
+            local ex, ey = b.x + b.w / 2, b.y + b.h / 2
+            local d = math.sqrt(dist2(px, py, ex, ey))
+            if #hits < MAX_POI_RESULTS or d < hits[#hits].d then
+                boundedInsert(hits, MAX_POI_RESULTS, { kind = "poi", x = ex, y = ey, d = d,
+                    label = getText("UI_MinidoracatMiniMap_PumpCount", tostring(e.n)) })
             end
         end
         for i = 1, #hits do

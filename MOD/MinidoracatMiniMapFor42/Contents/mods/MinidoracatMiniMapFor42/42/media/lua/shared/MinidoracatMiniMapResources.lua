@@ -191,6 +191,38 @@ local function appendEntries(out, data, keep)
     return hidden
 end
 
+local function rectOk(c)
+    return type(c) == "table" and type(c.x) == "number" and type(c.y) == "number"
+        and type(c.w) == "number" and type(c.h) == "number" and c.w > 0 and c.h > 0
+end
+
+-- 加油機條目接到 out 後面：形狀不對的不接（地圖包資料走公開 API）。加油機是圖塊，引擎讓優先序高的
+-- 地圖先放、低的只補還空著的方格（CellLoader.java:358-407），300 格規則對它只是近似；所以除了 keep，
+-- 外框和前面地圖已收的 out[1..from] 相交的也不接
+local function appendPumps(out, data, keep, from)
+    if type(data) ~= "table" then return end
+    local total = type(data.count) == "number" and data.count or #data
+    for i = 1, total do
+        local e = data[i]
+        local b = type(e) == "table" and e.b
+        if rectOk(b) and type(e.n) == "number" and e.n >= 1 and type(e.r) == "table"
+            and (not keep or keep(math.floor(b.x / CELL), math.floor(b.y / CELL))) then
+            local covered = false
+            for k = 1, from do
+                local o = out[k].b
+                if b.x < o.x + o.w and o.x < b.x + b.w and b.y < o.y + o.h and o.y < b.y + b.h then
+                    covered = true
+                    break
+                end
+            end
+            if not covered then
+                out.count = out.count + 1
+                out[out.count] = e
+            end
+        end
+    end
+end
+
 local function currentVanillaSpec()
     local data, parking, pumps = MinidoracatMiniMapPOIData, MinidoracatMiniMapParkingData, MinidoracatMiniMapPumpData
     if type(data) ~= "table" then data = nil end
@@ -216,7 +248,7 @@ local function buildWorld(grid)
         if vanilla then
             appendEntries(w.entries, vanilla.poi, nil)
             appendEntries(w.parking, vanilla.parking, nil)
-            appendEntries(w.pumps, vanilla.pumps, nil)
+            appendPumps(w.pumps, vanilla.pumps, nil, 0)
             w.spans.count = 1
             w.spans[1] = { vanilla = true, from = 1, to = w.entries.count }
         end
@@ -275,7 +307,7 @@ local function buildWorld(grid)
         local function keep(cx, cy) return topRank(cx, cy) >= i end
         local hidden = appendEntries(w.entries, s.poi, keep)
         appendEntries(w.parking, s.parking, keep)
-        appendEntries(w.pumps, s.pumps, keep)
+        appendPumps(w.pumps, s.pumps, keep, w.pumps.count)
         w.spans.count = i
         w.spans[i] = { vanilla = s == vanilla, mapMod = s.mapMod, mapDir = s.mapDir, from = before + 1,
             to = w.entries.count }
@@ -497,22 +529,18 @@ function API.parkingIn(x, y, w, h)
     if not (finiteNumber(x) and finiteNumber(y) and finiteNumber(w) and finiteNumber(h) and w > 0 and h > 0) then
         return nil, "badrect"
     end
-    local function valid(c)
-        return type(c) == "table" and type(c.x) == "number" and type(c.y) == "number"
-            and type(c.w) == "number" and type(c.h) == "number" and c.w > 0 and c.h > 0
-    end
     local data = currentWorld().parking
     local out, n = {}, 0
     local x2, y2 = x + w, y + h
     for i = 1, data.count do
         local e = data[i]
         local b, r = e.b, e.r
-        if valid(b) and type(r) == "table" and type(e.rn) == "number"
+        if rectOk(b) and type(r) == "table" and type(e.rn) == "number"
             and b.x < x2 and x < b.x + b.w and b.y < y2 and y < b.y + b.h then
             local rows, rc = {}, 0
             for k = 1, e.rn do
                 local c = r[k]
-                if valid(c) then
+                if rectOk(c) then
                     rc = rc + 1
                     rows[rc] = { x = c.x, y = c.y, w = c.w, h = c.h }
                 end

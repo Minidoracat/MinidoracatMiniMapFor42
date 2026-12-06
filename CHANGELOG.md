@@ -12,7 +12,7 @@
 
 > 原因：玩家回報三月嶺有加油機的店被標成超市；資源點只看房間名稱，看不到門口的加油機。
 
-> 技術要點：`scripts/gen_pump_data.py` 從 lotheader 篩出有加油機圖塊的格子，再讀 lotpack 找出放了加油機的方格。加油機圖塊是 tiledef 裡帶 `fuelAmount` 屬性的圖塊（原版 8 種）。相連的方格算一台，相距 20 格以內的台合成一處，烘成 `MinidoracatMiniMapPumpData.lua`。資源 API 升到 v5：`registerMapResources` 的 spec 多一個選用欄位 `pumps`，和停車場一樣照地圖優先序合併。內部 provider 在載入時註冊，同一個螢幕格的圖標排在資源點後、停車場前。
+> 技術要點：`scripts/gen_pump_data.py` 從 lotheader 篩出有加油機圖塊的格子，再讀 lotpack 找出放了加油機的方格。加油機圖塊是 tiledef 裡帶 `fuelAmount` 屬性的圖塊（原版 8 種）。相連的方格算一台，相距 20 格以內的台合成一處，烘成 `MinidoracatMiniMapPumpData.lua`。資源 API 升到 v5：`registerMapResources` 的 spec 多一個選用欄位 `pumps`，和停車場一樣照地圖優先序合併；加油機是圖塊，300 格規則對它只是近似，所以外框和排在前面的地圖已收的那處相交就不收。內部 provider 在載入時註冊，同一個螢幕格的圖標排在資源點後、停車場前。
 
 ### 修正
 

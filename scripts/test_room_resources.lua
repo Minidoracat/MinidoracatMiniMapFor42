@@ -390,6 +390,16 @@ R.registerMapResources("Pack", { mapMod = "OtherMod", mapDir = "OtherMap", cells
     poi = { { cat = "police", rn = 1, r = { { x = 55, y = 55, w = 3, h = 3 } } }, count = 1 } })
 R.registerMapResources("Pack", { mapMod = "DupA", mapDir = "Dup", cells300 = { 0, 0 }, poi = { count = 0 } })
 R.registerMapResources("Pack", { mapMod = "DupB", mapDir = "Dup", cells300 = { 0, 0 }, poi = { count = 0 } })
+-- 加油機去重與形狀：159 那處和原版 160 那處的外框相交；後三筆缺外框、缺台數、外框缺高
+R.registerMapResources("Pack", { mapMod = "PumpMod", mapDir = "PumpMap", cells300 = { 5, 5 },
+    pumps = {
+        { n = 2, r = { { x = 159, y = 9, w = 1, h = 2 }, { x = 161, y = 9, w = 1, h = 2 } }, b = { x = 159, y = 9, w = 3, h = 2 } },
+        { n = 1, r = { { x = 170, y = 10, w = 1, h = 2 } }, b = { x = 170, y = 10, w = 1, h = 2 } },
+        { n = 1, r = { { x = 900, y = 10, w = 1, h = 2 } } },
+        { r = { { x = 910, y = 10, w = 1, h = 2 } }, b = { x = 910, y = 10, w = 1, h = 2 } },
+        { n = 1, r = { { x = 920, y = 10, w = 1, h = 2 } }, b = { x = 920, y = 10, w = 1 } },
+        count = 5,
+    } })
 
 local dirs, mods = {}, {}
 function getLotDirectories() return jlist(dirs) end
@@ -477,6 +487,11 @@ newWorld({ "Muldraugh, KY", "Frogtown" }, { "Frogtown" })
 eq(entryXs(), "100,400,710,1000", "M4 原版排前面：原版擁有的 (1,0) 藏掉 Frogtown 那筆")
 eq(parkingXs(), "150,450,750,1080", "M4 停車場：原版擁有的 (1,0) 藏掉 Frogtown 那區")
 eq(pumpXs(), "160,460,760,1090", "M4 加油機：原版擁有的 (1,0) 藏掉 Frogtown 那處")
+newWorld({ "PumpMap", "Muldraugh, KY" }, { "PumpMod" })
+eq(pumpXs(), "159,170,460,760",
+    "M13 加油機：(0,0) 不歸 PumpMap 也照收它的；原版 160 那處和它相交不收；形狀不對的三筆不收")
+newWorld({ "Muldraugh, KY", "PumpMap" }, { "PumpMod" })
+eq(pumpXs(), "160,460,760", "M13 原版排前面：PumpMap 在原版擁有的 (0,0) 那兩處都不收")
 newWorld({ "Frogtown", "Muldraugh, KY" }, {})
 eq(entryXs(), "100,400,710", "M5 Frogtown 的 MOD 沒啟用：不用它的資料，也不藏原版")
 newWorld({ "Muldraugh, KY" }, { "Frogtown" })

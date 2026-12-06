@@ -157,18 +157,18 @@ MinidoracatMiniMapPOIData = {
     { cat = "food", rn = 1, r = { { x = 50, y = 50, w = 4, h = 4 } } },
     { cat = "gun", rn = 1, r = { { x = 90, y = 90, w = 4, h = 4 } }, u = 1 },
 }
--- 停車場：只有 i == 1 的區帶圖標與搜尋結果；落點＝b 的中心。近的非 i 區不得出現，35 座停車場只列 30 座
+-- 停車場：只有 i == 1 的區帶圖標與搜尋結果；落點＝b 的中心。近的非 i 區、外框缺寬高的區不得出現，35 座停車場只列 30 座
 local fixtureParking = {
     { rn = 1, r = {}, b = { x = 100, y = 0, w = 10, h = 10 }, i = 1 },
     { rn = 1, r = {}, b = { x = 1, y = 1, w = 2, h = 2 } },
+    { rn = 1, r = {}, b = { x = 0, y = 0 }, i = 1 },
     { rn = 1, r = {}, b = { x = 20, y = 0, w = 10, h = 10 }, i = 1 },
 }
 for k = 1, 33 do fixtureParking[#fixtureParking + 1] = { rn = 1, r = {}, b = { x = 1000 + k, y = 0, w = 2, h = 2 }, i = 1 } end
 fixtureParking.count = #fixtureParking
--- 加油機：每一處都列，標籤帶台數，落點＝b 的中心；沒有 b 的不列，35 處只列 30 處
+-- 加油機：每一處都列，標籤帶台數，落點＝b 的中心（形狀在合併時驗過），35 處只列 30 處
 local fixturePumps = {
     { n = 1, r = {}, b = { x = 200, y = 0, w = 2, h = 2 } },
-    { n = 1, r = {} },
     { n = 4, r = {}, b = { x = 40, y = 0, w = 4, h = 2 } },
 }
 for k = 1, 33 do fixturePumps[#fixturePumps + 1] = { n = 1, r = {}, b = { x = 2000 + k, y = 0, w = 2, h = 2 } } end
@@ -335,7 +335,7 @@ MinidoracatMiniMapResources = { minimapEntries = function() return MinidoracatMi
     eq(#park, 30, "停車場：命中譯名子字串（不分大小寫），列到 MAX_POI_RESULTS 為止")
     eq(park[1].x, 25, "停車場：最近的排第一，落點＝b 的中心 X")
     eq(park[1].y, 5, "停車場：落點＝b 的中心 Y")
-    eq(park[2].x, 105, "停車場：第二近；沒有 i 的區不列")
+    eq(park[2].x, 105, "停車場：第二近；沒有 i 的區、外框缺寬高的區不列")
     eq(park[1].label, "Parking lot", "停車場：結果名稱＝停車場譯名")
     eq(park[1].kind, "poi", "停車場：結果類型同資源點")
     eq(park[30].x, 1029, "停車場：超出上限的遠處停車場被剪掉")
@@ -346,7 +346,7 @@ MinidoracatMiniMapResources = { minimapEntries = function() return MinidoracatMi
     eq(pump[1].y, 1, "加油機：落點＝b 的中心 Y")
     eq(pump[1].label, "Gas pumps: 4", "加油機：結果名稱帶台數")
     eq(pump[1].kind, "poi", "加油機：結果類型同資源點")
-    eq(pump[2].x, 201, "加油機：第二近；沒有 b 的不列")
+    eq(pump[2].x, 201, "加油機：第二近")
     eq(pump[30].x, 2029, "加油機：超出上限的遠處被剪掉")
     eq(#doSearch("PARK", 0, 0), 30, "加油機：停車場搜尋不混進加油機")
 end

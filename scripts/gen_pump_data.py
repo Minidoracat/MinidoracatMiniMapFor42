@@ -104,8 +104,8 @@ def mod_tiledefs(mod_root):
 
     def rank(path):
         folder = path.parent.parent.name  # the folder holding media/: a version folder, common, or the mod itself
-        if folder[:1].isdigit():
-            version = [int(p) for p in re.findall(r"\d+", folder)][:3]
+        if re.fullmatch(r"\d+(?:\.\d+)*", folder):  # 42, 42.13; not a mod root named like 99Map
+            version = [int(p) for p in folder.split(".")][:3]
             return (0, tuple(-v for v in version + [0] * (3 - len(version))), str(path))
         return (1 if folder.lower() == "common" else 2, (), str(path))
 
