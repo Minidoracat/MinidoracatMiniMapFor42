@@ -7,6 +7,7 @@
 [*] Search "gas pumps" to list every place with pumps, nearest first.
 [*] Stores with pumps out front but no gas station rooms, like the one in March Ridge, keep their store icon and now also get a gas pump sign.
 [*] Fixed: the Fossoil gas station in Rosewood is no longer marked as a grocery store.
+[*] Fixed: buildings and parking lots of a map mod that reach into vanilla cells are no longer shown twice.
 [*] Map mods covered by MOD Maps get gas pumps with the MOD Maps update released alongside this one.
 [/list]
 
@@ -24,4 +25,8 @@
 [h3]🔧 修正[/h3]
 [list]
 [*] [b]Rosewood 的 Fossoil 加油站不再標成超市[/b]（玩家回報）：資源點選「依主要用途」時，這座加油站因為後面有一間小倉庫被標成超市，現在標成加油站。同一棟裡同時有超市和加油站的房間時，改看哪一種房間比較大；大超市裡的小加油櫃台照舊標超市。原版地圖只有這一棟改變。
+[*] [b]地圖 MOD 的建築不再和原版疊成兩份[/b]：地圖包收錄的地圖 MOD 有建築延伸到原版的格子時，同一棟會出現兩份資源點，框線與名稱底色比較深，搜尋與伺服器匯出也多一筆。現在只留地圖 MOD 那份，停車場也一樣。
+[list]
+[*] 例：SZ_The_Mall 商場周邊 23 棟與 21 區停車場、Dirkerdam 的 11 棟。
+[/list]
 [/list]
