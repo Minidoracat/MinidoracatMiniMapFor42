@@ -158,6 +158,21 @@ def test_bake_reads_extra_tiledefs_and_renders_entry():
                                                        "pumps": 0, "sites": 0})
 
 
+def test_drop_samples_only_listed_box_and_stops_when_it_is_gone():
+    sites = [{"rects": [(0, 0, 1, 2)], "box": (0, 0, 0, 1)},
+             {"rects": [(50, 0, 1, 1), (52, 0, 1, 1)], "box": (50, 0, 52, 0)}]
+    stats = {"pumps": 3, "sites": 2}
+    kept = g.drop_samples(sites, stats, samples={(50, 0, 52, 0)})
+    assert [s["box"] for s in kept] == [(0, 0, 0, 1)], kept
+    assert stats == {"pumps": 1, "sites": 1, "skipped_sites": 1, "skipped_pumps": 2}, stats
+    try:
+        g.drop_samples(kept, {"pumps": 1, "sites": 1}, samples={(50, 0, 52, 0)})
+    except SystemExit:
+        pass
+    else:
+        raise AssertionError("a listed sample box that is gone must stop the bake")
+
+
 if __name__ == "__main__":
     _names = sorted(name for name in globals()
                     if name.startswith("test_") and callable(globals()[name]))

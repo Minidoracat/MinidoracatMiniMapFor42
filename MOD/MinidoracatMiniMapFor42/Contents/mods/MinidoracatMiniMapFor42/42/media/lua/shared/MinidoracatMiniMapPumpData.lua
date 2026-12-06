@@ -2,7 +2,7 @@
 -- 由 scripts/gen_pump_data.py 產生，請勿手動編輯。重新產生：
 --   python scripts/gen_pump_data.py
 --
--- 來源：原版 tiledef 帶 fuelAmount 的 8 種圖塊；47 個 cell 共 290 格 → 相連的格算一台 149 台 → 20 格內算一處 46 處。
+-- 來源：原版 tiledef 帶 fuelAmount 的 8 種圖塊；47 個 cell 共 290 格 → 相連的格算一台、20 格內算一處，扣掉圖塊樣本區 1 處 8 台：141 台、45 處。
 -- 判定規則見產生器檔頭。
 -- 消費契約（MinidoracatMiniMapResources.lua pumpEntries、MinidoracatMiniMapPumps.lua）：
 -- 陣列，每項一處 { n=<台數>, r={ {x,y,w,h},.. }, b={x,y,w,h} }（世界 square 座標）；
@@ -53,9 +53,8 @@ MinidoracatMiniMapPumpData = {
     { n = 1, r = { { x = 13645, y = 4071, w = 2, h = 1 } }, b = { x = 13645, y = 4071, w = 2, h = 1 } },
     { n = 4, r = { { x = 13730, y = 5664, w = 1, h = 2 }, { x = 13730, y = 5668, w = 1, h = 2 }, { x = 13744, y = 5664, w = 1, h = 2 }, { x = 13744, y = 5668, w = 1, h = 2 } }, b = { x = 13730, y = 5664, w = 15, h = 6 } },
     { n = 4, r = { { x = 13955, y = 3277, w = 1, h = 2 }, { x = 13955, y = 3281, w = 1, h = 2 }, { x = 13965, y = 3277, w = 1, h = 2 }, { x = 13965, y = 3281, w = 1, h = 2 } }, b = { x = 13955, y = 3277, w = 11, h = 6 } },
-    { n = 8, r = { { x = 15027, y = 514, w = 1, h = 1 }, { x = 15027, y = 517, w = 1, h = 1 }, { x = 15029, y = 514, w = 1, h = 1 }, { x = 15029, y = 517, w = 1, h = 1 }, { x = 15031, y = 514, w = 1, h = 1 }, { x = 15031, y = 517, w = 1, h = 1 }, { x = 15033, y = 514, w = 1, h = 1 }, { x = 15033, y = 517, w = 1, h = 1 } }, b = { x = 15027, y = 514, w = 7, h = 4 } },
     { n = 1, r = { { x = 15372, y = 2636, w = 2, h = 1 } }, b = { x = 15372, y = 2636, w = 2, h = 1 } },
     { n = 1, r = { { x = 15590, y = 3089, w = 1, h = 2 } }, b = { x = 15590, y = 3089, w = 1, h = 2 } },
 }
 
-MinidoracatMiniMapPumpData.count = 46
+MinidoracatMiniMapPumpData.count = 45

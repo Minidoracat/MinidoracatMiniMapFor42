@@ -14,6 +14,10 @@ location_shop_fossoil_01_12..15 and location_shop_gas2go_01_12..15
 3. sites   -- pumps 20 tiles or less apart are one site; one icon per site
               at the centre of its box (vanilla: 290 squares, 149 pumps,
               46 sites; any gap from 19 to 30 gives the same 46).
+4. samples -- vanilla only: the sites in VANILLA_SAMPLES are a tile sample
+              area, not a station, and are dropped (vanilla ends at 141
+              pumps, 45 sites). bake() does not drop them, so map mods keep
+              all their sites.
 
 Map mods only add tiles through their own tiledefs (mod.info `tiledef=`), so
 bake() takes those as extra_tiledefs (mod_tiledefs finds them). The map pack
@@ -43,6 +47,10 @@ FUEL_KEY = "fuelAmount"
 CHUNKS, CHUNK = 32, 8
 _LOTHEADER = re.compile(r"^(-?\d+)_(-?\d+)\.lotheader$")
 _TILEDEF = re.compile(r"^\s*tiledef\s*=\s*(\S+)", re.IGNORECASE | re.MULTILINE)
+# Vanilla tile sample area, by site box (x1, y1, x2, y2): north edge across the river at (15027, 514), the
+# 8 pump sprites one square each on grass, none touching, no building within 600 squares (world_58_2.lotpack).
+# The user ruled on 2026-12-06 not to mark it.
+VANILLA_SAMPLES = frozenset({(15027, 514, 15033, 517)})
 
 
 class _Reader:
@@ -224,6 +232,19 @@ def bake(map_dir, extra_tiledefs=(), pz_media=PZ_MEDIA):
     return sites, stats
 
 
+def drop_samples(sites, stats, samples=VANILLA_SAMPLES):
+    """Drop the sites whose box is in `samples`; a listed box that is gone means the map changed, so stop."""
+    boxes = {s["box"] for s in sites}
+    missing = sorted(samples - boxes)
+    if missing:
+        raise SystemExit(f"sample sites not found, the map changed; re-check them by hand: {missing}")
+    kept = [s for s in sites if s["box"] not in samples]
+    pumps = sum(len(s["rects"]) for s in sites if s["box"] in samples)
+    stats.update(pumps=stats["pumps"] - pumps, sites=len(kept),
+                 skipped_sites=len(sites) - len(kept), skipped_pumps=pumps)
+    return kept
+
+
 def render_entry(site):
     """One site as a Lua table constructor (contract in render_lua). The map pack uses it too."""
     rects = ", ".join(f"{{ x = {x}, y = {y}, w = {w}, h = {h} }}" for x, y, w, h in site["rects"])
@@ -233,13 +254,15 @@ def render_entry(site):
 
 
 def render_lua(entries, stats, gen_command):
+    skipped = (f"，扣掉圖塊樣本區 {stats['skipped_sites']} 處 {stats['skipped_pumps']} 台"
+               if stats.get("skipped_sites") else "")
     lines = [
         "-- MinidoracatMiniMapPumpData.lua",
         "-- 由 scripts/gen_pump_data.py 產生，請勿手動編輯。重新產生：",
         f"--   {gen_command}",
         "--",
         f"-- 來源：原版 tiledef 帶 fuelAmount 的 {stats['tiles']} 種圖塊；{stats['cells']} 個 cell 共 "
-        f"{stats['squares']} 格 → 相連的格算一台 {stats['pumps']} 台 → 20 格內算一處 {stats['sites']} 處。",
+        f"{stats['squares']} 格 → 相連的格算一台、20 格內算一處{skipped}：{stats['pumps']} 台、{stats['sites']} 處。",
         "-- 判定規則見產生器檔頭。",
         "-- 消費契約（MinidoracatMiniMapResources.lua pumpEntries、MinidoracatMiniMapPumps.lua）：",
         "-- 陣列，每項一處 { n=<台數>, r={ {x,y,w,h},.. }, b={x,y,w,h} }（世界 square 座標）；",
@@ -266,6 +289,7 @@ def main():
         parser.error(f"no tile definitions in {args.pz_media / 'tile_definitions'}; pass --pz-media")
 
     entries, stats = bake(args.vanilla_maps, pz_media=args.pz_media)
+    entries = drop_samples(entries, stats)
     text = render_lua(entries, stats, "python scripts/gen_pump_data.py")
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with args.out.open("w", encoding="utf-8", newline="\n") as f:
@@ -274,7 +298,8 @@ def main():
     print(f"cells:       {stats['cells']}")
     print(f"squares:     {stats['squares']}  (above ground: {stats['upper']})")
     print(f"pumps:       {stats['pumps']}")
-    print(f"sites:       {stats['sites']}")
+    print(f"sites:       {stats['sites']}  (sample sites dropped: {stats['skipped_sites']}, "
+          f"{stats['skipped_pumps']} pumps)")
     print(f"output:      {args.out}")
 
 
