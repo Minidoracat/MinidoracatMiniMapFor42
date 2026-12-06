@@ -951,7 +951,10 @@ do
     check(#out == 0 and lm.u and cs0.upload, "17g 功能閘門關：不送 clrPut，待送的留著")
     gate = true
     out = tickSent()
-    check(#out == 1 and out[1].command == "clrPut", "17h 閘門開：補送")
+    check(#out == 0, "17h 同一個 250ms 內的第二個 tick 不跑（S.TICK_MS 節流）")
+    nowMs = nowMs + S.TICK_MS
+    out = tickSent()
+    check(#out == 1 and out[1].command == "clrPut", "17h 閘門開：下一次 tick 補送")
     Core.featureAllowed = nil
     -- N4：被 rate 拒絕只重送那一包；間隔是伺服器的 2 倍以上
     quiet()

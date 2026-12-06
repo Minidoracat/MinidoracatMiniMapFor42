@@ -469,6 +469,8 @@ if ISMiniMapOuter and ISMiniMapOuter.prerender and ISMiniMapOuter.render then
     function ISMiniMapOuter:prerender()
         chromeTintBorder(self)
         originalOuterPrerender(self)
+        -- 分享標記閘門：同主檔的實例 prerender（回中之後、小地圖本體畫之前）
+        if Core.remoteSymbolsGate then Core.remoteSymbolsGate(self.inner) end
     end
 
     -- 角落括號＋邊緣亮條＋拖曳預覽框。掛 render：UIElement.java:1609 的 Lua render

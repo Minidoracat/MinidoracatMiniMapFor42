@@ -565,4 +565,15 @@ do
     Core.sketchShareAvailable = realAvail
 end
 
+-- tick 節流（SH.TICK_MS）：同一個 250ms 內的第二個 OnTick 不跑，到期的對帳等下一個放行的 tick
+do
+    tick(SH.TICK_MS) -- 距上次跑至少 250ms：這次一定放行
+    SH.syncAt[0] = H.now
+    local mark = #toServer
+    tick(1)
+    check(#clientSent("skSync", mark) == 0, "T1 同一個 250ms 內的第二個 tick 不跑")
+    tick(SH.TICK_MS)
+    check(#clientSent("skSync", mark) == 1, "T1 下一個放行的 tick 送出到期的對帳")
+end
+
 H.finish("test_sketch_share")

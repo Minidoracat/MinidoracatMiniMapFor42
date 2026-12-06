@@ -15,6 +15,7 @@ local SH = {
     MODULE = "MinidoracatMiniMapSketch",
     PUSH_MS = 2000, SYNC_DELAY_MS = 1000, SYNC_IDS_CHARS = 32000, PUSH_CHARS = 24000, PUSH_MAX_ADDS = 200, PUSH_MAX_DELS = 2000,
     SAY_MS = 10000, -- 同一種失敗提示至少隔這麼久
+    TICK_MS = 250, -- tick 間隔：同步、推送都是秒級，每 tick 跑要約 2ms/s（2026-12-06 本機 240 tick/s 實測）
     q = {},        -- [pn] = { adds = { [lid] = 筆 }, dels = { [lid] = true }, last = 上次送的毫秒 }
     snaps = {},    -- [pn] = { seq, parts, got, have = { [part] = 筆陣列 }, live = 收齊前收到的即時事件 }
     syncAt = {}, avail = {}, said = {},
@@ -173,6 +174,8 @@ end
 function SH.tick()
     if not isClient() then return end
     local now = getTimestampMs()
+    if SH.tickAt and now >= SH.tickAt and now - SH.tickAt < SH.TICK_MS then return end
+    SH.tickAt = now
     for pn = 0, 3 do
         local p = getSpecificPlayer(pn)
         if p and p:getOnlineID() >= 0 then -- 登入初期還沒有 onlineID（同 _RoadShare.lua）

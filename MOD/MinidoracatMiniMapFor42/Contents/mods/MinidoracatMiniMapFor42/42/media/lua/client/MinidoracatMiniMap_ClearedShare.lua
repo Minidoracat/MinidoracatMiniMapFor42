@@ -154,14 +154,18 @@ function S.reupload(pn, s)
     s.upload = true
 end
 
+-- 250ms 跑一次：防抖與送出間隔都是秒級（SYNC_DELAY_MS、RATE_MS），每 tick 跑要約 2.6ms/s（2026-12-06 本機 240 tick/s 實測）
+S.TICK_MS = 250
 function S.tick()
     if not isClient() then return end
+    local now = getTimestampMs()
+    if S.tickAt and now >= S.tickAt and now - S.tickAt < S.TICK_MS then return end
+    S.tickAt = now
     local on, share = S.policyOn(), S.share()
     if on ~= S.lastPolicy or share ~= S.lastShare then
         S.lastPolicy, S.lastShare = on, share
         S.requestSync()
     end
-    local now = getTimestampMs()
     for pn = 0, 0 do -- 分割畫面第 2～4 位在伺服器沒有身分（MinidoracatMiniMapGroups.principal）：不同步
         local p = getSpecificPlayer(pn)
         local s = p and CL.slots[pn]

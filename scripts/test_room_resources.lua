@@ -667,6 +667,15 @@ do
     entries = { count = 0 }
     for _ = 1, 15 do onTick() end
     eq(#providers[1].fn(), 0, "Z7 合併清單換了就重建")
+    -- 簽章只比表參照（PZ 的 tostring(表) 逐筆串接整張表，891 筆每次約 350µs）：同一份清單不重建，也不能 tostring 它
+    local before, realTostring, tableTostring = providers[1].fn(), tostring, 0
+    tostring = function(v) if type(v) == "table" then tableTostring = tableTostring + 1 end return realTostring(v) end
+    for _ = 1, 45 do onTick() end
+    tostring = realTostring
+    check(providers[1].fn() == before and tableTostring == 0, "Z8 同一份清單：不重建、不 tostring 表（得 " .. tableTostring .. " 次）")
+    entries = { count = 0 }
+    for _ = 1, 15 do onTick() end
+    check(providers[1].fn() ~= before, "Z8 內容相同的新表照樣重建（合併清單每次重算都是新表）")
     Events = savedEvents
     MinidoracatMiniMapAPI, MinidoracatMiniMapCore, MinidoracatMiniMapResources, getText = nil, nil, nil, nil
 end
@@ -724,6 +733,11 @@ do
     entries = { count = 0 }
     for _ = 1, 15 do onTick() end
     eq(#providers[1].fn(), 0, "U7 合併清單換了就重建")
+    local before, realTostring, tableTostring = providers[1].fn(), tostring, 0
+    tostring = function(v) if type(v) == "table" then tableTostring = tableTostring + 1 end return realTostring(v) end
+    for _ = 1, 45 do onTick() end
+    tostring = realTostring
+    check(providers[1].fn() == before and tableTostring == 0, "U8 同一份清單：不重建、不 tostring 表（得 " .. tableTostring .. " 次）")
     Events = savedEvents
     MinidoracatMiniMapAPI, MinidoracatMiniMapCore, MinidoracatMiniMapResources, getText = nil, nil, nil, nil
 end

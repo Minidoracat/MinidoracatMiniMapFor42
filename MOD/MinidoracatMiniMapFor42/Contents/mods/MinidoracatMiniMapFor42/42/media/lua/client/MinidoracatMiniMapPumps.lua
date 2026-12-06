@@ -10,8 +10,9 @@
 -- 不帶 bx/by/bw/bh：去過／已清空只認建築（_ClearedUI.lua 的 UI.box 靠 bw 判斷）。
 -- 圖標大小、透明度跟資源點同一組設定（renderer 對 internal provider 一律用 PoiIconSize／PoiIconAlpha）。
 --
--- 快取契約同 POI：providerFn 只回快取參照；OnGameStart 首建，之後 OnTick 每 15 tick 比對簽章
--- （加油機有沒有任一張地圖開、PoiColorIcons、合併清單的表）變了才整表重建；哪張地圖畫由 _Zones 依「顯示在」判。
+-- 快取契約同 POI：providerFn 只回快取參照；OnGameStart 首建，之後 OnTick 每 15 tick 比對
+-- （加油機有沒有任一張地圖開、PoiColorIcons、合併清單的表參照）變了才整表重建；哪張地圖畫由 _Zones 依「顯示在」判。
+-- 表只比參照，不用 tostring(表)：理由同停車場圖層。
 -- provider 在檔案載入時註冊（停車場是 OnGameStart）：圖標去重疊是同一螢幕格先註冊先贏，檔案照名稱載入
 -- （Parking、POI、Pumps），所以順序是資源點、加油機、停車場——全圖只有幾十處加油機，不讓停車場的 P 蓋掉。
 
@@ -27,7 +28,7 @@ end
 
 local Core = MinidoracatMiniMapCore
 local zones = {}     -- 轉好的 zone 陣列（provider 每幀回傳此參照）
-local lastSig = nil
+local lastOn, lastColor, lastData, primed = nil, nil, nil, false
 
 local function validRect(c)
     return type(c) == "table" and type(c.x) == "number" and type(c.y) == "number"
@@ -86,18 +87,13 @@ local function build(data)
     zones = built
 end
 
-local function currentSig(data)
-    return (Core.layerOn("pumps") and "1" or "0")
-        .. (Core.getBoolOption("PoiColorIcons", false) and "1" or "0") .. tostring(data)
-end
-
 local function rebuildIfChanged()
     local data = currentEntries()
-    local sig = currentSig(data)
-    if sig ~= lastSig then
-        lastSig = sig
-        build(data)
-    end
+    local on = Core.layerOn("pumps") == true
+    local color = Core.getBoolOption("PoiColorIcons", false) == true
+    if primed and on == lastOn and color == lastColor and data == lastData then return end
+    primed, lastOn, lastColor, lastData = true, on, color, data
+    build(data)
 end
 
 MinidoracatMiniMapAPI.registerZoneProvider(OWN_PROVIDER_ID, function() return zones end, nil, "pumps")

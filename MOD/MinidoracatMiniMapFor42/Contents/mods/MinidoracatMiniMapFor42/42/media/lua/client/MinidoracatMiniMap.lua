@@ -2596,6 +2596,10 @@ installMinidoracatButtons = function(mm)
                 self.borderColor.a, self.borderColor.r, self.borderColor.g, self.borderColor.b)
         end
         self.inner:prerenderHack()
+        -- 別人分享的標記：被蓋住、或附近沒有我看得到的，就壓掉這張小地圖引擎的 RemoteSymbols（_RemoteSymbols.lua 閘門；
+        -- 原版每幀對每則分享標記查陣營與安全屋，畫面外的也算）。放在回中之後、小地圖本體畫之前：這一幀的視野與清單
+        -- 就是本體要畫的
+        if Core.remoteSymbolsGate then Core.remoteSymbolsGate(self.inner) end
     end
 
 end
@@ -3204,6 +3208,22 @@ end
 Core.lotCells = {}
 -- test:heat-void:end
 
+-- 世界地圖蓋住這張小地圖：同一位玩家的世界地圖開著（分割畫面以 playerNum 比，ISWorldMap.ShowWorldMap:1510 設）、
+-- 在 UI 清單裡排在小地圖後面（後畫的在上層，UIManager.java:310-321），而且框住整張小地圖（原版全螢幕，
+-- ISWorldMap.lua:1505-1506 INSET=0）。世界地圖開著時才用快捷鍵或圓盤選單打開的小地圖排在後面、畫在上層，不算；
+-- 第三方 MOD 把世界地圖改成非全螢幕視窗也不算
+-- test:minimap-covered:start
+function Core.miniMapCovered(inner)
+    local wm = ISWorldMap_instance
+    if not (wm and wm:isVisible() and wm.playerNum == (inner.playerNum or 0)) then return false end
+    local outer, ui = inner.parent, UIManager.getUI()
+    local io = outer and outer.javaObject and ui:indexOf(outer.javaObject) or -1
+    if io < 0 or ui:indexOf(wm.javaObject) <= io then return false end
+    local x, y, wx, wy = inner:getAbsoluteX(), inner:getAbsoluteY(), wm:getX(), wm:getY()
+    return wx <= x and wy <= y and wx + wm:getWidth() >= x + inner.width and wy + wm:getHeight() >= y + inner.height
+end
+-- test:minimap-covered:end
+
 if ISMiniMapInner and ISMiniMapInner.prerender then
     local originalInnerPrerender = ISMiniMapInner.prerender
     function ISMiniMapInner:prerender()
@@ -3248,15 +3268,10 @@ if ISMiniMapInner and ISMiniMapInner.prerender then
                 return
             end
         end
-        -- perf 稽核 WM-1：世界地圖精確全螢幕（ISWorldMap.lua:1505-1506 INSET=0）且
-        -- 原版從不隱藏小地圖——M 開啟期間小地圖的全部 mod 加繪 100% 被遮蔽，整段
-        -- 早退（省每幀 ~50 次固定跨界＋數千次 zone 迭代＋全部繪製呼叫；取樣節流
-        -- 狀態不受影響，關圖後下一幀自然恢復）。分割畫面以 playerNum 比對——他人
-        -- 的世界地圖不得關掉自己小地圖的加繪（ISWorldMap.ShowWorldMap:1510 設
-        -- playerNum）。已知盲點：第三方 MOD 若把世界地圖改成非全螢幕視窗，其縫隙
-        -- 中小地圖暫缺 mod 疊加層（原版底圖照畫）——可接受
-        local covered = ISWorldMap_instance and ISWorldMap_instance:isVisible()
-            and ISWorldMap_instance.playerNum == (self.playerNum or 0)
+        -- perf 稽核 WM-1：世界地圖蓋住這張小地圖時（Core.miniMapCovered：同一位玩家、在上層、框住整張）小地圖的
+        -- 全部 mod 加繪 100% 被遮蔽，整段早退（省每幀 ~50 次固定跨界＋數千次 zone 迭代＋全部繪製呼叫；取樣節流
+        -- 狀態不受影響，關圖後下一幀自然恢復）。別人分享的標記另由外框 prerender 的閘門壓（_RemoteSymbols.lua）
+        local covered = Core.miniMapCovered(self)
         -- 街名（ShowStreetNames 唯一寫入點；資料已於 InitPlayer wrapper 補載）：42.21 起每幀重排、
         -- 每字元兩次 Translator.getText（StreetRenderData.java:45-73、WorldMapStreet.java:729-730）。
         -- E2E 389x380：zoom 16-20 每幀 0.2-2.2 ms 且可讀；15 以下 1.6-4.3 ms、標籤擠成一團被圖標蓋住；

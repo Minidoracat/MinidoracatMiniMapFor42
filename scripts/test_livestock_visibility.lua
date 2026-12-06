@@ -285,8 +285,8 @@ local affineBody = assert(source:match(
 local safehousePrelude = [=[
 local distance, ndistance, playerPresent, px, py = nil, nil, true, 0, 10
 local houses, drawCount, iconCount, nameCount, drawnNames = {}, 0, 0, 0, {}
--- 快取時鐘：draw() 預設先前進 1000ms（跨過快取窗，既有斷言維持「每次都重讀」語意）；
--- drawSame() 不前進，用來驗快取命中；allowedCalls 數 playerAllowed 跨界呼叫
+-- 快取時鐘：draw() 先前進 1000ms 並送一次安全屋事件（列快取必重建，既有斷言維持「每次都重讀」語意）；
+-- drawSame() 不前進、不送事件，用來驗快取命中；allowedCalls 數 playerAllowed 跨界呼叫
 local clock, allowedCalls, username = 0, 0, "A"
 function getTimestampMs() return clock end
 -- 三顆玩家開關（預設只開範圍框，既有計數斷言只數框線）
@@ -407,10 +407,13 @@ local safehouseSuffix = [=[
 return {
     draw = function()
         clock = clock + 1000
+        bumpSafehouseRev()
         drawCount, iconCount, nameCount, drawnNames = 0, 0, 0, {}
         drawSafehouses(inner)
         return drawCount, iconCount, nameCount
     end,
+    -- OnSafehousesChanged／SyncFaction（_Safehouse.lua 檔尾註冊）
+    bump = function() bumpSafehouseRev() end,
     drawSame = function()
         drawCount, iconCount, nameCount, drawnNames = 0, 0, 0, {}
         drawSafehouses(inner)
@@ -939,7 +942,7 @@ safehouseHarness.setOption("Safehouses", true)
 safehouseHarness.setOption("SafehouseIcons", false)
 safehouseHarness.setOption("SafehouseNames", false)
 
--- 快取與距離閘（2026-09-25）：幾何／成員 1 秒快取（重建時每列查一次成員）、距離閘先於陣營判定
+-- 快取與距離閘（2026-09-25；2026-12-06 改成有變動才重建）：幾何／成員快取（重建時每列查一次成員）、距離閘先於陣營判定
 do
     local H = safehouseHarness
     local mutable = { x1 = 10 }
@@ -951,15 +954,26 @@ do
     assert(H.draw() == 4, "快取前置：距離內應畫")
     mutable.x1 = 500
     assert(H.drawSame() == 4, "快取窗內應沿用舊幾何（不重讀 getter）")
-    H.advance(999)
-    assert(H.drawSame() == 4, "未滿 1000ms 仍應命中快取")
+    H.advance(29999)
+    assert(H.drawSame() == 4, "沒有事件時未滿 30 秒仍應命中快取")
     H.advance(1)
-    assert(H.drawSame() == 0, "滿 1000ms 應重建並讀到新幾何")
-    H.advance(-5000)
+    assert(H.drawSame() == 0, "滿 30 秒保底重建並讀到新幾何")
     mutable.x1 = 10
-    assert(H.drawSame() == 4, "時鐘倒退應視為過期並重建")
+    H.bump()
+    H.advance(249)
+    assert(H.drawSame() == 0, "事件後 250ms 內沿用（登入時事件連發，擋成一次重建）")
+    H.advance(1)
+    assert(H.drawSame() == 4, "事件後滿 250ms 重建")
+    H.advance(5000)
+    assert(H.drawSame() == 4, "重建後沒有新事件就不再重建")
+    mutable.x1 = 500
+    H.advance(-50000)
+    assert(H.drawSame() == 0, "時鐘倒退應視為過期並重建")
+    mutable.x1 = 10
+    H.bump(); H.advance(250)
+    assert(H.drawSame() == 4, "前置：事件後重建回原位")
 
-    -- 筆數變動立即重建（不等 1 秒）
+    -- 筆數變動立即重建（不等事件）
     H.setHouses({ moving, H.safehouse(10, 5, 20, 15, false) })
     assert(H.drawSame() == 8, "清單筆數變動應立即重建")
 
@@ -976,13 +990,13 @@ do
     H.setHouses({ far, near })
     assert(H.draw() == 4, "距離閘：只畫近的那間")
 
-    -- 成員判定隨列快取：同一快取窗內重畫不再查，過期後每列重查一次
+    -- 成員判定隨列快取：沒有事件時重畫不再查，收到事件後每列重查一次
     H.resetAllowedCalls()
-    H.drawSame(); H.drawSame()
-    assert(H.allowedCalls() == 0, "快取窗內成員結果應重用")
-    H.advance(1000)
+    H.drawSame(); H.advance(5000); H.drawSame()
+    assert(H.allowedCalls() == 0, "沒有事件時成員結果應重用")
+    H.bump(); H.advance(250)
     H.drawSame()
-    assert(H.allowedCalls() == 2, "快取過期後每列重查一次成員")
+    assert(H.allowedCalls() == 2, "安全屋事件後每列重查一次成員")
 
     -- 名稱距離獨立：框線超距但名稱距離內，仍要查成員並畫名稱
     H.setOption("Safehouses", true); H.setOption("SafehouseNames", true)
@@ -1129,10 +1143,16 @@ do
     H.drawSame()
     assert(H.allowedCalls() == 2, "第一位玩家的快取不受影響")
     H.setUsername1("B")
+    H.drawSame1()
+    -- 事件用版本號：每位本機玩家的那份各自重建一次，不會一份清掉旗標、另一份漏掉
+    H.resetAllowedCalls()
+    H.bump(); H.advance(250)
+    for _ = 1, 2 do H.drawSame(); H.drawSame1() end
+    assert(H.allowedCalls() == 4, "一次事件：兩位本機玩家各重建自己那份一次（實際 " .. H.allowedCalls() .. "）")
 end
 
 -- 名稱標籤：標題＝屋主帳號（原版右鍵認領的預設標題）照原樣；自訂標題後綴「(屋主)」；
--- 空標題不畫；改名在快取重建後連同屋主一起反映
+-- 空標題不畫；改名在 1 秒內連同屋主一起反映（畫面上的列每秒重查標籤）
 do
     local H = safehouseHarness
     H.setMode(3); H.setNameMode(3)
@@ -1149,13 +1169,16 @@ do
     assert(#got == 2 and got[1] == "Alice" and got[2] == "Bob's Farm (Bob)",
         "預設標題照原樣、自訂名稱後綴屋主帳號、空標題不畫：" .. table.concat(got, " | "))
     title = "Fort"
-    H.draw()
-    assert(H.names()[1] == "Fort (Alice)", "改名後快取重建應顯示新名稱與屋主帳號")
+    H.drawSame()
+    assert(H.names()[1] == "Alice", "未滿 1 秒沿用舊標籤")
+    H.advance(1000)
+    H.drawSame()
+    assert(H.names()[1] == "Fort (Alice)", "改名後 1 秒內顯示新名稱與屋主帳號（不靠列快取重建）")
     H.setOption("SafehouseNames", false); H.setOption("Safehouses", true)
 end
 
 -- Safehouse MOD 的屋：原生屋主是服務帳號 "@MSH:<id>"，標籤與同陣營改用 v1.ownerName 的真正屋主；
--- 沒裝／資料未到（nil）／API 不合只顯示名稱、不算同陣營，絕不露出 "@MSH:"；資料到了在列快取重建時更新
+-- 沒裝／資料未到（nil）／API 不合只顯示名稱、不算同陣營，絕不露出 "@MSH:"；資料到了 1 秒內更新（沒有事件可等）
 do
     local H = safehouseHarness
     H.setMode(3); H.setNameMode(3)
@@ -1174,9 +1197,14 @@ do
     assert(labels() == "Fort | Alice | Bob's Farm (Bob)", "Safehouse 資料未到：只顯示名稱")
     assert(#asked == 2 and asked[1] == "@MSH:7" and asked[2] == "@MSH:8", "一般安全屋不應查 Safehouse")
     real["@MSH:7"], real["@MSH:8"] = "Alice", "Alice"
-    -- 名稱＝真正屋主（"Alice"）只顯示一次；第一次查是 nil 也會在列快取重建（draw 前進 1 秒）後更新
-    assert(labels() == "Fort (Alice) | Alice | Bob's Farm (Bob)",
-        "資料到了：列快取重建後顯示真正屋主，名稱＝屋主只顯示一次")
+    -- 屋主資料到了不會有事件：畫面上的列每秒重查一次標籤
+    H.drawSame()
+    assert(table.concat(H.names(), " | ") == "Fort | Alice | Bob's Farm (Bob)", "Safehouse 資料剛到：未滿 1 秒沿用")
+    H.advance(1000)
+    H.drawSame()
+    -- 名稱＝真正屋主（"Alice"）只顯示一次
+    assert(table.concat(H.names(), " | ") == "Fort (Alice) | Alice | Bob's Farm (Bob)",
+        "資料到了：1 秒內顯示真正屋主（列快取沒重建），名稱＝屋主只顯示一次")
     api.API_MAJOR = 2
     assert(labels() == "Fort | Alice | Bob's Farm (Bob)", "API_MAJOR 不合視同沒裝")
     api.API_MAJOR = 1
@@ -1212,7 +1240,7 @@ do
     assert(icons == 1 and names == 1, "多塊：同一間只標一次圖標與名稱")
     local icon = H.lastIcon()
     assert(icon.x + icon.size / 2 == 12 and icon.y + icon.size / 2 == 16, "多塊：標在最大那塊（直條）的中心")
-    -- 列快取每秒重建：各塊座標沒變就沿用上次的外緣段（同一張段表），畫出來逐筆相同；挪動一塊就重算
+    -- 列快取重建時：各塊座標沒變就沿用上次的外緣段（同一張段表），畫出來逐筆相同；挪動一塊就重算
     H.setView(-1000, 1000, -1000, 1000)
     H.draw()
     local log1, rows1 = H.edges(), H.candidateRows()

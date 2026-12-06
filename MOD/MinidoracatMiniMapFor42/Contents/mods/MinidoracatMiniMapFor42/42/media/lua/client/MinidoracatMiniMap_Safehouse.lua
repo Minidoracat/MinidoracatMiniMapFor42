@@ -35,7 +35,7 @@ local Policy = Core.policy
 -- 代管的屋換成真正屋主：safehouseOwner）；名稱與屋主帳號不同時附上「(屋主)」（safehouseLabel）。
 -- 陣營判定：Faction.getPlayerFaction(username)（Faction.java:123，原版用例
 -- ISFactionUI.lua:408 為 IsoPlayer 版）→ faction:isOwner/isMember(屋主)（:150/:154）。
--- 每幀成本：幾何與成員身分走 1 秒快取（refreshSafehouseRows），距離閘與視野裁切先於陣營判定——
+-- 每幀成本：幾何與成員身分走列快取（refreshSafehouseRows，有變動才重建），距離閘與視野裁切先於陣營判定——
 -- 大型伺服器上安全屋可達數百，原本每幀每間 4 個座標 getter＋playerAllowed 都是跨界呼叫
 -- （2026-09-25 正式服實測 drawSafehouses 佔客戶端 Lua 取樣 1.67%）。單機無安全屋＝零成本。
 -- 自己的屋（屋主或成員）不受距離閘（雙地圖同一條）：距離閘擋的是別人的屋（Policy 把安全屋距離
@@ -74,7 +74,7 @@ end
 -- 屋主帳號：安全屋 MOD（選用、不在 require=）代管的屋，原生屋主是服務帳號 "@MSH:<claimId>"
 -- （"@" 不是合法帳號字元），真正屋主與成員都在 players；真正屋主查它的客戶端 API
 -- MinidoracatSafehouse.v1.ownerName（不配置、不丟錯；資料未到回 nil，並在背景向伺服器要一次）。
--- 拿不到回 nil：標籤只顯示名稱、不算同陣營；列快取 1 秒重建時再查，資料到了就更新。
+-- 拿不到回 nil：標籤只顯示名稱、不算同陣營；畫面上的列每秒重查一次（row.labelAt），資料到了就更新。
 -- 載入序不保證，呼叫期才讀全域
 local function safehouseOwner(owner)
     if not (owner and string.find(owner, "^@MSH:")) then return owner end
@@ -94,14 +94,25 @@ local function safehouseModeAllows(mode, mine, ally)
 end
 
 -- 幾何／成員快取：清單內容罕變（認領、邀請、解除），每幀重讀全服安全屋的 Java getter 是純浪費。
--- 重建條件：逾 SH_CACHE_MS、清單筆數變、玩家帳號變、陣營物件變（含時鐘倒退）。
--- 容忍：同筆數的增刪、範圍、成員或名稱異動最多延遲 1 秒反映；列（row）持有的 SafeHouse
--- 參照在延遲窗內可能已被移除，仍是有效 Java 物件，最多多畫 1 秒。
+-- 重建條件：清單筆數變、玩家帳號變、陣營物件變、時鐘倒退；收到安全屋或陣營事件（shRev 變了，
+-- 離上次重建滿 SH_EVENT_MS：登入時事件連發，擋成一次）；離上次重建滿 SH_CACHE_MS（保底）。
+-- 事件出處：伺服器每次改安全屋（成員、名稱、屋主、範圍、增刪）都廣播 SafehouseSync，客戶端收到後
+-- 觸發 OnSafehousesChanged（SafehouseSyncPacket.java:85-99；增刪另在 SafeHouse.java:80-82、:317-319）；
+-- 陣營異動觸發 SyncFaction（FactionSyncPacket.java:68、FactionDisbandPacket.java:30）。
+-- 舊寫法每秒整服重建：596 塊時每幀攤約 45µs，每秒一次約 3ms 的尖峰（2026-12-06 實測）。
+-- 容忍：漏掉的事件最多 SH_CACHE_MS 後反映；列（row）持有的 SafeHouse 參照在延遲窗內可能已被移除，
+-- 仍是有效 Java 物件，最多多畫那麼久。
 -- 成員身分（row.mine）在重建時每列查一次：自己的屋要穿過距離閘與候選列，得先知道哪幾列是自己的。
--- 陣營判定與名稱標籤 lazy：只有通過距離閘的列才判、才組標籤，結果存到下次重建。
--- 每位本機玩家（pn）各一份：分割畫面兩位玩家帳號、陣營不同，共用一份會每幀互相觸發重建
-local SH_CACHE_MS = 1000
+-- 陣營判定與名稱標籤 lazy：只有通過距離閘的列才判、才組標籤，每秒重查（SH_LABEL_MS）——安全屋 MOD 的
+-- 真正屋主（safehouseOwner）沒有「資料到了」的事件，要靠被呼叫才去要、之後再讀到。
+-- 每位本機玩家（pn）各一份：分割畫面兩位玩家帳號、陣營不同，共用一份會每幀互相觸發重建；
+-- 事件用版本號而不是旗標，每一份各自比對、各重建一次
+local SH_CACHE_MS = 30000
+local SH_EVENT_MS = 250
+local SH_LABEL_MS = 1000
 local shCaches = {}
+local shRev = 0
+local function bumpSafehouseRev() shRev = shRev + 1 end
 
 -- 一段區間 [s, e) 的扁平清單扣掉 [c, d)；沒交集原樣保留
 local function subtractSpan(spans, c, d)
@@ -144,7 +155,7 @@ end
 
 -- 安全屋 MOD 的一間可以有多塊（每塊一個原生，屋主同為 "@MSH:<id>"，不重疊、塊與塊共用邊）：同一間只畫外緣
 -- （row.segs），圖標與名稱只標在最大的那塊（其他塊 row.noMark）。原版屋主（同一人的多間）照舊各畫各的。
--- 列快取每秒重建；一間的各塊座標（照清單順序）跟上次相同就沿用上次算好的外緣段（memo[屋主]，段表唯讀共用），
+-- 列快取重建時，一間的各塊座標（照清單順序）跟上次相同就沿用上次算好的外緣段（memo[屋主]，段表唯讀共用），
 -- 不重算 outerEdge——每塊都要扣掉同一間的其他每一塊，2026-10-29 正式服 client 取樣裡安全屋最貴的就是每秒整服重算它。
 -- 回傳這次的 memo（只留這次還在的屋）
 local function mergeSafehousePieces(groups, memo)
@@ -197,9 +208,10 @@ local function refreshSafehouseRows(pn, list, size, username, faction)
         shCaches[pn] = c
     end
     local now = getTimestampMs()
-    if c.at and now >= c.at and now - c.at < SH_CACHE_MS and c.size == size
-        and c.user == username and c.faction == faction then
-        return c.rows
+    local age = c.at and now - c.at
+    if age and age >= 0 and age < SH_CACHE_MS and c.size == size
+        and c.user == username and c.faction == faction and (c.rev == shRev or age < SH_EVENT_MS) then
+        return c.rows, now
     end
     local rows, groups = {}, nil
     for i = 0, size - 1 do
@@ -218,8 +230,8 @@ local function refreshSafehouseRows(pn, list, size, username, faction)
         end
     end
     c.merged = groups and mergeSafehousePieces(groups, c.merged) or nil
-    c.at, c.size, c.user, c.faction, c.rows = now, size, username, faction, rows
-    return rows
+    c.at, c.size, c.user, c.faction, c.rows, c.rev = now, size, username, faction, rows, shRev
+    return rows, now
 end
 
 -- 候選列（2026-10-07 正式服複本 DevProfiler：數百間安全屋時，逐幀把每一列都判一次視窗／距離，
@@ -229,7 +241,7 @@ end
 --     相交的列，玩家移動不超過 SH_MOVE_PAD、reach 不變就沿用——最近點距離 ≤ reach ⇒ 矩形與
 --     玩家 ±reach 方框相交，故候選是逐列判定通過者的超集。
 --   自己的屋（row.mine）不看距離，一律在候選裡；視野外的照樣在逐列判定被裁掉。
--- rows 每次重建（1 秒快取）都重篩。
+-- rows 每次重建都重篩。
 local SH_VIEW_PAD = 64
 local SH_MOVE_PAD = 16
 local function shCandidates(inner, rows, vMinX, vMaxX, vMinY, vMaxY, px, py, reach)
@@ -378,7 +390,7 @@ local function drawSafehousesBody(inner)
     if (shMode == 4 or nameMode == 4) and username and Faction and Faction.getPlayerFaction then
         faction = Faction.getPlayerFaction(username)
     end
-    local rows = refreshSafehouseRows(pn, list, size, username, faction)
+    local rows, now = refreshSafehouseRows(pn, list, size, username, faction)
     -- 視野裁切：只在某個已開圖層沒有距離閘時才需要（有距離閘時距離先行已篩掉遠處的別人的屋，
     -- 不為它多付每幀 8 次 uiToWorld 跨界）。visibleWorldAABB＝地圖元件四角反投影的外接框
     -- （主檔，等軸測下是可見菱形的超集）：矩形與它不相交＝四邊、圖標、名稱都不可能在
@@ -437,6 +449,11 @@ local function drawSafehousesBody(inner)
         end
         if nearRI or nearName then
             local sh = row.sh
+            -- 陣營判定與名稱標籤每秒重查（見 SH_LABEL_MS）
+            local at = row.labelAt
+            if not at or now < at or now - at >= SH_LABEL_MS then
+                row.ally, row.label, row.labelAt = nil, nil, now
+            end
             local ally = false
             if faction and not mine then
                 ally = row.ally
@@ -480,7 +497,7 @@ local function drawSafehousesBody(inner)
                     shEdge(inner, ux3, uy3, ux4, uy4, r, g, b)
                     shEdge(inner, ux4, uy4, ux1, uy1, r, g, b)
                 end
-                -- 標籤隨列快取（1 秒重建）：省每幀 getTitle／getOwner 跨界與字串串接
+                -- 標籤隨列快取（每秒重查）：省每幀 getTitle／getOwner 跨界與字串串接
                 local name = nil
                 if showName then
                     name = row.label
@@ -517,3 +534,7 @@ Core.drawSafehouses = drawSafehouses
 Core.safehouseDisplayMode = safehouseDisplayMode
 Core.safehouseNameMode = safehouseNameMode
 Core.drawSafehouseAt = drawSafehouseAt -- 設定視窗效果預覽與地圖同一份畫法
+
+-- 安全屋或陣營有變：列快取在下一次畫的時候重建（refreshSafehouseRows）
+Events.OnSafehousesChanged.Add(bumpSafehouseRev)
+Events.SyncFaction.Add(bumpSafehouseRev)

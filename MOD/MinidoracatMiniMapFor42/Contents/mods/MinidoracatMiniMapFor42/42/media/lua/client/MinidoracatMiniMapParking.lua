@@ -8,8 +8,10 @@
 -- 拉遠只剩圖標）。一座停車場可由幾個停車區組成，只有 i == 1 那一區帶 P 圖標（釘在 b 的中心）。
 -- 圖標大小、透明度跟資源點同一組設定（renderer 對 internal provider 一律用 PoiIconSize／PoiIconAlpha）。
 --
--- 快取契約同 POI：providerFn 只回快取參照；OnGameStart 首建，之後 OnTick 每 15 tick 比對簽章
--- （停車場有沒有任一張地圖開、PoiColorIcons、合併清單的表）變了才整表重建；哪張地圖畫由 _Zones 依「顯示在」判。
+-- 快取契約同 POI：providerFn 只回快取參照；OnGameStart 首建，之後 OnTick 每 15 tick 比對
+-- （停車場有沒有任一張地圖開、PoiColorIcons、合併清單的表參照）變了才整表重建；哪張地圖畫由 _Zones 依「顯示在」判。
+-- 表只比參照：合併清單每次重算都是新表（Resources.lua buildWorld），PZ 的 tostring(表) 會把整張表逐筆串成字串
+-- （KahluaUtil.java:248-270），891 筆每次約 350µs，舊寫法每秒白花約 5ms（2026-12-06 實測）。
 -- provider 在 OnGameStart 才註冊：圖標去重疊是同一螢幕格先畫先贏，排在 POI provider 之後＝資源點圖標優先。
 
 local OWN_PROVIDER_ID = "MinidoracatMiniMapFor42.Parking"
@@ -24,7 +26,7 @@ end
 
 local Core = MinidoracatMiniMapCore
 local zones = {}     -- 轉好的 zone 陣列（provider 每幀回傳此參照）
-local lastSig = nil
+local lastOn, lastColor, lastData, primed = nil, nil, nil, false
 
 local function validRect(c)
     return type(c) == "table" and type(c.x) == "number" and type(c.y) == "number"
@@ -86,18 +88,13 @@ local function build(data)
     zones = built
 end
 
-local function currentSig(data)
-    return (Core.layerOn("parking") and "1" or "0")
-        .. (Core.getBoolOption("PoiColorIcons", false) and "1" or "0") .. tostring(data)
-end
-
 local function rebuildIfChanged()
     local data = currentEntries()
-    local sig = currentSig(data)
-    if sig ~= lastSig then
-        lastSig = sig
-        build(data)
-    end
+    local on = Core.layerOn("parking") == true
+    local color = Core.getBoolOption("PoiColorIcons", false) == true
+    if primed and on == lastOn and color == lastColor and data == lastData then return end
+    primed, lastOn, lastColor, lastData = true, on, color, data
+    build(data)
 end
 
 local registered = false
