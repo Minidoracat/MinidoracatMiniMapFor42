@@ -95,11 +95,29 @@ Core.clearedSearchState = function(pn, box)
     return UI.stateText(own, team), code, mine
 end
 
+-- 標為已清空直接做；忘記這裡／取消已清空會丟掉自己的紀錄，先經通用確認框（_Search.lua 的
+-- Core.confirmPrompt，預設焦點在取消；不在就直接做），做完用 navMessage 回報
 function UI.apply(payload)
-    if payload.op == "forget" then
-        Core.clearedForget(payload.pn, payload.box)
+    local op, pn, box = payload.op, payload.pn, payload.box
+    if op == "set" then
+        Core.clearedSet(pn, box, true)
+        return
+    end
+    local forget = op == "forget"
+    local function run()
+        local ok
+        if forget then ok = Core.clearedForget(pn, box) else ok = Core.clearedSet(pn, box, false) end
+        if ok and Core.navMessage then
+            Core.navMessage(pn, getText(forget and "UI_MinidoracatMiniMap_ClearedForgetDone"
+                or "UI_MinidoracatMiniMap_ClearedUnsetDone"), true, nil)
+        end
+    end
+    if Core.confirmPrompt then
+        Core.confirmPrompt(pn, getText(forget and "UI_MinidoracatMiniMap_ClearedForgetAsk"
+            or "UI_MinidoracatMiniMap_ClearedUnsetAsk"),
+            forget and "UI_MinidoracatMiniMap_ClearedForget" or "UI_MinidoracatMiniMap_ClearedUnset", run)
     else
-        Core.clearedSet(payload.pn, payload.box, payload.op == "set")
+        run()
     end
 end
 

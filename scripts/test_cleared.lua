@@ -640,6 +640,54 @@ do
     check(mk3 == nil and own3, "M13 標示去過關：只有去過的不給代碼，但仍算去過（只顯示去過的照用）")
 end
 
+-- S7 忘記這裡／取消已清空先確認、做完回報；標為已清空不必（2026-12-12 定案）-------------------------
+do
+    local box = { x = 900, y = 900, w = 10, h = 10 }
+    local prompts, msgs = {}, {}
+    Core.confirmPrompt = function(pn, text, okKey, run)
+        prompts[#prompts + 1] = { pn = pn, text = text, okKey = okKey, run = run }
+    end
+    Core.navMessage = function(pn, text, good) msgs[#msgs + 1] = { pn = pn, text = text, good = good } end
+    local function pick(i)
+        local ctx = { options = {} }
+        Core.clearedMenuFill(Core.mapSubMenu(ctx, nil, "t"), 0, box)
+        local o = ctx.subs[1].options[i]
+        o.fn(o.target)
+        return o.text
+    end
+    eq(pick(1), "UI_MinidoracatMiniMap_ClearedSet", "S7-1 第一項是標為已清空")
+    eq(#prompts, 0, "S7-1 標為已清空不必確認")
+    eq(CL.code(0, box), 2, "S7-1 直接標上")
+    eq(pick(1), "UI_MinidoracatMiniMap_ClearedUnset", "S7-2 第一項換成取消已清空")
+    eq(#prompts, 1, "S7-2 取消已清空先確認")
+    eq(prompts[1].pn, 0, "S7-2 確認框給同一個玩家")
+    eq(prompts[1].text, "UI_MinidoracatMiniMap_ClearedUnsetAsk", "S7-2 確認文字")
+    eq(prompts[1].okKey, "UI_MinidoracatMiniMap_ClearedUnset", "S7-2 確定鈕沿用選單動詞")
+    eq(CL.code(0, box), 2, "S7-2 沒按確定資料不變")
+    eq(#msgs, 0, "S7-2 沒按確定不回報")
+    prompts[1].run()
+    eq(CL.code(0, box), nil, "S7-3 按確定才取消（沒去過＝整筆刪）")
+    check(#msgs == 1 and msgs[1].text == "UI_MinidoracatMiniMap_ClearedUnsetDone" and msgs[1].good == true,
+        "S7-3 取消後回報一次")
+    Core.clearedSet(0, box, true)
+    eq(pick(2), "UI_MinidoracatMiniMap_ClearedForget", "S7-4 第二項是忘記這裡")
+    check(#prompts == 2 and prompts[2].text == "UI_MinidoracatMiniMap_ClearedForgetAsk"
+        and prompts[2].okKey == "UI_MinidoracatMiniMap_ClearedForget", "S7-4 忘記這裡先確認")
+    eq(CL.code(0, box), 2, "S7-4 沒按確定不刪")
+    prompts[2].run()
+    eq(CL.code(0, box), nil, "S7-5 按確定才忘記")
+    check(#msgs == 2 and msgs[2].text == "UI_MinidoracatMiniMap_ClearedForgetDone", "S7-5 忘記後回報一次")
+    prompts[2].run() -- 同一個確認框被按第二次（紀錄已經沒了）：不再回報成功
+    eq(#msgs, 2, "S7-5 已經沒有紀錄時不假回報")
+    -- 搜尋視窗模組沒載入（沒有 Core.confirmPrompt）：退回直接執行
+    Core.confirmPrompt = nil
+    Core.clearedSet(0, box, true)
+    pick(2)
+    eq(CL.code(0, box), nil, "S7-6 沒有確認框時直接忘記")
+    eq(#msgs, 3, "S7-6 直接執行也回報")
+    Core.navMessage = nil
+end
+
 -- I6 容器數＝不同容器鍵：同一格兩個同類型的容器在搜刮視窗只算一個，分子分母同一集合 -----------------------
 do
     local shop = building(2000, 2000, 8, 8)

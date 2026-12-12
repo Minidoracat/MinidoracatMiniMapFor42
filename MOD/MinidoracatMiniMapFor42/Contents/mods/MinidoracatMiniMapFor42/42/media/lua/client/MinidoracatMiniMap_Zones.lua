@@ -1264,6 +1264,8 @@ local function drawZoneIcons(inner)
         end
     end
     inner._minidoracatPoiHit, inner._minidoracatPoiHitFrame = iconHitZone, inner._minidoracatFrame
+    -- 命中點是不是畫面中央（手把準星）：手把 A 選單只認準星下的圖標（_WorldMapNav.lua）
+    inner._minidoracatPoiHitCenter = hx == inner.width / 2 and hy == inner.height / 2
     if hitText then drawIconTip(inner, hitText, hitX, hitY, hitS) end
 end
 -- test:zone-render:end

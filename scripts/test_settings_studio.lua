@@ -47,6 +47,12 @@ local function textShown(env, text)
         return table.concat(el._lines):gsub("%s", ""):find(want, 1, true) ~= nil
     end) ~= nil
 end
+-- 框架勾選只有 _enabled 欄位，其他控制項有 isEnabled()
+local function enabledOf(el)
+    if el.isEnabled then return el:isEnabled() end
+    return el._enabled
+end
+local SETTINGS_TEXT = "MinidoracatMiniMapSettingsText"
 
 -- ── A 框架缺席／過舊：每按一次提示一次、不開任何視窗 ────────────────────────────
 do
@@ -67,7 +73,7 @@ do
     checkEq(#old.halo, 0, "A3 toast path does not also add a halo note")
     check(old.Core.settingsWindow() == nil, "A4 rev 16 framework opens nothing")
     -- 地圖本身 fail-soft：載入不拋錯、公開 API 仍在
-    checkEq(old.API.settingsApiVersion, 5, "A5 registry still loads without the new window")
+    checkEq(old.API.settingsApiVersion, 6, "A5 registry still loads without the new window")
     -- 真的框架 Toast（rev 17 框架只是少了某個旗標）：整句都要看得到，含最後的「ESC ￫ 選項 ￫ MOD」，
     -- 不能被單行截掉（Toast 預設 maxLines 1）
     local real = H.load{}
@@ -212,26 +218,66 @@ do
     checkEq(table.concat(order, ","), "preview,maps,tick,combo,size,distance,reset", "D7 inspector control order")
 end
 
--- ── E 伺服器沙盒閘：開關停用＋橘字提示；不相干的勾選照常 ─────────────────────────
+-- ── E 伺服器沙盒閘（設計稿 settings-locked）：整個分類被關＝導覽列尾鎖頭、標題鎖頭＋頁首鎖框、
+-- 控制項全停用、不畫預覽、重設照常可按；只關單項＝只停用那一列並在列下寫原因 ─────────────
+local navGroupsSeen
+do
+    local setGroups = s.nav.setGroups
+    s.nav.setGroups = function(self, groups) navGroupsSeen = groups; return setGroups(self, groups) end
+end
 env.gates.AllowZombieDots = false
 env.frame()
 do
-    check(navRow(s.nav, "zombie").swEn == false, "E1 gated nav switch disabled (switch.enabled)")
+    local row = navRow(s.nav, "zombie")
+    if env.UI.CAPABILITIES.navListLock then
+        check(row.lock == true and row.switch == nil, "E1 gated nav row ends in a lock (navListLock)")
+    else
+        check(row.swEn == false, "E1 gated nav switch disabled (switch.enabled)")
+    end
+    local item
+    for _, g in ipairs(navGroupsSeen or {}) do
+        for _, it in ipairs(g.items) do if it.id == "zombie" then item = it end end
+    end
+    check(item and item.lock == true and item.switch and item.switch.enabled() == false,
+        "E1 gated nav item: lock=true and switch.enabled()==false (older frameworks ignore lock)")
     local header = env.controls(function(el) return el._sec and el._sec.id == "zombie" and env.type(el) == "MinidoracatUICheckbox" end)[1]
-    check(header and header._enabled == false, "E2 gated header switch disabled")
-    check(textShown(env, T("UI_MinidoracatMiniMap_ServerDisabled")), "E3 inspector shows ServerDisabled note")
+    checkEq(header, nil, "E2 locked category has no header switch")
+    local locks = env.controls(function(el) return el._icon == "lock" end)
+    checkEq(#locks, 2, "E2 lock icon in the header and in the page-top box")
+    check(locks[2] and locks[2]._frame ~= nil, "E2 page-top lock box is framed")
+    check(textShown(env, T("UI_MinidoracatMiniMap_ServerDisabled")), "E3 lock box shows ServerDisabled")
+    check(textShown(env, T("UI_MinidoracatMiniMap_StudioLockedKeep")), "E3 lock box says the settings are kept")
+    checkEq(typed(env, "MinidoracatUIPreview")[1], nil, "E3 no preview while the category is locked")
     check(env.byKey("WMZombieDots"):isEnabled() == false and env.byKey("ZombieDots"):isEnabled() == false,
         "E4 gated Show on chips disabled")
-    check(env.byKey("ZombieIntensity")._enabled == true, "E4 ungated heat-map tick stays enabled")
+    check(env.byKey("ZombieIntensity")._enabled ~= false,
+        "E4 heat map has its own sandbox option: still usable when only the zombie-dot category is locked")
+    local live = {}
+    for _, el in ipairs(env.studio().controls) do
+        if env.type(el) ~= SETTINGS_TEXT and el.setEnabled and enabledOf(el) and not el._sec then
+            live[#live + 1] = tostring(el._findKey or env.type(el))
+        end
+    end
+    checkEq(table.concat(live, ","), "ZombieIntensity", "E4 every other control on a locked page is disabled")
+    local reset = env.controls(function(el) return el._sec and el.title == T("UI_MinidoracatMiniMap_StudioResetCategory") end)[1]
+    check(reset and reset:isEnabled(), "E4 reset stays usable on a locked page")
     checkEq(env.lastGatePn, 0, "E5 gates read for the owning player slot")
 end
 env.gates.AllowZombieDots = nil
 env.frame()
+do
+    local row = navRow(s.nav, "zombie")
+    check(row.lock ~= true and row.swEn == true, "E5 nav lock clears when the server reopens the category")
+end
 -- E6 NPC 換色有自己的伺服器閘：關了只停用那一列，殭屍分類其他照常
 env.gates.AllowNpcDotColor = false
 s.selectSection("zombie")
 check(env.byKey("NpcDotTint")._enabled == false and env.byKey("ZombieIntensity")._enabled == true,
     "E6 AllowNpcDotColor off disables only the NPC tick")
+check(textShown(env, T("UI_MinidoracatMiniMap_ServerDisabled"))
+    and typed(env, "MinidoracatUIPreview")[1] ~= nil
+    and env.controls(function(el) return el._icon == "lock" end)[1] == nil,
+    "E6 one gated row: reason under it, preview kept, no lock box")
 env.gates.AllowNpcDotColor = nil
 s.selectSection("zombie")
 check(env.byKey("NpcDotTint")._enabled == true, "E6 NPC tick enabled again when the server allows it")
@@ -1464,6 +1510,152 @@ do
     m1.selectSection("poicat")
     check(textShown(mp, T("UI_MinidoracatMiniMap_ClearedWhy_identity")),
         "CL7 split-screen seat: says it cannot share and receives nothing")
+end
+
+-- ── UX 2026-12-12 重新設計：資源點四段＋類別四組、停用原因、搜尋不標選取、被關分類的搜尋結果 ─────────
+do
+    local ux = H.load{}
+    ux.boot()
+    local us = ux.open(0)
+    local blockKeys = { "UI_MinidoracatMiniMap_PoiBlockMethod", "UI_MinidoracatMiniMap_PoiBlockCats",
+        "UI_MinidoracatMiniMap_PoiBlockVisited", "UI_MinidoracatMiniMap_PoiBlockSize" }
+    local groupKeys = { "UI_MinidoracatMiniMap_PoiGroupSupply", "UI_MinidoracatMiniMap_PoiGroupMedArms",
+        "UI_MinidoracatMiniMap_PoiGroupTools", "UI_MinidoracatMiniMap_PoiGroupOther" }
+    local wantBlock = { PoiSource = 1, PoiBlocks = 1, PoiWholeBuilding = 1, PoiColorIcons = 1,
+        PoiVisitMarks = 3, PoiVisitedOnly = 3, ClearedAuto = 3, ClearedAutoPct = 3,
+        PoiIconSize = 4, PoiIconAlpha = 4, ClientPoiDisplayDistance = 4 }
+    local wantGroup = { grocery = 1, retail = 1, food = 1, farm = 1, gas = 1,
+        medical = 2, pharmacy = 2, police = 2, gunstore = 2, military = 2, fire = 2,
+        tools = 3, outdoor = 3, industry = 3, storage = 3, electronics = 3,
+        books = 4, school = 4, church = 4, prison = 4 }
+    -- 照畫面順序：每個控制項歸到它上面最近的段標題／組名
+    local function scan()
+        local block, group, keyBlock, catGroup, catCount, title = 0, 0, {}, {}, {}, nil
+        for _, el in ipairs(ux.studio().controls) do
+            local line = ux.type(el) == SETTINGS_TEXT and el._lines and el._lines[1]
+            if line then
+                for b = 1, 4 do
+                    if line:find(T(blockKeys[b]), 1, true) == 1 then
+                        block, group = b, 0
+                        if b == 2 then title = el end
+                    end
+                end
+                for g = 1, 4 do if line == T(groupKeys[g]) then group = g end end
+            end
+            local k = el._findKey
+            if type(k) == "string" then
+                if wantBlock[k] then keyBlock[k] = keyBlock[k] and -1 or block end
+                local cat = k:match("^Cat:(.+)$")
+                if cat then
+                    catGroup[cat] = group
+                    catCount[cat] = (catCount[cat] or 0) + 1
+                    check(block == 2, "UX1 chip " .. cat .. " sits in the categories block")
+                end
+            end
+        end
+        return keyBlock, catGroup, catCount, title
+    end
+    us.selectSection("poicat")
+    local keyBlock, catGroup, catCount, title = scan()
+    for k, b in pairs(wantBlock) do checkEq(keyBlock[k], b, "UX1 " .. k .. " in block " .. b) end
+    for k, g in pairs(wantGroup) do
+        check(catCount[k] == 1 and catGroup[k] == g, "UX1 Cat:" .. k .. " shown once in group " .. g)
+    end
+    for k in pairs(catCount) do check(wantGroup[k] ~= nil, "UX1 no unexpected chip " .. k) end
+    check(ux.controls(function(el) return el._findKey == "Cat:s" end)[1] == nil, "UX1 no trailing all/none row")
+    local all = byLabel(ux, T("UI_MinidoracatMiniMap_SelectAll"))
+    local none = byLabel(ux, T("UI_MinidoracatMiniMap_SelectNone"))
+    check(all and none and title and all.y == none.y and title.y >= all.y and title.y < all.y + all.height
+        and all.x < none.x, "UX1 select all / none sit on the categories title row, all first")
+    local n = title and tonumber(title._lines[1]:match("%((%d+) / 20%)$"))
+    check(n ~= nil, "UX1 categories title carries the on / total count")
+    local food = ux.byKey("Cat:food")
+    local wasOn = food:isActive()
+    food.onclick(food.target, food)
+    checkEq(tonumber(title._lines[1]:match("%((%d+) / 20%)$")), n + (wasOn and -1 or 1), "UX1 chip click updates the count in place")
+    food.onclick(food.target, food)
+    check(textShown(ux, getText("UI_MinidoracatMiniMap_StudioShownOn", T("UI_MinidoracatMiniMap_StudioShownBoth"))),
+        "UX1 shown-on line: both maps")
+    local cell = ux.byKey("WMPoiIcons")
+    cell.onclick(cell.target, cell)
+    check(textShown(ux, getText("UI_MinidoracatMiniMap_StudioShownOn", T("UI_MinidoracatMiniMap_MapMini"))),
+        "UX1 shown-on line follows the Show on chips in place")
+    cell.onclick(cell.target, cell)
+    check(typed(ux, "MinidoracatUIPreview")[1] ~= nil, "UX1 resources page keeps its preview")
+    -- 新類別（不在任何組）落在最後一組
+    local cats = MinidoracatMiniMapPOICategories
+    cats.ORDER[#cats.ORDER + 1] = "zzextra"
+    cats.CATEGORIES.zzextra = { nameKey = "UI_ZZExtra", color = { 1, 1, 1 } }
+    us.selectSection("base")
+    us.selectSection("poicat")
+    local _, g2, c2 = scan()
+    check(c2.zzextra == 1 and g2.zzextra == 4, "UX1 an unlisted category lands in the last group")
+    cats.ORDER[#cats.ORDER] = nil
+    cats.CATEGORIES.zzextra = nil
+
+    -- UX2 停用原因：與 settingsEntryEnabled 同一份判定，nil＝可操作
+    local why, en = ux.Core.settingsEntryDisabledKey, ux.Core.settingsEntryEnabled
+    local poiSource = ux.Core.poiSource
+    ux.Core.poiSource = function() return "rooms", false end
+    checkEq(why({ minimapOnly = true }, 0), "UI_MinidoracatMiniMap_PoiWholeBuildingRooms", "UX2 rooms mode: whole-building reason")
+    us.selectSection("base")
+    us.selectSection("poicat")
+    check(ux.byKey("PoiWholeBuilding")._enabled == false
+        and textShown(ux, T("UI_MinidoracatMiniMap_PoiWholeBuildingRooms")), "UX2 rooms mode: row disabled with its reason")
+    ux.Core.poiSource = poiSource
+    ux.gates.AllowNpcDotColor = false
+    checkEq(why({ gate = "AllowNpcDotColor" }, 0), "UI_MinidoracatMiniMap_ServerDisabled", "UX2 entry gate: ServerDisabled")
+    ux.gates.AllowNpcDotColor = nil
+    checkEq(why({ gate = "AllowNpcDotColor" }, 0), nil, "UX2 usable entry: nil")
+    ux.livestockMode = 4
+    checkEq(why({ livestock = true }, 0), "UI_MinidoracatMiniMap_LivestockHiddenBySandbox", "UX2 livestock mode 4 reason")
+    ux.livestockMode = 1
+    ux.gates.AllowZombieDots = false
+    checkEq(why({}, 0, { gate = "AllowZombieDots" }), "UI_MinidoracatMiniMap_ServerDisabled", "UX2 section gate counts when sec is passed")
+    checkEq(why({}, 0), nil, "UX2 section gate ignored without sec")
+    ux.gates.AllowZombieDots = nil
+    local mismatch = {}
+    for _, id in ipairs(ux.studio().sections) do
+        us.selectSection(id)
+        for _, el in ipairs(ux.studio().controls) do
+            local e = el._entry
+            if type(e) == "table" and e.id and en(e, 0) ~= (why(e, 0) == nil) then mismatch[#mismatch + 1] = e.id end
+        end
+    end
+    checkEq(table.concat(mismatch, ","), "", "UX2 settingsEntryEnabled == (disabledKey == nil) for every row")
+
+    -- UX3 搜尋結果不屬於任何分類：導覽列不標選取；清掉搜尋字回到原分類
+    us.selectSection("poicat")
+    us.search._entry:setText("CHUNK")
+    us.search:prerender()
+    ux.frame()
+    checkEq(us.nav:getSelected(), nil, "UX3 search results: no nav row selected")
+    -- UX5 熱度有自己的沙盒閘：只關殭屍點時搜尋結果仍可用；關了熱度自己的閘才停用並寫 ServerDisabled
+    us.search._entry:setText(T("UI_MinidoracatMiniMap_ZombieIntensity"))
+    us.search:prerender()
+    local function heatBox()
+        return findControl(ux, function(el) return el._hit and el._hit.entry and el._hit.entry.id == "ZombieIntensity" end)
+    end
+    ux.gates.AllowZombieDots = false
+    ux.frame()
+    local box = heatBox()
+    check(box and box._enabled ~= false, "UX5 heat map search result stays usable when only zombie dots are locked")
+    -- 測試的假閘不動 policy revision（遊戲裡改沙盒會動），清掉搜尋再搜一次讓結果重建
+    us.search._entry:setText("")
+    us.search:prerender()
+    ux.frame()
+    ux.gates.AllowZombieIntensity = false
+    us.search._entry:setText(T("UI_MinidoracatMiniMap_ZombieIntensity"))
+    us.search:prerender()
+    ux.frame()
+    box = heatBox()
+    check(box and box._enabled == false and box.label:find(T("UI_MinidoracatMiniMap_ServerDisabled"), 1, true),
+        "UX5 heat map search result is disabled with the server note when its own gate is off")
+    ux.gates.AllowZombieDots, ux.gates.AllowZombieIntensity = nil, nil
+    us.search._entry:setText("")
+    us.search:prerender()
+    ux.frame()
+    checkEq(us.nav:getSelected(), "poicat", "UX3 clearing the search returns to the category")
 end
 
 io.write(string.format("test_settings_studio: %d assertions, %d failures\n", assertions, failures))

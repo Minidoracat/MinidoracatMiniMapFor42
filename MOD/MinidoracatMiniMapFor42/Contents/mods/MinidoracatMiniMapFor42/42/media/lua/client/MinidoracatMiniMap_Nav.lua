@@ -278,8 +278,8 @@ local function drawNavFlag(inner, ux, uy, r, g, b, label, dist, k, tz)
     inner:drawRect(ux, uy - 14 * k, 11 * k, 8 * k, 0.8, 0, 0, 0)
     inner:drawRect(ux + k, uy - 13 * k, 9 * k, 6 * k, 1, r, g, b)
     -- 深色底墊字（同原版玩家名牌做法 UIWorldMap.java:509），淺色地圖上才清晰；
-    -- 位置夾進視窗（長名字貼上/右緣時不外溢）。Medium 字級，最下行離旗頂 8px
-    local w, h = inner.width, inner.height
+    -- 位置夾進視窗（長名字貼上/右緣時不外溢）。Medium 字級，最下行離旗頂 8px；底部目標資訊條不蓋（Core.navBarH）
+    local w, h = inner.width, inner.height - (inner._minidoracatNavBarH or 0)
     local lines = {}
     -- 作者名行用旗色（隊友 ID 與其路線/旗同色一眼對應，使用者回饋）；距離行
     -- 維持白色（讀數清晰）
@@ -306,13 +306,15 @@ end
 -- 交點畫 V 形箭頭（翼向量＝方向單位向量旋 ±25.8°，c=0.9/s=0.436，免 atan）
 -- arrow＝功能閘門 arrow（呼叫端每表面算一次）；false 時畫面外不畫箭頭，畫面內旗標照畫
 local function drawNavIndicator(inner, tx, ty, r, g, b, label, dist, k, tz, arrow)
-    local w, h = inner.width, inner.height
+    -- 底部目標資訊條（主檔 inner prerender 每幀先算好 _minidoracatNavBarH）佔掉的高度不算地圖：
+    -- 目標落在條後面＝畫面外，改畫邊緣箭頭；箭頭與標籤都夾在條上方
+    local w, h = inner.width, inner.height - (inner._minidoracatNavBarH or 0)
     if tx >= 8 * k and ty >= 16 * k and tx <= w - 14 * k and ty <= h - 4 * k then
         drawNavFlag(inner, tx, ty, r, g, b, label, dist, k, tz) -- 名字/距離分行由旗標函式排版
         return
     end
     if arrow == false then return end
-    local cx, cy = w / 2, h / 2
+    local cx, cy = w / 2, inner.height / 2 -- 玩家在整張 inner 的中心
     local m = 12
     local sx1, sy1, sx2, sy2 = clipSegment(cx - m, cy - m, tx - m, ty - m, w - 2 * m, h - 2 * m)
     if not sx1 then return end
@@ -377,9 +379,14 @@ local function drawTripTargets(inner, pn, playerObj, k, tz, arrow)
         local stop = trip.stops[i]
         local ux, uy = mapAPI:worldToUIX(stop.x, stop.y), mapAPI:worldToUIY(stop.x, stop.y)
         if current and stop.id == current.id then
-            local dx, dy = stop.x - px, stop.y - py
-            drawNavIndicator(inner, ux, uy, 1, 0.85, 0.4, labels[i].current,
-                math.floor(math.sqrt(dx * dx + dy * dy) + 0.5), k, tz, arrow)
+            -- 底部資訊條在時，站號與距離已在條上：旗標不帶兩行標籤、邊緣箭頭不帶距離字（分享目標照舊）
+            if (inner._minidoracatNavBarH or 0) > 0 then
+                drawNavIndicator(inner, ux, uy, 1, 0.85, 0.4, nil, nil, k, tz, arrow)
+            else
+                local dx, dy = stop.x - px, stop.y - py
+                drawNavIndicator(inner, ux, uy, 1, 0.85, 0.4, labels[i].current,
+                    math.floor(math.sqrt(dx * dx + dy * dy) + 0.5), k, tz, arrow)
+            end
         elseif ux >= 0 and uy >= 0 and ux <= inner.width and uy <= inner.height then
             local color = TRIP_COLORS[stop.status]
             inner:drawRect(ux - size / 2, uy - size / 2, size, size, 0.85, 0, 0, 0)
@@ -476,19 +483,124 @@ end
 -- test:nav-draw:end
 
 
--- 玩家座標列（底部置中膠囊，freelook 提示同款樣式）：一律顯示 x, y, z（與複製值
--- 一致——顯示帶空格、剪貼簿無空格，值相同；上下樓層不跳版面）；剛複製 1.5 秒內改
--- 琥珀「已複製」回饋——回饋獨立於 ShowPlayerCoords 開關（關列後 XY 鈕/右鍵複製
--- 仍看得到成功提示，否則像按鈕壞掉）；freelook 膠囊佔底行時上移一行避讓。
+-- 目標資訊條（2026-12-12 HUD 稿 C，hud/v2）：玩家小地圖 inner 內貼底的不透明全寬條「[旗] i/n 站名 距離」，
+-- outer 尺寸不變（不加高視窗：位置記憶、懸停收合與縮放換算都不動）。條高由 Core.navBarH 事先算好
+-- （主檔 inner prerender 每幀存進 inner._minidoracatNavBarH），座標膠囊、自由查看提示與導航旗標／箭頭都讓出這一條。
+-- 全掛 Core、不開 chunk 層 local。
+-- test:nav-bar:start（scripts/test_nav_bar.lua）
+Core.NAV_BAR_PAD = 2 -- 條內上下留白（px）
+Core.NAV_BAR_GAP = 6 -- 條內各段間距與左右留白（px）
+-- 0＝不畫條。只認玩家小地圖 outer 裡那張 inner（engine-ui.md：別的 MOD 自己 new 的 inner 沒有 parent，
+-- 世界地圖也沒有），nav 閘門（addon＋功能閘門）放行、而且有目前站才回條高；字固定 Small 1x（外框文字，不乘 mapTextZoom）
+Core.navBarH = function(inner, pn)
+    local mm = inner.parent
+    if not (mm and mm.inner == inner) then return 0 end
+    pn = pn or inner.playerNum or 0
+    if not Core.navGetTarget(pn) then return 0 end
+    if not Core.navAddonGateAllows(pn, "draw") then return 0 end
+    local fa = Core.featureAllowed
+    if fa and not fa(pn, "nav") then return 0 end
+    return getTextManager():getFontHeight(UIFont.Small) + Core.NAV_BAR_PAD * 2
+end
+-- 放不下就從尾端截字加 "..."（原版字型沒有「…」）；連一個字都放不下回 nil
+Core.navBarFit = function(text, maxW)
+    local tm = getTextManager()
+    if tm:MeasureStringX(UIFont.Small, text) <= maxW then return text end
+    local lo, hi, best = 1, #text - 1, nil
+    while lo <= hi do
+        local mid = math.floor((lo + hi) / 2)
+        local s = text:sub(1, mid) .. "..."
+        if tm:MeasureStringX(UIFont.Small, s) <= maxW then best = s; lo = mid + 1 else hi = mid - 1 end
+    end
+    return best
+end
+-- 排版快取（每張 inner 一份）：站、站號、距離（取整公尺）、條寬、字高都沒變就沿用上一幀，不每幀組字串；
+-- 站名截字另依（站名, 可用寬）快取，距離每變一公尺不必重截。寬度不夠時保留優先序：距離＞站號＞旗＞站名
+Core.navBarLayout = function(inner, stop, idx, count, dist, w)
+    local tm = getTextManager()
+    local fh = tm:getFontHeight(UIFont.Small)
+    local name = stop.label or string.format("%d, %d", math.floor(stop.x), math.floor(stop.y))
+    local L = inner._minidoracatNavBarCache
+    if L and L.id == stop.id and L.idx == idx and L.count == count and L.dist == dist and L.w == w
+            and L.fh == fh and L.src == name then
+        return L
+    end
+    if not L then L = {}; inner._minidoracatNavBarCache = L end
+    L.id, L.idx, L.count, L.dist, L.w, L.fh, L.src = stop.id, idx, count, dist, w, fh, name
+    local gap = Core.NAV_BAR_GAP
+    L.distTxt = tostring(dist) .. "m"
+    L.distX = w - gap - tm:MeasureStringX(UIFont.Small, L.distTxt)
+    if L.distX < 2 then L.distX = 2 end
+    local limit = L.distX - gap
+    local lx = gap
+    L.idxTxt, L.flagX, L.nameTxt = nil, nil, nil
+    if idx > 0 then
+        local it = tostring(idx) .. "/" .. tostring(count)
+        local iw = tm:MeasureStringX(UIFont.Small, it)
+        if lx + iw <= limit then
+            local fw = math.floor(fh * 0.6)
+            if lx + fw + gap + iw <= limit then
+                L.flagX, L.flagW = lx, fw
+                lx = lx + fw + gap
+            end
+            L.idxTxt, L.idxX = it, lx
+            lx = lx + iw + gap
+        end
+    end
+    local avail = limit - lx
+    if L.fitSrc ~= name or L.fitAvail ~= avail then
+        L.fitSrc, L.fitAvail = name, avail
+        L.fit = avail > 0 and Core.navBarFit(name, avail) or nil
+    end
+    L.nameTxt, L.nameX = L.fit, lx
+    return L
+end
+Core.drawNavBar = function(inner)
+    local bh = inner._minidoracatNavBarH
+    if not bh or bh <= 0 then return end
+    local pn = inner.playerNum or 0
+    local cur = Core.navGetTarget(pn)
+    local trip = Core.navItineraryState(pn)
+    local playerObj = getSpecificPlayer(pn)
+    if not (cur and trip and playerObj) then return end
+    local idx = 0
+    for i = 1, trip.count do
+        if trip.stops[i].id == cur.id then idx = i; break end
+    end
+    local dx, dy = cur.x - playerObj:getX(), cur.y - playerObj:getY()
+    local w = inner.width
+    local L = Core.navBarLayout(inner, cur, idx, trip.count, math.floor(math.sqrt(dx * dx + dy * dy) + 0.5), w)
+    local top = inner.height - bh
+    local ty = top + math.floor((bh - L.fh) / 2)
+    inner:drawRect(0, top, w, bh, 1, 0.02, 0.02, 0.02)
+    inner:drawRect(0, top, w, 1, 1, 0.3, 0.3, 0.3) -- 和地圖之間的分隔線
+    if L.flagX then -- 旗：桿＋旗面（行程目前站的琥珀色，同地圖上的旗標）
+        inner:drawRect(L.flagX, ty + 1, 1, L.fh - 2, 1, 1, 0.85, 0.4)
+        inner:drawRect(L.flagX + 1, ty + 1, L.flagW - 1, math.floor(L.fh / 2), 1, 1, 0.85, 0.4)
+    end
+    if L.idxTxt then inner:drawText(L.idxTxt, L.idxX, ty, 0.7, 0.7, 0.7, 1, UIFont.Small) end
+    if L.nameTxt then inner:drawText(L.nameTxt, L.nameX, ty, 1, 1, 1, 1, UIFont.Small) end
+    inner:drawText(L.distTxt, L.distX, ty, 1, 1, 1, 1, UIFont.Small)
+end
+-- test:nav-bar:end
+
+-- 玩家座標（2026-12-12 HUD 稿 C）：標題列看得到而且放得下時畫在標題列左側（Core.drawTitleCoords，主檔
+-- ISMiniMapTitleBar:prerender wrap 尾端呼叫）；放不下、標題列收起（按鈕列「懸停時」沒懸停、穿透）、世界地圖與
+-- 別的 MOD 的 inner 退回底部置中膠囊（freelook 提示同款樣式）。一律顯示 x, y, z（與複製值一致——顯示帶空格、
+-- 剪貼簿無空格，值相同；上下樓層不跳版面）；剛複製 1.5 秒內改琥珀「已複製」回饋——回饋獨立於
+-- ShowPlayerCoords 開關（關列後 XY 鈕/右鍵複製仍看得到成功提示，否則像按鈕壞掉），標題列看得到時跟著畫在標題列；
+-- 膠囊在目標資訊條之上，freelook 膠囊佔底行時再上移一行避讓。
 -- 呼叫點在 drawNavTargets 之前＝導航距離標籤畫在其上（正南目標讀數不被膠囊吃掉）
 -- test:player-coords:start（scripts/test_player_coords.lua）
-local function drawPlayerCoords(inner)
+Core.TITLE_COORD_PAD = 6 -- 標題列座標離左緣、離錄製狀態的距離（px）
+-- 回 txt、未縮放寬（Small 1x）、是否「已複製」；不顯示回 nil
+Core.coordText = function(inner)
     local copied = inner._minidoracatCopiedUntil
-        and getTimestampMs() < inner._minidoracatCopiedUntil
-    if not (copied or getBoolOption("ShowPlayerCoords", true)) then return end
+        and getTimestampMs() < inner._minidoracatCopiedUntil or false
+    if not (copied or getBoolOption("ShowPlayerCoords", true)) then return nil end
     local playerObj = getSpecificPlayer(inner.playerNum or 0)
-    if not playerObj then return end
-    -- 座標文字快取（perf 稽核 MISC-3）：此路徑預設恆開、每幀跑，但字串與寬度
+    if not playerObj then return nil end
+    -- 座標文字快取（perf 稽核 MISC-3）：此路徑預設恆開、每幀跑（膠囊與標題列共用這一份），但字串與寬度
     -- 只在玩家跨越整數格（或 copied 切換）才變——以 (ix,iy,iz) 為 key 快取，
     -- 節掉每幀的 string.format＋MeasureStringX。
     -- ⚠ x-x%1 只對非負值等於 floor：Kahlua 的 % 商先轉 int（朝零截斷，
@@ -501,26 +613,59 @@ local function drawPlayerCoords(inner)
         cc = {}
         inner._minidoracatCoordCache = cc
     end
-    local txt, cw
     if copied then
-        txt = getText("UI_MinidoracatMiniMap_Copied")
+        local txt = getText("UI_MinidoracatMiniMap_Copied")
         if cc.copiedTxt ~= txt then
             cc.copiedTxt = txt
             cc.copiedW = tm:MeasureStringX(UIFont.Small, txt)
         end
-        cw = cc.copiedW
-    else
-        local px, py, pz = playerObj:getX(), playerObj:getY(), playerObj:getZ()
-        local ix = px - px % 1
-        local iy = py - py % 1
-        local iz = math.floor(pz) -- z 可為負小數（見上方 Kahlua % 註解）
-        if cc.x ~= ix or cc.y ~= iy or cc.z ~= iz then
-            cc.x, cc.y, cc.z = ix, iy, iz
-            cc.txt = string.format("%d, %d, %d", ix, iy, iz)
-            cc.w = tm:MeasureStringX(UIFont.Small, cc.txt)
-        end
-        txt, cw = cc.txt, cc.w
+        return txt, cc.copiedW, true
     end
+    local px, py, pz = playerObj:getX(), playerObj:getY(), playerObj:getZ()
+    local ix = px - px % 1
+    local iy = py - py % 1
+    local iz = math.floor(pz) -- z 可為負小數（見上方 Kahlua % 註解）
+    if cc.x ~= ix or cc.y ~= iy or cc.z ~= iz then
+        cc.x, cc.y, cc.z = ix, iy, iz
+        cc.txt = string.format("%d, %d, %d", ix, iy, iz)
+        cc.w = tm:MeasureStringX(UIFont.Small, cc.txt)
+    end
+    return cc.txt, cc.w, false
+end
+-- 標題列放得下寬 cw 的座標時回左緣 x，否則 nil（呼叫端退回膠囊）。標題列不可見、或 inner 這一幀沒走到加繪
+-- （被世界地圖蓋住、無訊號：主檔 inner prerender 幀頭把 _minidoracatNavBarH 清成 nil）一律 nil。
+-- 錄製狀態（_TitleStatus.lua）優先：讀它上一幀的寬，佔了右側就只用剩下的；inner 與標題列同一幀讀同一個值，判斷一致
+Core.titleCoordsX = function(mm, cw)
+    local tb, inner = mm.titleBar, mm.inner
+    if not (tb and inner and inner._minidoracatNavBarH and tb:isVisible()) then return nil end
+    local pad = Core.TITLE_COORD_PAD
+    local right = tb.width - pad
+    local st = tb._minidoracatTitleStatus
+    if st and st.text and st.shown then right = tb.width - 8 - st.shownW - pad end -- 8＝狀態的左右 PAD（警示底色左緣）
+    if pad + cw > right then return nil end
+    return pad
+end
+Core.drawTitleCoords = function(tb)
+    local mm = tb.miniMap
+    local inner = mm and mm.inner
+    if not inner then return end
+    local txt, cw, copied = Core.coordText(inner)
+    if not txt then return end
+    local x = Core.titleCoordsX(mm, cw)
+    if not x then return end
+    local y = math.floor((tb.height - getTextManager():getFontHeight(UIFont.Small)) / 2)
+    if copied then
+        tb:drawText(txt, x, y, 1, 0.85, 0.4, 1, UIFont.Small)
+    else
+        tb:drawText(txt, x, y, 0.85, 0.85, 0.85, 1, UIFont.Small)
+    end
+end
+local function drawPlayerCoords(inner)
+    local txt, cw, copied = Core.coordText(inner)
+    if not txt then return end
+    local mm = inner.parent
+    if mm and mm.inner == inner and Core.titleCoordsX(mm, cw) then return end -- 標題列畫了
+    local tm = getTextManager()
     local tz = mapTextZoom()
     cw = cw * tz
     -- 迷你尺寸的小地圖放不下時不畫（膠囊會畫出小地圖外）；「已複製」是按了複製才有的回饋，照畫
@@ -529,11 +674,12 @@ local function drawPlayerCoords(inner)
     local cx = (inner.width - cw) / 2
     cx = cx - cx % 1 -- 純 Lua floor（原 math.max+math.floor 兩次跨界）
     if cx < 0 then cx = 0 end
-    local cy = inner.height - ch - 10
+    local cy = inner.height - ch - 10 - (inner._minidoracatNavBarH or 0)
     -- 世界地圖：按鈕列靠右、每加一顆就往左長，視窗窄或字級大時會蓋住置中的膠囊（prerender 畫在子元件之下）：
-    -- 碰到就改畫在按鈕列上方。小地圖的 inner 沒有 buttonPanel
+    -- 碰到就改畫在按鈕列上方，再讓出本 MOD 按鈕組上方的「MiniMap」小字（主檔 createChildren 設 _minidoracatLabelH）。
+    -- 小地圖的 inner 沒有 buttonPanel
     local row = inner.buttonPanel
-    if row and cx + cw + 8 > row.x - 10 then cy = row.y - ch - 10 end
+    if row and cx + cw + 8 > row.x - 10 then cy = row.y - (row._minidoracatLabelH or 0) - ch - 10 end
     -- 自由查看的提示在底線：座標列讓到它上面。提示縮成左上角圖示時（迷你尺寸，主檔 inner prerender）不讓
     if inner._minidoracatFreelook and getBoolOption("FreeLook", true) and not inner._minidoracatFreelookIcon then
         cy = cy - ch - 10

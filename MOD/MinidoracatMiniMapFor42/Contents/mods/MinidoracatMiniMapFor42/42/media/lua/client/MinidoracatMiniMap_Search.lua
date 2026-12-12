@@ -65,6 +65,42 @@ local MAX_POI_RESULTS = 30
 local PING_MS = 12000
 local MSG_MS = 6000
 
+-- 本檔新 helper 掛這張表（main chunk 已 144 個 local，Kahlua 累計上限 200、verify 擋 190）
+Core.SearchUI = {
+    OFF_BG = { r = 0, g = 0, b = 0, a = 0.3 },
+    OFF_BORDER = { r = 0.22, g = 0.22, b = 0.22, a = 1 },
+}
+
+-- 停用鈕：原版 ISButton:setEnable 會把色表就地改成暗紅框（ISButton.lua:416-438，engine-ui.md:91），
+-- 這裡只換色表參考：停用＝低對比灰框（字由原版畫成 0.3 灰），啟用＝換回按鈕自己最後的色表
+Core.SearchUI.setEnabled = function(btn, on)
+    local S = Core.SearchUI
+    on = on and true or false
+    if btn.borderColor ~= S.OFF_BORDER then
+        btn.mmOnBorder, btn.mmOnBg = btn.borderColor, btn.backgroundColor
+    end
+    btn.enable = on
+    if on then
+        btn.borderColor, btn.backgroundColor = btn.mmOnBorder, btn.mmOnBg
+    else
+        btn.borderColor, btn.backgroundColor = S.OFF_BORDER, S.OFF_BG
+    end
+end
+
+-- 主按鈕（琥珀實心，深色字）與唯一的紅色按鈕（清空行程）
+Core.SearchUI.stylePrimary = function(btn)
+    btn.backgroundColor = { r = 1, g = 0.85, b = 0.4, a = 0.85 }
+    btn.backgroundColorMouseOver = { r = 1, g = 0.92, b = 0.6, a = 1 }
+    btn.borderColor = { r = 1, g = 0.85, b = 0.4, a = 1 }
+    btn.textColor = { r = 0.08, g = 0.08, b = 0.08, a = 1 }
+end
+
+Core.SearchUI.styleDanger = function(btn)
+    btn.backgroundColor = { r = 0.45, g = 0.12, b = 0.08, a = 0.7 }
+    btn.backgroundColorMouseOver = { r = 0.6, g = 0.18, b = 0.12, a = 0.8 }
+    btn.borderColor = { r = 0.9, g = 0.35, b = 0.28, a = 1 }
+end
+
 --------------------------------------------------------------------------------
 -- 解析與搜尋（純函式）
 --------------------------------------------------------------------------------
@@ -183,13 +219,36 @@ local function finalizeItem(it)
     it.x = math.floor(it.x)
     it.y = math.floor(it.y)
     it.tag = it.home and getText("UI_MinidoracatMiniMap_PlaceHome") or kindTag(it.kind)
-    it.right = string.format("(%d, %d)  %s", it.x, it.y, fmtDist(it.d))
+    -- 右欄只放距離；座標在選中列展開的第二行（Core.SearchUI.fitRow）
+    it.right = fmtDist(it.d)
+    if it.segs and #it.segs > 1 then -- 同名街合併：名稱後標段數，導航名稱（label）不動
+        it.display = it.label .. getText("UI_MinidoracatMiniMap_SearchSegCount", tostring(#it.segs))
+    end
     local tm = getTextManager()
     it.tagW = tm:MeasureStringX(UIFont.Small, it.tag)
     it.rightW = tm:MeasureStringX(UIFont.Small, it.right)
-    it.labelW = tm:MeasureStringX(UIFont.Small, it.label)
+    it.labelW = tm:MeasureStringX(UIFont.Small, it.display or it.label)
     if it.kind == "street" then it.sourceHint = streetSourceHint(it.sourceDir) end
     return it
+end
+
+-- 同名街合併（2026-12-12 定案）：鍵＝顯示名＋來源目錄，hits 已依 d 升冪，第一筆就是最近段；
+-- 每段留在 segs，「動作...」的「選擇路段」換段。cap 在合併之後才截，同名多段不擠掉別的街
+Core.SearchUI.mergeStreets = function(hits, cap)
+    local out, byKey = {}, {}
+    for i = 1, #hits do
+        local h = hits[i]
+        local key = h.label .. "\t" .. (h.sourceDir or "")
+        local head = byKey[key]
+        if head then
+            head.segs[#head.segs + 1] = { x = h.x, y = h.y, d = h.d }
+        elseif #out < cap then
+            h.segs, h.seg = { { x = h.x, y = h.y, d = h.d } }, 1
+            byKey[key] = h
+            out[#out + 1] = h
+        end
+    end
+    return out
 end
 
 -- 結果收集：回陣列 { { kind="coord|street|poi", label=, x=, y=, d=, tag=, right=, ... } }
@@ -233,9 +292,10 @@ local function doSearch(text, px, py, pn, filter)
                     end
                 end
                 local d = math.sqrt(dist2(px, py, st.x, st.y))
-                -- 剪枝早退：滿載且比末位遠→不配置 entry table（與 POI 分支對稱）
-                if #hits < MAX_STREET_RESULTS or d < hits[#hits].d then
-                    boundedInsert(hits, MAX_STREET_RESULTS, { kind = "street",
+                -- 剪枝早退：滿載且比末位遠→不配置 entry table（與 POI 分支對稱）。收集上限放大 4 倍：
+                -- 同名多段合併成一列後才截到 MAX_STREET_RESULTS
+                if #hits < MAX_STREET_RESULTS * 4 or d < hits[#hits].d then
+                    boundedInsert(hits, MAX_STREET_RESULTS * 4, { kind = "street",
                         label = st.name, x = st.x, y = st.y, d = d, sourceDir = st.sourceDir })
                     seen = seen or {}
                     seen[math.floor(st.x) * 100000 + math.floor(st.y)] = true
@@ -256,13 +316,14 @@ local function doSearch(text, px, py, pn, filter)
                     and not (liveOriginals and liveOriginals[e.l])
                     and not (seen and seen[e.x * 100000 + e.y]) then
                     local d = math.sqrt(dist2(px, py, e.x, e.y))
-                    if #hits < MAX_STREET_RESULTS or d < hits[#hits].d then
-                        boundedInsert(hits, MAX_STREET_RESULTS, { kind = "street",
+                    if #hits < MAX_STREET_RESULTS * 4 or d < hits[#hits].d then
+                        boundedInsert(hits, MAX_STREET_RESULTS * 4, { kind = "street",
                             label = e.n, x = e.x, y = e.y, d = d })
                     end
                 end
             end
         end
+        hits = Core.SearchUI.mergeStreets(hits, MAX_STREET_RESULTS)
         for i = 1, #hits do
             results[#results + 1] = finalizeItem(hits[i])
         end
@@ -785,21 +846,36 @@ local function focusMove(win, delta)
     win.focus = nil
 end
 
+-- 回傳是否真的換了選取（到頂／到底或空清單＝false）
 local function listStep(list, delta)
     local n = list.items and #list.items or 0
-    if n == 0 then return end
-    local sel = (list.selected or 1) + delta
+    if n == 0 then return false end
+    local old = list.selected or 1
+    local sel = old + delta
     if sel < 1 then sel = 1 elseif sel > n then sel = n end
     list.selected = sel
     list:ensureVisible(sel)
+    return sel ~= old
 end
 
--- 方向鍵／手把方向：焦點在清單上＝改選，否則移動焦點
+-- 清單只有說明列且一頁放得下：沒有可選、也沒有要捲著讀的東西（放不下時照舊逐行捲讀全文）
+Core.SearchUI.listIdle = function(list)
+    local h = 0
+    for i = 1, #list.items do
+        local row = list.items[i]
+        if row.item and row.item.kind ~= "info" then return false end
+        h = h + (row.height or list.itemheight)
+    end
+    return h <= list.height
+end
+
+-- 方向鍵／手把方向：焦點在清單上＝改選，到頂／到底或清單沒東西可選時移到上一個／下一個控制項
+-- （#10：鍵盤與手把從結果移到動作列）
 local function focusStep(win, delta)
     local list = focusEntries(win)
     local entry = win.focus and list and list[win.focus] or nil
-    if entry and entry.isList then
-        listStep(entry.el, delta)
+    if entry and entry.isList and not Core.SearchUI.listIdle(entry.el)
+        and listStep(entry.el, delta) then
         return
     end
     focusMove(win, delta)
@@ -882,6 +958,9 @@ local function applyPage(win)
     for i = 1, #win.modeBtns do
         win.modeBtns[i].btn:setVisible(shown and trip)
     end
+    for i = 1, #win.chips do
+        win.chips[i].btn:setVisible(shown and win.page == "search" and not win.chipsFolded)
+    end
     for i = 1, #win.tabs do
         win.tabs[i].btn:setVisible(shown)
         styleTab(win.tabs[i].btn, win.tabs[i].page == win.page)
@@ -891,7 +970,8 @@ local function applyPage(win)
         local onPage = shown and defs == pageDefs
         for i = 1, #defs do
             local d = defs[i]
-            d.btn:setVisible(onPage and d.group ~= "more" and not d.hide)
+            d.btn:setVisible(onPage and d.group ~= "more" and not d.hide
+                and not (d.group == "sel" and win.selFolded))
         end
     end
     win.g = win.geom[win.page]
@@ -1011,7 +1091,8 @@ local function openActions(win, anchor, all)
     openNativeMenu(win, win.actionAnchor, function(menu)
         for i = 1, #defs do
             local d = defs[i]
-            if d.btn ~= moreBtn and (all or d.group == "more") and not d.hide
+            if d.btn ~= moreBtn and (all or d.group == "more" or (d.group == "sel" and win.selFolded))
+                    and not d.hide
                     and (not d.shown or d.shown(win)) then
                 if d.fill then
                     d.fill(menu, win)
@@ -1109,6 +1190,56 @@ local function winInsertStop(win)
     end)
 end
 
+-- 選擇路段：合併的同名街每段一項（目前這段另一種寫法），選了就把這一列換成那段的座標與距離
+Core.SearchUI.pickSegMenu = function(win)
+    local it = winSelectedItem(win)
+    if not (it and it.segs and #it.segs > 1) then return end
+    openNativeMenu(win, win.actionAnchor or win.searchMoreBtn, function(menu)
+        for i = 1, #it.segs do
+            local s = it.segs[i]
+            menu:addOption(getText(i == it.seg and "UI_MinidoracatMiniMap_SearchSegCurrent"
+                    or "UI_MinidoracatMiniMap_SearchSegOption", tostring(i),
+                string.format("(%d, %d)", math.floor(s.x), math.floor(s.y)), fmtDist(s.d)),
+                win, Core.SearchUI.pickSeg, it, i)
+        end
+    end)
+end
+
+Core.SearchUI.setSeg = function(it, i)
+    local s = it.segs[i]
+    it.seg, it.x, it.y, it.d = i, math.floor(s.x), math.floor(s.y), s.d
+    it.right = fmtDist(s.d)
+    it.rightW = measureSmall(it.right)
+    it.detail = nil
+end
+
+Core.SearchUI.pickSeg = function(win, it, i)
+    if winSelectedItem(win) ~= it then return end -- 選單開著時清單重建或改選了：不改別列
+    Core.SearchUI.setSeg(it, i)
+    -- 記住選的段：玩家走動後清單重建（新的結果表），同一條街照樣停在這一段
+    win._segPick = { key = it.label .. "\t" .. (it.sourceDir or ""), x = it.x, y = it.y }
+    Core.SearchUI.fitRow(win.list, win.list.selected, true)
+end
+
+-- 清單重建後套回玩家選過的段（同名街、同一段座標；那段不在新結果裡就照最近段）
+Core.SearchUI.reapplySeg = function(win, results)
+    local pick = win._segPick
+    if not pick then return end
+    for r = 1, #results do
+        local it = results[r]
+        if it.segs and #it.segs > 1 and it.label .. "\t" .. (it.sourceDir or "") == pick.key then
+            for i = 1, #it.segs do
+                local s = it.segs[i]
+                if math.floor(s.x) == pick.x and math.floor(s.y) == pick.y then
+                    if it.seg ~= i then Core.SearchUI.setSeg(it, i) end
+                    return
+                end
+            end
+            return
+        end
+    end
+end
+
 -- 收藏選單的點擊：建立選項時捕捉 owner（角色物件本體）與 placeId，延遲點擊先驗
 -- owner（換角色＝不碰新角色），收藏是否仍在由 Core 以 stale 回報。缺函式＝generic
 -- 錯誤；失敗一律經 navMessage 顯示，不得靜默
@@ -1202,6 +1333,10 @@ local function confirmApply(panel)
     confirmClose(panel)
     local playerObj = getSpecificPlayer(pn)
     if playerObj == nil or playerObj ~= payload.owner then return end -- 換角色＝不碰新角色
+    if payload.op == "run" then -- Core.confirmPrompt：與行程無關，不驗行程 revision
+        payload.run()
+        return
+    end
     if payload.op == "placeRemove" then
         -- 收藏與行程無關：不驗行程 revision（自駕推進行程不該讓移除收藏失效），
         -- 只驗收藏仍在；移除本身由 Core 做原子寫入
@@ -1282,7 +1417,7 @@ local function createConfirmPanel(pn, messageText, actionKey, payload)
     local w = math.min(math.max(280, 20 * fhS), sw - 20)
     local stacked = actionW + cancelW + pad * 3 > w
     if stacked then actionW, cancelW = w - pad * 2, w - pad * 2 end
-    local lines = wrapLines(messageText, w - pad * 3)
+    local lines = wrapLines(messageText, w - pad * 3, nil)
     local actionsH = stacked and (btnH * 2 + 6) or btnH
     local h = math.min(pad + #lines * lineH + pad + actionsH + pad, sh - 20)
     local actionsY = h - pad - actionsH
@@ -1329,6 +1464,7 @@ local function createConfirmPanel(pn, messageText, actionKey, payload)
         end
         local el = self.onConfirm and self.actionBtn or self.cancelBtn
         self:drawRectBorder(el.x - 3, el.y - 3, el.width + 6, el.height + 6, 0.95, 1, 0.85, 0.4)
+        self:drawRectBorder(el.x - 4, el.y - 4, el.width + 8, el.height + 8, 0.95, 1, 0.85, 0.4)
     end
     panel:setWantKeyEvents(true)
     panel.isKeyConsumed = function(self, k)
@@ -1381,13 +1517,19 @@ local function tripPrompt(pn, textKey, arg, actionKey, payload)
         win.focus = nil
         if win.confirm then confirmClose(win.confirm) end
     end
-    local panel = createConfirmPanel(pn, getText(textKey, arg), actionKey, payload)
+    local panel = createConfirmPanel(pn, payload.text or getText(textKey, arg), actionKey, payload)
     if win and win:isVisible() then win.confirm = panel end
     panel:addToUIManager()
     panel:bringToTop()
     if JoypadState and JoypadState.players and JoypadState.players[pn + 1] then
         claimJoypad(panel, pn)
     end
+end
+
+-- 公開給本 MOD 其他檔的通用確認框（同一個面板：預設焦點在取消、Enter／A 只在焦點移到確認鈕後才執行、
+-- 換角色不執行）。text＝已翻好的說明，okKey＝確認鈕的翻譯鍵，run＝確認後執行（不帶參數）
+Core.confirmPrompt = function(pn, text, okKey, run)
+    tripPrompt(pn or 0, nil, nil, okKey, { op = "run", text = text, run = run })
 end
 
 -- 雙地圖右鍵與搜尋頁共用的目標入口。op 一律明確傳入：
@@ -1849,17 +1991,19 @@ end
 -- 大字級），狀態與座標各自分列並同樣按實寬換行——寧可列再高，也不讓兩段文字
 -- 落在同一個起點疊字。版面未指派（list.width 為 nil）時不做判定——沒有實際
 -- 寬度就談不上換行
-local function prepareRow(list, row, item, nameX, metaW, extraLine)
+-- extraLines＝名稱與右欄之後另畫的行數（來源提示、選中列的第二行）
+local function prepareRow(list, row, item, nameX, metaW, extraLines)
     local width = list.width
     if not width then return end
     local full = width - nameX - 14
+    local name = item.display or item.label
     item.nameX = nameX
     item.badgeLines, item.rightLines = nil, nil
-    if metaW > 0 and measureSmall(item.label) <= full - metaW - 10 then
-        item.lines = { item.label }
+    if metaW > 0 and measureSmall(name) <= full - metaW - 10 then
+        item.lines = { name }
         item.metaOwn = false
     else
-        item.lines = wrapLines(item.label, full)
+        item.lines = wrapLines(name, full, nil)
         item.metaOwn = metaW > 0
     end
     local metaRows = 0
@@ -1867,17 +2011,75 @@ local function prepareRow(list, row, item, nameX, metaW, extraLine)
         metaRows = 1
         if metaW > full then -- 狀態＋座標同列也放不下：各自成列，過寬再自己換行
             if item.badge then
-                item.badgeLines = wrapLines(item.badge, full)
+                item.badgeLines = wrapLines(item.badge, full, nil)
                 metaRows = #item.badgeLines
             else
                 metaRows = 0
             end
-            item.rightLines = wrapLines(item.right, full)
+            item.rightLines = wrapLines(item.right, full, nil)
             metaRows = metaRows + #item.rightLines
         end
     end
-    local extra = #item.lines - 1 + metaRows + (extraLine and 1 or 0)
+    local extra = #item.lines - 1 + metaRows + (extraLines or 0)
     if extra > 0 then row.height = list.itemheight + extra * list._minidoracatLineH end
+end
+
+-- 搜尋／收藏／道路列的第二行：「類型｜座標｜距離」（合併街寫第 i/N 段），道路列是長度、路面與分享對象
+Core.SearchUI.detailText = function(it)
+    local where = string.format("(%d, %d)", it.x, it.y)
+    if it.segs and #it.segs > 1 then
+        where = getText("UI_MinidoracatMiniMap_SearchSegOf", tostring(it.seg), tostring(#it.segs), where)
+    end
+    return getText("UI_MinidoracatMiniMap_SearchDetail", it.tag, where, fmtDist(it.d))
+end
+
+-- 選中列原地展開第二行，取消選中縮回（只在選取改變時重算這兩列的列高）
+Core.SearchUI.fitRow = function(list, index, on)
+    local row = list.items and list.items[index]
+    local it = row and row.item
+    -- 道路列不展開（作者／停用／容量是狀態，留在右欄）；換頁時共用清單裡可能還是道路列
+    if not it or it.kind == "info" or it.kind == "road" or not it.nameX or not list.width then return end
+    local lines = nil
+    if on then
+        it.detail = it.detail or Core.SearchUI.detailText(it)
+        lines = wrapLines(it.detail, list.width - it.nameX - 14, nil)
+    end
+    it.detailLines = lines
+    row.height = list.itemheight
+    prepareRow(list, row, it, it.nameX, it.rightW, (it.sourceHint and 1 or 0) + (lines and #lines or 0))
+end
+
+-- 行程頁選取相依的按鈕（滑鼠改選不會動 cache key），只在選取變了才算。自駕已認領（公開快照的 claimed，
+-- 見 tripClaimed）期間的目前站不可重排／刪除：Core 會擋，按鈕就不該假亮。停等標記仍可改——那只決定
+-- 到站後要不要等，不碰目前 token。「選中的站」列四顆常駐，沒選到站一律停用
+Core.SearchUI.tripSync = function(win)
+    if win.tripList.selected == win._tripSel then return end
+    win._tripSel = win.tripList.selected
+    local S = Core.SearchUI
+    local sel = tripSelectedStop(win)
+    S.setEnabled(win.upBtn, sel ~= nil and sel.canUp == true)
+    S.setEnabled(win.downBtn, sel ~= nil and sel.canDown == true)
+    S.setEnabled(win.skipBtn, sel ~= nil and win._tSkippable ~= nil)
+    S.setEnabled(win.removeBtn, sel ~= nil and not sel.locked)
+    S.setEnabled(win.mapBtn, sel ~= nil)
+    S.setEnabled(win.pauseStopBtn, sel ~= nil and sel.status == "pending" and continuationApi() ~= nil)
+    win.pauseStopBtn:setTitle(getText(sel and sel.pause
+        and "UI_MinidoracatMiniMap_TripUnmarkPause"
+        or "UI_MinidoracatMiniMap_TripMarkPause"))
+end
+
+-- 行程狀態卡：兩段文字各自換行後合併到 maxLines 行（第一段最多 maxLines-1 行，剩下給第二段），
+-- 任一段收不住就標 truncated，由呼叫端放進全文出口
+Core.SearchUI.cardLines = function(a, b, w, maxLines)
+    local out = wrapLines(a, w, b and maxLines - 1 or maxLines)
+    local cut = out.truncated == true
+    if b then
+        local more = wrapLines(b, w, maxLines - #out)
+        for i = 1, #more do out[#out + 1] = more[i] end
+        cut = cut or more.truncated == true
+    end
+    out.truncated = cut
+    return out
 end
 
 -- 說明／全文列：按實寬換行後**一行一列**加入清單（沿用確認面板 messageList 的
@@ -1894,7 +2096,7 @@ end
 
 local function addInfoRow(list, text)
     if not list.width then return addInfoLine(list, text) end
-    local lines = wrapLines(text, list.width - 12 - 14) -- 同 prepareRow 的可用寬
+    local lines = wrapLines(text, list.width - 12 - 14, nil) -- 同 prepareRow 的可用寬
     if #lines <= 1 then return addInfoLine(list, text) end
     local first
     for i = 1, #lines do
@@ -1952,19 +2154,56 @@ local function matchPlaces(pn, ps, text, px, py)
     return out
 end
 
-local function winRefresh(win, force)
-    -- 選取相依的動作（滑鼠改選不會動 cache key）先處理，成本只是純量比較：
-    -- 空字串／載入中／查無命中的說明列不是地點，五個目標動作一律停用——按鈕亮著
-    -- 卻按了沒反應是 review blocking
-    if win.list.selected ~= win._searchSel then
-        win._searchSel = win.list.selected
-        local has = winSelectedItem(win) ~= nil
-        win.gotoBtn:setEnable(has)
-        win.addBtn:setEnable(has)
-        win.insertBtn:setEnable(has)
-        win.priorityBtn:setEnable(has)
-        win.replaceBtn:setEnable(has)
+-- 選取相依的動作（滑鼠改選不會動 cache key），成本只是純量比較：空字串／載入中／查無命中的
+-- 說明列不是地點，目標動作一律停用——按鈕亮著卻按了沒反應是 review blocking。
+-- 選中列展開第二行、舊選中列縮回（道路頁的選取另由 roadsRefresh 管按鈕）
+Core.SearchUI.syncSel = function(win)
+    local list = win.list
+    if list.selected == win._searchSel then return end
+    local S = Core.SearchUI
+    if win._searchSel then S.fitRow(list, win._searchSel, false) end
+    win._searchSel = list.selected
+    S.fitRow(list, list.selected, true)
+    local has = winSelectedItem(win) ~= nil
+    S.setEnabled(win.navBtn, has)
+    S.setEnabled(win.gotoBtn, has)
+    S.setEnabled(win.addBtn, has)
+    S.setEnabled(win.insertBtn, has)
+    S.setEnabled(win.priorityBtn, has)
+end
+
+-- 主按鈕標籤：有待前往站時是「取代並導航」（會先確認），沒有時「設定導航目標」（同 _Nav.lua 地圖右鍵第一項）
+Core.SearchUI.navTitle = function(win, pn)
+    local replace = Core.navInsertAnchors(pn) > 0
+    if replace == win._navReplace then return end
+    win._navReplace = replace
+    win.navBtn:setTitle(getText(replace and "UI_MinidoracatMiniMap_SearchSetTarget"
+        or "UI_MinidoracatMiniMap_SetTarget"))
+end
+
+-- 結果整體依距離排序（收藏仍置頂，2026-10-21 裁定；results 已是 matchPlaces 的收藏），再照 chip 篩類型
+Core.SearchUI.mergeResults = function(results, found, kind)
+    -- 插入排序（穩定；Kahlua 的 table.sort 是遞迴 quicksort，verify 禁用）；found 已受各類上限截斷
+    for i = 2, #found do
+        local v, j = found[i], i - 1
+        while j >= 1 and found[j].d > v.d do
+            found[j + 1] = found[j]
+            j = j - 1
+        end
+        found[j + 1] = v
     end
+    for i = 1, #found do results[#results + 1] = found[i] end
+    if not kind then return results end
+    local out = {}
+    for i = 1, #results do
+        if results[i].kind == kind then out[#out + 1] = results[i] end
+    end
+    return out
+end
+
+local function winRefresh(win, force)
+    Core.SearchUI.syncSel(win)
+    Core.SearchUI.navTitle(win, win.playerNum or 0)
     -- 引擎冷啟動／nodata 重試泵（每幀，prerender 呼叫）：沒設導航目標時 drawNavRoute
     -- 在 kick 前就 return，搜尋是唯一入口（codex review）。實際泵送（小地圖 live inner
     -- ＋世界地圖單例、非 idle O(1) 早退、nodata per-inner 節流）收斂在 _NavRoute 的
@@ -1993,9 +2232,13 @@ local function winRefresh(win, force)
     local cShow, cUnvisited = win._clrShow == true, win._clrUnvisited == true
     if not force and win.page == win._lastPage and text == win._lastText and st == win._lastState
         and pRev == win._pRev and pErr == win._pErr and bx == win._pBx and by == win._pBy
-        and cRev == win._cRev and cShow == win._cShow and cUnvisited == win._cUnvisited then
+        and cRev == win._cRev and cShow == win._cShow and cUnvisited == win._cUnvisited
+        and win.kindFilter == win._kf then
         return
     end
+    win._kf = win.kindFilter
+    for i = 1, #win.chips do styleTab(win.chips[i].btn, win.chips[i].kind == win.kindFilter) end
+    win.foundText = nil
     win._lastPage = win.page
     win._lastText = text
     win._lastState = st
@@ -2010,12 +2253,13 @@ local function winRefresh(win, force)
         -- 收藏頁：只有家與收藏（缺 _Places 時不列）
         if Core.placesState then addPlaceRows(win, pn, ps, pErr, px, py, keepId) end
         if win.msgFull then addInfoRow(win.list, win.msgFull) end
+        Core.SearchUI.syncSel(win)
         return
     end
-    local results = matchPlaces(pn, ps, text, px, py)
     local filter = { showCleared = cShow, unvisited = cUnvisited, hc = 0, hv = 0 }
-    local found = doSearch(text, px, py, pn, filter)
-    for i = 1, #found do results[#results + 1] = found[i] end
+    local results = Core.SearchUI.mergeResults(matchPlaces(pn, ps, text, px, py),
+        doSearch(text, px, py, pn, filter), text ~= "" and win.kindFilter or nil)
+    Core.SearchUI.reapplySeg(win, results)
     if #results == 0 then
         if text == "" then
             -- 還沒輸入：先列收藏（缺 _Places 時不列），再明說要輸入什麼才有動作
@@ -2048,11 +2292,14 @@ local function winRefresh(win, force)
             end
         end
     else
+        if text ~= "" then
+            win.foundText = getText("UI_MinidoracatMiniMap_SearchFound", tostring(#results))
+        end
         for i = 1, #results do
             local result = results[i]
             local row = win.list:addItem(result.label, result, result.sourceHint)
             prepareRow(win.list, row, result, 24 + result.tagW + 10, result.rightW,
-                result.sourceHint ~= nil)
+                result.sourceHint and 1 or 0)
             if keepId and result.placeId == keepId then win.list.selected = row.itemindex end
             if keepPoi and result.kind == "poi" and result.x == keepPoi.x and result.y == keepPoi.y
                 and result.label == keepPoi.label then
@@ -2069,6 +2316,7 @@ local function winRefresh(win, force)
     end
     -- 訊息列收不住的完整文字接在結果之後：選取索引 1 仍是第一個可用地點
     if win.msgFull then addInfoRow(win.list, win.msgFull) end
+    Core.SearchUI.syncSel(win)
 end
 
 -- 行程頁刷新。cache key 全為純量（revision／phase／reason／接續模式／載入錯誤／
@@ -2076,24 +2324,7 @@ end
 -- 重建時以 stopId 保留選取：距離刷新不得把玩家的選取彈回第一站
 local function tripRefresh(win, force)
     local pn = win.playerNum or 0
-    -- 選取相依的按鈕（滑鼠改選不會動 cache key）先處理，成本只是純量比較。
-    -- 自駕已認領（公開快照的 claimed，見 tripClaimed——私有 raw trip 沒有這個欄位）
-    -- 期間的目前站不可重排／刪除：Core 會擋，按鈕就不該假亮（契約不另設保留權）。
-    -- 停等標記仍可改——那只決定到站後
-    -- 要不要等，不碰目前 token
-    if win.tripList.selected ~= win._tripSel then
-        win._tripSel = win.tripList.selected
-        local sel = tripSelectedStop(win)
-        win.upBtn:setEnable(sel ~= nil and sel.canUp == true)
-        win.downBtn:setEnable(sel ~= nil and sel.canDown == true)
-        win.removeBtn:setEnable(sel ~= nil and not sel.locked)
-        win.mapBtn:setEnable(sel ~= nil)
-        win.pauseStopBtn:setEnable(sel ~= nil and sel.status == "pending"
-            and continuationApi() ~= nil)
-        win.pauseStopBtn:setTitle(getText(sel and sel.pause
-            and "UI_MinidoracatMiniMap_TripUnmarkPause"
-            or "UI_MinidoracatMiniMap_TripMarkPause"))
-    end
+    Core.SearchUI.tripSync(win) -- 選取相依的按鈕先處理，成本只是純量比較
     local playerObj = getSpecificPlayer(pn)
     if not playerObj then return end
     local px, py = playerObj:getX(), playerObj:getY()
@@ -2120,9 +2351,12 @@ local function tripRefresh(win, force)
     end
     -- 目前這站找不到道路（介面審查 #2；設計稿 1.5）：亮出「畫自訂道路」。按鈕出現或收起要重排底部
     -- 按鈕，先重排再建清單（重排會作廢 cache，下面馬上寫回），清單才照新寬度排
+    -- 底列第一格依相位擇一：導航中是「停止導航」，其餘是「開始／繼續」（2026-12-12 定案）
     local noroad = phase == "paused" and reason == "noroad"
-    if win.roadDrawDef.hide == noroad then
+    local navOn = phase == "navigating" or phase == "approach"
+    if win.roadDrawDef.hide == noroad or win.pauseDef.hide == navOn then
         win.roadDrawDef.hide = not noroad
+        win.pauseDef.hide, win.startDef.hide = not navOn, navOn
         relayoutWindow(win, pn)
     end
     win._tRev, win._tPhase, win._tReason = rev, phase, reason
@@ -2165,7 +2399,8 @@ local function tripRefresh(win, force)
         -- waiting 也可能帶 reason（被動接續遇 gate 失敗）：原因跟著相位一起顯示
         phaseText = phaseText .. getText("UI_MinidoracatMiniMap_TripReason_" .. reason)
     end
-    local head = phaseText
+    -- 狀態卡兩行：第一行相位＋前往第 i 站：名＋距離，第二行之後還有幾站＋計數
+    local head, head2 = phaseText, nil
     if phase == "waiting" and currentStop then
         -- 已停靠／已略過＋下一目標：waiting 也可能由略過產生，略過的站不得說成
         -- 抵達或停靠；兩個名字都要出現，玩家才知道「等你繼續」要去哪
@@ -2180,21 +2415,24 @@ local function tripRefresh(win, force)
         local aim = goingId and currentStop or nextStop
         if aim then
             local rest = pending - 1
-            head = head .. (rest > 0
-                and getText("UI_MinidoracatMiniMap_TripHeadTarget", stopName(aim), tostring(rest))
-                or getText("UI_MinidoracatMiniMap_TripHeadTargetLast", stopName(aim)))
+            local at = 1
+            while st.stops[at] ~= aim do at = at + 1 end
+            head = head .. getText("UI_MinidoracatMiniMap_TripCardTarget", tostring(at), stopName(aim),
+                fmtDist(math.sqrt(dist2(px, py, aim.x, aim.y))))
+            head2 = rest > 0 and getText("UI_MinidoracatMiniMap_TripCardRest", tostring(rest))
+                or getText("UI_MinidoracatMiniMap_TripCardLast")
         end
     end
     if count > 0 then
-        head = head .. getText("UI_MinidoracatMiniMap_TripHeadCounts",
-            tostring(count), tostring(arrived), tostring(skipped))
+        head2 = head2 and head2 .. getText("UI_MinidoracatMiniMap_TripHeadCounts",
+                tostring(count), tostring(arrived), tostring(skipped))
+            or getText("UI_MinidoracatMiniMap_TripCardCounts", tostring(count), tostring(arrived), tostring(skipped))
     end
     local modeApi = continuationApi() ~= nil
     local modeUsable = modeApi and count > 0 and err == nil
-    if modeUsable then
-        head = head .. getText(auto and "UI_MinidoracatMiniMap_TripModeNow_auto"
-            or "UI_MinidoracatMiniMap_TripModeNow_stop")
-    end
+    -- 模式說明行取代舊的「｜模式：…」：說清楚選中的模式到站後做什麼
+    local modeHelp = modeUsable and getText(auto and "UI_MinidoracatMiniMap_TripModeHelp_auto"
+        or "UI_MinidoracatMiniMap_TripModeHelp_stop") or nil
     win.headColor = warn and WARN_COLOR or (PHASE_COLORS[phase] or MUTED_COLOR)
     -- 預覽列：state 是權威。**只有 state=="ok" 且 done==total** 才報全程距離，
     -- 且它含兩端越野接線＝估計值不是精確門到門里程；其餘一律標「已算出部分」。
@@ -2217,30 +2455,33 @@ local function tripRefresh(win, force)
         sub = sub .. getText(whole and "UI_MinidoracatMiniMap_TripPreviewDist"
             or "UI_MinidoracatMiniMap_TripPreviewPartial", fmtDist(pdist))
     end
-    -- 狀態列與預覽列共用版面預留的 HEAD_LINES*2 行：預覽列先取它要的行數（通常
-    -- 一行），剩下的全給狀態列。狀態列比預覽長得多（相位＋目標名＋站數＋模式），
-    -- 硬切成固定兩行會在真實 CH 文案下天天截斷，反而讓全文出口變常態
+    -- 狀態卡預留 HEAD_LINES+1 行（第一行最多兩行、其餘給第二行）、模式說明與預覽列各一行
     if win.scrollInfo then
-        win.headLines, win.subLines = nil, nil
+        win.headLines, win.subLines, win.modeHelpLines = nil, nil, nil
     else
-        win.subLines = wrapLines(sub, textW, HEAD_LINES)
-        win.headLines = wrapLines(head, textW,
-            math.max(1, HEAD_LINES * 2 - #win.subLines))
+        win.subLines = wrapLines(sub, textW, 1)
+        win.headLines = Core.SearchUI.cardLines(head, head2, textW - 12, HEAD_LINES + 1)
+        win.modeHelpLines = modeHelp and wrapLines(modeHelp, textW, win.modeHelpN or 1) or nil
     end
     -- 全文出口：預留行數收不住時（窄視窗／大字級／長站名）把完整狀態與預覽也放進
     -- 可捲清單。關鍵狀態不得只剩「...」，更不能只藏在 tooltip 裡（review blocking）
     local spill = win.scrollInfo
         or (win.headLines ~= nil and win.headLines.truncated == true)
         or (win.subLines ~= nil and win.subLines.truncated == true)
+        or (win.modeHelpLines ~= nil and win.modeHelpLines.truncated == true)
     -- 清單（重建前記住選取的 stopId）
     local list = win.tripList
     local keepSelected = tripSelectedStop(win)
     local keepId = keepSelected and keepSelected.stopId or nil
     list:clear()
-    if spill then
+    -- 只把收不住的那段放進清單（整頁改捲動時全放），沒截到的不重複一次
+    local si = win.scrollInfo
+    if si or (win.headLines and win.headLines.truncated) then
         addInfoRow(list, head)
-        addInfoRow(list, sub)
+        if head2 then addInfoRow(list, head2) end
     end
+    if modeHelp and (si or (win.modeHelpLines and win.modeHelpLines.truncated)) then addInfoRow(list, modeHelp) end
+    if si or (win.subLines and win.subLines.truncated) then addInfoRow(list, sub) end
     -- 找不到道路：狀態列下面寫出兩條出路
     if noroad then addInfoRow(list, getText("UI_MinidoracatMiniMap_RoadNoRoadHint")) end
     if win.msgFull then addInfoRow(list, win.msgFull) end
@@ -2262,6 +2503,7 @@ local function tripRefresh(win, force)
         end
     else
         local claimed = tripClaimed(pn, st)
+        local firstStopRow
         for i = 1, count do
             local stop = st.stops[i]
             local going = stop.id == goingId
@@ -2299,18 +2541,27 @@ local function tripRefresh(win, force)
             local row = list:addItem(item.label, item)
             prepareRow(list, row, item, 10 + item.tagW + 10 + 8, item.badgeW + 10 + item.rightW)
             if keepId == stop.id then list.selected = row.itemindex end
+            firstStopRow = firstStopRow or row.itemindex
+        end
+        -- 沒有記住的站（或那站不在了）時選第一站，不停在上面的說明列（選中的站列才不會整列停用）
+        local selRow = list.items[list.selected]
+        if firstStopRow and not (selRow and selRow.item and selRow.item.kind == "trip") then
+            list.selected = firstStopRow
         end
     end
-    win._tripSel = nil -- 下個 prerender 依還原後的選取重算按鈕可用性
     -- 動作可用性。逐條對齊 _Itinerary.lua 的守衛，不做假亮：
     -- start 只吃 draft/paused/waiting 且要有 pending；guide 只吃
-    -- paused/navigating/approach；skip 只吃「目前站且仍 pending」
+    -- paused/navigating/approach；skip 只吃「目前站且仍 pending」（選中的站列，沒選到站也停用）
+    local S = Core.SearchUI
+    win._tSkippable = skippable
+    win._tripSel = nil
+    S.tripSync(win)
     win.startBtn:setTitle(getText(phase == "waiting" and "UI_MinidoracatMiniMap_TripContinue"
         or "UI_MinidoracatMiniMap_TripStart"))
-    win.startBtn:setEnable(firstPending ~= nil
+    S.setEnabled(win.startBtn, firstPending ~= nil
         and (phase == "draft" or phase == "paused" or phase == "waiting"))
-    win.pauseBtn:setEnable(phase == "navigating" or phase == "approach")
-    win.manualBtn:setEnable(phase == "paused" or phase == "navigating" or phase == "approach")
+    S.setEnabled(win.pauseBtn, navOn)
+    S.setEnabled(win.manualBtn, phase == "paused" or navOn)
     local direct = phase == "approach"
     win.manualBtn:setTitle(getText(direct and "UI_MinidoracatMiniMap_TripRoads"
         or "UI_MinidoracatMiniMap_TripManual"))
@@ -2318,15 +2569,14 @@ local function tripRefresh(win, force)
         or "UI_MinidoracatMiniMap_TripManualHint")
     win.previewBtn:setTitle(getText(previewOn and "UI_MinidoracatMiniMap_TripPreviewOff"
         or "UI_MinidoracatMiniMap_TripPreviewOn"))
-    win.previewBtn:setEnable(count > 0 and pstate ~= "disabled")
-    win.skipBtn:setEnable(skippable ~= nil)
-    win.undoBtn:setEnable(Core.navCanUndo(pn) == true)
-    win.clearBtn:setEnable(count > 0 or err ~= nil)
-    -- 接續模式：空行程／壞資料／舊版 API 一律不可操作，理由就在清單第一列
-    win.autoBtn:setEnable(modeUsable)
-    win.stopModeBtn:setEnable(modeUsable)
+    S.setEnabled(win.previewBtn, count > 0 and pstate ~= "disabled")
+    S.setEnabled(win.undoBtn, Core.navCanUndo(pn) == true)
+    S.setEnabled(win.clearBtn, count > 0 or err ~= nil)
+    -- 接續模式：空行程／壞資料／舊版 API 一律不可操作，理由就在清單第一列。先上分頁色再停用
     styleTab(win.autoBtn, modeUsable and auto)
     styleTab(win.stopModeBtn, modeUsable and not auto)
+    S.setEnabled(win.autoBtn, modeUsable)
+    S.setEnabled(win.stopModeBtn, modeUsable)
 end
 
 -- 道路列右欄（設計稿 3 mock）：收到的路先寫作者，再寫停用／容量已滿，接著路面與路寬、長度，最後是分享旗。
@@ -2401,7 +2651,7 @@ local function roadsRefresh(win, force)
     end
     if win.list.selected ~= win._roadSel then
         win._roadSel = win.list.selected
-        win.roadShowBtn:setEnable(roadSelected(win) ~= nil)
+        Core.SearchUI.setEnabled(win.roadShowBtn, roadSelected(win) ~= nil)
     end
     local rev = Core.roadsRevision and Core.roadsRevision() or 0
     if not force and rev == win._rRev then return end
@@ -2550,6 +2800,11 @@ local function listDrawItem(self, y, item, alt)
         local hintY = drawMeta(self, it, ty, drawNameLines(self, it, ty), nil)
         if it.sourceHint then
             self:drawText(it.sourceHint, it.nameX, hintY, 0.62, 0.62, 0.62, 1, UIFont.Small)
+            hintY = hintY + self._minidoracatLineH
+        end
+        -- 選中列的第二行（fitRow 只在選中時給 detailLines）
+        if it.detailLines and self.selected == item.index then
+            drawLines(self, it.detailLines, it.nameX, hintY, 0.78, 0.78, 0.78)
         end
     else
         drawNameLines(self, it or { label = item.text, nameX = 12 }, ty)
@@ -2588,20 +2843,21 @@ end
 --------------------------------------------------------------------------------
 -- 按實際字寬貪婪換列：放不進本列就換下一列，單顆超寬就獨佔整列（不截字）。
 -- 次要動作（group=="more"）不排在底部，改由「動作…」選單提供；d.hide 的主要動作（只在特定狀態出現，
--- 例如找不到道路時的「畫自訂道路」）不留位，狀態一變由刷新端重排。回總高
-local function layoutButtons(defs, x, y, availW, btnH, gap)
+-- 例如找不到道路時的「畫自訂道路」）不留位，狀態一變由刷新端重排。group＝只排這一組（nil＝底部那排；
+-- 行程頁「選中的站」列是 "sel"）。d.right＝靠本列右緣（清空行程和其他鈕拉開）。回總高
+local function layoutButtons(defs, x, y, availW, btnH, gap, group)
     local tm = getTextManager()
     local cx, cy, rows = x, y, 1
     for i = 1, #defs do
         local d = defs[i]
-        if d.group ~= "more" and not d.hide then
+        if d.group == group and not d.hide then
             local bw = tm:MeasureStringX(UIFont.Small, d.btn.title or d.text) + 24
             if d.altKey then bw = math.max(bw, tm:MeasureStringX(UIFont.Small, d.text) + 24) end
             if bw > availW then bw = availW end
             if cx > x and cx + bw > x + availW then
                 cx, cy, rows = x, cy + btnH + gap, rows + 1
             end
-            d.btn:setX(cx)
+            d.btn:setX(d.right and x + availW - bw or cx)
             d.btn:setY(cy)
             d.btn:setWidth(bw)
             d.btn:setHeight(btnH)
@@ -2609,6 +2865,21 @@ local function layoutButtons(defs, x, y, availW, btnH, gap)
         end
     end
     return rows * (btnH + gap) - gap
+end
+
+-- 底列（含可折疊的次要動作）排成一列要多寬：版面寬度用它決定要不要放寬；寬度算法同 layoutButtons
+Core.SearchUI.bottomRowW = function(defs, gap)
+    local tm = getTextManager()
+    local w, n = 0, 0
+    for i = 1, #(defs or {}) do
+        local d = defs[i]
+        if (d.group == nil or d.foldable) and not d.hide and d.btn then
+            local bw = tm:MeasureStringX(UIFont.Small, d.btn.title or d.text) + 24
+            if d.altKey then bw = math.max(bw, tm:MeasureStringX(UIFont.Small, d.text) + 24) end
+            w, n = w + bw, n + 1
+        end
+    end
+    return n > 0 and w + gap * (n - 1) or 0
 end
 
 local function makeButtons(win, defs)
@@ -2630,17 +2901,13 @@ local function makeButtons(win, defs)
     end
 end
 
--- 焦點環順序＝版面上下順序：分頁列→（行程頁）模式列→輸入框→清單→動作鈕。
--- topDefs＝畫在清單之上的那一排（模式選擇），鍵盤與手把都必須走得到
+-- 焦點環順序＝版面上下順序：分頁列→（行程頁）模式列→輸入框→（搜尋頁）類型 chip→清單→動作鈕。
+-- topDefs＝畫在清單之上的那一排（模式選擇或 chip），鍵盤與手把都必須走得到
 local function focusListFor(win, listEl, defs, entryEl, topDefs)
     local out = {}
     for i = 1, #win.tabs do
         local tab = win.tabs[i]
         out[#out + 1] = { el = tab.btn, action = function(w) setPage(w, tab.page) end }
-    end
-    for i = 1, (topDefs and #topDefs or 0) do
-        local d = topDefs[i]
-        out[#out + 1] = { el = d.btn, action = d.action }
     end
     if entryEl then
         out[#out + 1] = { el = entryEl, action = function(w)
@@ -2653,13 +2920,18 @@ local function focusListFor(win, listEl, defs, entryEl, topDefs)
             end
         end }
     end
+    for i = 1, (topDefs and #topDefs or 0) do
+        local d = topDefs[i]
+        out[#out + 1] = { el = d.btn, action = d.action }
+    end
+    -- 清單上按 Enter／A＝該頁主動作（搜尋與收藏是琥珀主按鈕「導航到這裡」，2026-12-12 定案）
     out[#out + 1] = { el = listEl, isList = true, action = function(w)
         if w.page == "itinerary" then
             tripShowOnMap(w)
         elseif w.page == "roads" then
             roadShow(w)
         else
-            winGoto(w)
+            winSetTarget(w)
         end
     end }
     for i = 1, #defs do
@@ -2686,7 +2958,13 @@ relayoutWindow = function(win, pn)
     local sw = getPlayerScreenWidth(pn) or getCore():getScreenWidth()
     local sh = getPlayerScreenHeight(pn) or getCore():getScreenHeight()
     local maxH = sh - 20
-    local w = math.min(math.max(420, 24 * fhS), sw - 20)
+    -- 寬度：基本 24 字高；底列主要按鈕（長語言）一列排不下時放寬到最多 32 字高，仍不超過 viewport
+    local need = 0
+    for _, defs in ipairs({ win.searchBtns, win.tripBtns, win.roadBtns }) do
+        local rw = Core.SearchUI.bottomRowW(defs, gap)
+        if rw > need then need = rw end
+    end
+    local w = math.min(math.max(420, 24 * fhS, math.min(need + pad * 2, 32 * fhS)), sw - 20)
     local availW = w - pad * 2
     win:setWidth(w)
     win._titleH = titleH
@@ -2708,53 +2986,111 @@ relayoutWindow = function(win, pn)
         return
     end
     local tabsY = titleH + pad
-    local tabsH = layoutButtons(win.tabs, pad, tabsY, availW, btnH, gap)
+    local tabsH = layoutButtons(win.tabs, pad, tabsY, availW, btnH, gap, nil)
     local bodyY = tabsY + tabsH + 8
-    -- 模式列固定在行程頁頂部（清單之外）：接續模式是整趟行程的前提，
-    -- 不能跟著清單捲走，也不能被次要動作折疊
-    local modeH = layoutButtons(win.modeBtns, pad, 0, availW, btnH, gap)
-    local modeTop = bodyY + modeH + 6
-    local listY = {
-        search = bodyY + entryH + 8,
-        itinerary = modeTop + HEAD_LINES * lineH * 2 + 8,
-    }
-    local baseY = math.max(listY.search, listY.itinerary)
-    -- 視窗高照按鈕最多列的那一頁（換頁不變高）；每頁的按鈕各自貼齊底邊，列數較少的頁把多出的高度給清單，
-    -- 不在按鈕下面留白（EN 道路頁四顆鈕換成兩列時，其他頁原本多一條空白）
-    local blocks = {
-        search = layoutButtons(win.searchBtns, pad, 0, availW, btnH, gap),
-        itinerary = layoutButtons(win.tripBtns, pad, 0, availW, btnH, gap),
-        roads = layoutButtons(win.roadBtns, pad, 0, availW, btnH, gap),
-    }
-    local block = math.max(blocks.search, blocks.itinerary, blocks.roads)
-    local function heightFor(rows)
-        return baseY + block + rowH * rows + msgH + pad + 8
+    -- 搜尋頁：輸入框→類型 chip 列→「找到 N 筆」一行→清單→一行操作提示→按鈕（按鈕貼齊底邊：使用者裁定）
+    local chipsY = bodyY + entryH + 6
+    local chipsH = layoutButtons(win.chips, pad, chipsY, availW, entryH, 4, nil)
+    -- 篩選是捷徑：超過兩列（窄視窗／長譯名）或極窄時整列不顯示、篩選回到「全部」，清單優先
+    win.chipsFolded = chipsH > entryH * 2 + 4
+    if win.chipsFolded then chipsH = -6 end
+    local hintH = lineH + 2
+    -- 行程頁頂部（清單之外）：狀態卡→「抵達後」模式列→模式說明一行。接續模式是整趟行程的前提，
+    -- 不能跟著清單捲走，也不能被次要動作折疊。清單下面：「選中的站」列→預覽一行
+    local cardH = (HEAD_LINES + 1) * lineH + 8
+    local afterW = measureSmall(getText("UI_MinidoracatMiniMap_TripAfterArrive")) + 8
+    local modeH = layoutButtons(win.modeBtns, pad + afterW, 0, availW - afterW, btnH, gap, nil)
+    local selW = measureSmall(getText("UI_MinidoracatMiniMap_TripSelLabel")) + 8
+    local selH = layoutButtons(win.tripBtns, pad + selW, 0, availW - selW, btnH, gap, "sel")
+    -- 標籤放左邊會讓按鈕換列（長語言）時，標籤改放上面一行、按鈕用整列寬
+    win.selLabelAbove = false
+    if selH > btnH then
+        local h2 = layoutButtons(win.tripBtns, pad, 0, availW, btnH, gap, "sel")
+        if h2 < selH then win.selLabelAbove, selH = true, h2 end
     end
-    -- 極窄／大字時連主要動作都擠不下：狀態與預覽改隨清單捲動，資訊不刪不截。
+    -- 「選中的站」列超過兩列（窄視窗／長譯名）就整列收進「動作…」（使用者裁定：極窄時次要動作放選單）
+    win.selFolded = selH > btnH * 2 + gap
+    if win.selFolded then selH = 0 end
+    local selLabelH = (win.selLabelAbove and not win.selFolded) and lineH + 2 or 0
+    local tripBelow = selH + selLabelH + (selH > 0 and 4 or 0) + lineH + 4
+    -- 模式說明最多兩行，照兩種模式裡較長的那句留位（換模式不跳版面）；兩行還放不下才進可捲清單
+    local helpN = 1
+    for _, k in ipairs({ "UI_MinidoracatMiniMap_TripModeHelp_auto", "UI_MinidoracatMiniMap_TripModeHelp_stop" }) do
+        local n = #wrapLines(getText(k), availW, 2)
+        if n > helpN then helpN = n end
+    end
+    win.modeHelpN = helpN
+    local listY = {
+        search = chipsY + chipsH + 4 + lineH + 2,
+        itinerary = bodyY + cardH + 6 + modeH + 4 + lineH * helpN + 4,
+    }
+    -- 視窗高照最高的那一頁（換頁不變高）；每頁的按鈕各自貼齊底邊，列數較少的頁把多出的高度給清單，
+    -- 不在按鈕下面留白（EN 道路頁四顆鈕換成兩列時，其他頁原本多一條空白）
+    for _, defs in ipairs({ win.searchBtns, win.tripBtns }) do
+        for i = 1, #defs do
+            if defs[i].foldable then defs[i].group = nil end
+        end
+    end
+    local blocks = {
+        search = layoutButtons(win.searchBtns, pad, 0, availW, btnH, gap, nil),
+        itinerary = layoutButtons(win.tripBtns, pad, 0, availW, btnH, gap, nil),
+        roads = layoutButtons(win.roadBtns, pad, 0, availW, btnH, gap, nil),
+    }
+    local function heightFor(rows)
+        return math.max(listY.search + blocks.search + hintH, listY.itinerary + blocks.itinerary + tripBelow,
+            bodyY + blocks.roads) + rowH * rows + msgH + pad + 8
+    end
+    -- 極窄／大字時連主要動作都擠不下：狀態卡、模式說明與預覽改隨清單捲動，資訊不刪不截；操作提示省掉
     win.scrollInfo = heightFor(1) > maxH
     if win.scrollInfo then
-        listY.itinerary = modeTop
-        baseY = math.max(listY.search, listY.itinerary)
+        cardH, hintH = 0, 0
+        listY.itinerary = bodyY + modeH + 6
+        win.selFolded, selH, selLabelH, tripBelow = true, 0, 0, 0
+        -- 底列只留主要的幾顆，在世界地圖顯示、預覽與清空收進「動作…」（使用者裁定：極窄時次要動作放選單）
+        for _, defs in ipairs({ win.searchBtns, win.tripBtns }) do
+            for i = 1, #defs do
+                if defs[i].foldable then defs[i].group = "more" end
+            end
+        end
+        blocks.search = layoutButtons(win.searchBtns, pad, 0, availW, btnH, gap, nil)
+        blocks.itinerary = layoutButtons(win.tripBtns, pad, 0, availW, btnH, gap, nil)
+        -- 篩選 chip 與「找到 N 筆」一行也讓給清單
+        win.chipsFolded, chipsH = true, -6
+        listY.search = chipsY + chipsH + 4
     end
+    if win.chipsFolded then win.kindFilter = nil end
     local h = math.min(heightFor(8), maxH)
     win:setHeight(h)
     local btnTop = h - pad - blocks.itinerary
+    local sBtnTop = h - pad - blocks.search
+    local hintY = hintH > 0 and sBtnTop - hintH or nil
     -- 窄版大字時分頁列可能換到兩三列（四個分頁）：行程清單連一列都放不下時，訊息列只留一行，
     -- 放不下的全文照舊接進可捲清單（winMessage 的 msgFull），清單至少留一列可選
     win.msgMaxLines = MSG_LINES
-    if btnTop - msgH - 4 - listY.itinerary < rowH then
+    if btnTop - msgH - tripBelow - 4 - listY.itinerary < rowH
+            or sBtnTop - hintH - msgH - 4 - listY.search < rowH then
         win.msgMaxLines = 1
         msgH = lineH + 6
     end
     local msgY = {
-        search = h - pad - blocks.search - msgH,
+        search = sBtnTop - hintH - msgH,
         itinerary = btnTop - msgH,
         roads = h - pad - blocks.roads - msgH,
     }
-    layoutButtons(win.searchBtns, pad, h - pad - blocks.search, availW, btnH, gap)
-    layoutButtons(win.tripBtns, pad, btnTop, availW, btnH, gap)
-    layoutButtons(win.roadBtns, pad, h - pad - blocks.roads, availW, btnH, gap)
-    layoutButtons(win.modeBtns, pad, bodyY, availW, btnH, gap)
+    local subY = msgY.itinerary - (win.scrollInfo and 0 or lineH + 4)
+    local selY = win.selFolded and subY or subY - 4 - selH - selLabelH
+    local modeY = bodyY + cardH + (cardH > 0 and 6 or 0)
+    layoutButtons(win.searchBtns, pad, sBtnTop, availW, btnH, gap, nil)
+    layoutButtons(win.tripBtns, pad, btnTop, availW, btnH, gap, nil)
+    if win.selFolded then
+        -- 收起：不排
+    elseif win.selLabelAbove then
+        layoutButtons(win.tripBtns, pad, selY + selLabelH, availW, btnH, gap, "sel")
+    else
+        layoutButtons(win.tripBtns, pad + selW, selY, availW - selW, btnH, gap, "sel")
+    end
+    layoutButtons(win.roadBtns, pad, h - pad - blocks.roads, availW, btnH, gap, nil)
+    layoutButtons(win.modeBtns, pad + afterW, modeY, availW - afterW, btnH, gap, nil)
     local function fitList(listEl, y, bottom)
         listEl:setX(pad)
         listEl:setY(y)
@@ -2765,7 +3101,7 @@ relayoutWindow = function(win, pn)
         listEl._minidoracatLineH = lineH
     end
     fitList(win.list, listY.search, msgY.search)
-    fitList(win.tripList, listY.itinerary, msgY.itinerary)
+    fitList(win.tripList, listY.itinerary, selY)
     -- 收藏頁、道路頁與搜尋頁共用 win.list：這兩頁沒有搜尋框，清單往上接到分頁列下面（applyPage 依頁套用）
     win.listAt = {
         search = { y = listY.search, h = math.max(0, msgY.search - 4 - listY.search) },
@@ -2777,12 +3113,15 @@ relayoutWindow = function(win, pn)
     win.entry:setWidth(availW)
     win.entry:setHeight(entryH)
     win.geom = {
-        search = { msgY = msgY.search, headY = bodyY },
-        places = { msgY = msgY.search, headY = bodyY },
-        itinerary = { msgY = msgY.itinerary, headY = modeTop },
+        search = { msgY = msgY.search, headY = bodyY, hintY = hintY,
+            foundY = not win.scrollInfo and chipsY + chipsH + 4 or nil },
+        places = { msgY = msgY.search, headY = bodyY, hintY = hintY },
+        itinerary = { msgY = msgY.itinerary, headY = bodyY, cardH = cardH, modeY = modeY,
+            modeH = modeH, helpY = modeY + modeH + 4, selY = selY, selH = selH, subY = subY,
+            selAbove = win.selLabelAbove },
         roads = { msgY = msgY.roads, headY = bodyY },
     }
-    win.searchFocus = focusListFor(win, win.list, win.searchBtns, win.entry, nil)
+    win.searchFocus = focusListFor(win, win.list, win.searchBtns, win.entry, win.chips)
     win.placesFocus = focusListFor(win, win.list, win.searchBtns, nil, nil)
     win.tripFocus = focusListFor(win, win.tripList, win.tripBtns, nil, win.modeBtns)
     win.roadsFocus = focusListFor(win, win.list, win.roadBtns, nil, nil)
@@ -2873,7 +3212,7 @@ local function installInput(win)
         winKeyNav(self, key)
     end
     win.entry.onOtherKey = function(_, key) entryOtherKey(win, key) end
-    win.entry.onCommandEntered = function() winGoto(win) end
+    win.entry.onCommandEntered = function() winSetTarget(win) end -- Enter＝琥珀主按鈕（2026-12-12 定案）
     win.entry.onPressDown = function() listStep(win.list, 1) end
     win.entry.onPressUp = function() listStep(win.list, -1) end
     -- 手把：原生 joypad focus 模式（A 觸發／B 關窗／X 依序換頁／左右換到隔壁頁／方向鍵移動）
@@ -2909,6 +3248,50 @@ claimJoypad = function(win, pn)
     end
     win.joyOwner = pn
     setJoypadFocus(pn, win)
+end
+
+--------------------------------------------------------------------------------
+-- 視窗固定文字（prerender 每幀；字串在刷新／版面時備好，這裡只畫）
+--------------------------------------------------------------------------------
+-- 搜尋頁「找到 N 筆」與搜尋／收藏頁底部操作提示（手把接管時換手把說法）
+Core.SearchUI.drawSearchFrame = function(win, g)
+    if win.page == "search" and win.foundText and g.foundY then
+        win:drawText(win.foundText, 10, g.foundY, 0.62, 0.62, 0.62, 1, UIFont.Small)
+    end
+    if not g.hintY then return end
+    local pad = win.joyOwner ~= nil
+    if pad ~= win._hintPad or not win.hintText then
+        win._hintPad = pad
+        win.hintText = getText(pad and "UI_MinidoracatMiniMap_SearchHintPad" or "UI_MinidoracatMiniMap_SearchHintKeys")
+    end
+    win:drawText(win.hintText, 10, g.hintY, 0.5, 0.5, 0.5, 1, UIFont.Small)
+end
+
+-- 行程頁：狀態卡（底色＋相位色框）、「抵達後」與「選中的站：」標籤、模式說明、預覽一行
+Core.SearchUI.drawTripFrame = function(win, g, lineH)
+    local lines = win.headLines
+    if lines and g.cardH > 0 then
+        local c = win.headColor
+        win:drawRect(10, g.headY, win.width - 20, g.cardH, 0.35, 0, 0, 0)
+        win:drawRectBorder(10, g.headY, win.width - 20, g.cardH, 0.9, c.r, c.g, c.b)
+        for i = 1, #lines do
+            win:drawText(lines[i], 16, g.headY + 4 + (i - 1) * lineH, c.r, c.g, c.b, 1, UIFont.Small)
+        end
+    end
+    win:drawText(win.afterText, 10, g.modeY + math.floor((win.autoBtn.height - lineH) / 2) + 1,
+        0.78, 0.78, 0.78, 1, UIFont.Small)
+    if not win.selFolded then
+        local sy = g.selAbove and g.selY or g.selY + math.floor((win.upBtn.height - lineH) / 2) + 1
+        win:drawText(win.selText, 10, sy, 0.78, 0.78, 0.78, 1, UIFont.Small)
+    end
+    if win.modeHelpLines and g.cardH > 0 then
+        for i = 1, #win.modeHelpLines do
+            win:drawText(win.modeHelpLines[i], 10, g.helpY + (i - 1) * lineH, 0.62, 0.62, 0.62, 1, UIFont.Small)
+        end
+    end
+    if win.subLines and win.subLines[1] then
+        win:drawText(win.subLines[1], 10, g.subY, 0.62, 0.62, 0.62, 1, UIFont.Small)
+    end
 end
 
 --------------------------------------------------------------------------------
@@ -3005,24 +3388,44 @@ local function createSearchWindow(pn)
     end
     win.list.prerender = listPrerender
     win.tripList.prerender = listPrerender
-    -- 搜尋頁：主要＝加到行程最後／在地圖顯示；次要＝插在指定站之前／先去這裡／
-    -- 取代整趟（取代會立刻出發，放次要；會丟待前往站時先確認）／收藏動作（placeOptions 依選中項直接列出）
+    -- 搜尋頁類型 chip（只篩這次搜尋的結果，空字串時不套）
+    win.chips = {
+        { key = "UI_MinidoracatMiniMap_SearchKindAll" },
+        { key = "UI_MinidoracatMiniMap_SearchKindStreet", kind = "street" },
+        { key = "UI_MinidoracatMiniMap_SearchKindPoi", kind = "poi" },
+        { key = "UI_MinidoracatMiniMap_SearchKindCoord", kind = "coord" },
+        { key = "UI_MinidoracatMiniMap_SearchKindPlace", kind = "place" },
+    }
+    for i = 1, #win.chips do
+        local chip = win.chips[i]
+        chip.action = function(target) target.kindFilter = chip.kind end
+    end
+    makeButtons(win, win.chips)
+    -- 搜尋頁固定動作列：琥珀主按鈕「導航到這裡」（有待前往站時是「取代並導航」，會丟站時先確認）／
+    -- 加到行程最後／在世界地圖顯示；次要＝插在指定站之前／先去這裡／選擇路段（合併的同名街）／
+    -- 收藏動作（placeOptions 依選中項直接列出）／去過與已清空
     win.searchBtns = {
+        { key = "UI_MinidoracatMiniMap_SetTarget", altKey = "UI_MinidoracatMiniMap_SearchSetTarget",
+            action = winSetTarget, field = "navBtn" },
         { key = "UI_MinidoracatMiniMap_TripAdd", action = winAddStop, field = "addBtn" },
-        { key = "UI_MinidoracatMiniMap_SearchGoto", action = winGoto, field = "gotoBtn" },
+        { key = "UI_MinidoracatMiniMap_SearchGoto", action = winGoto, field = "gotoBtn", foldable = true },
         { key = "UI_MinidoracatMiniMap_TripMoreShow", action = openActions, field = "searchMoreBtn" },
         { key = "UI_MinidoracatMiniMap_TripInsert", action = winInsertStop,
             field = "insertBtn", group = "more" },
         { key = "UI_MinidoracatMiniMap_TripPriority", action = winPriorityStop,
             field = "priorityBtn", group = "more" },
-        { key = "UI_MinidoracatMiniMap_SearchSetTarget", action = winSetTarget,
-            field = "replaceBtn", group = "more" },
+        { key = "UI_MinidoracatMiniMap_SearchSegPick", action = Core.SearchUI.pickSegMenu,
+            field = "segBtn", group = "more", shown = function(w)
+                local it = winSelectedItem(w)
+                return it ~= nil and it.segs ~= nil and #it.segs > 1
+            end },
         { key = "UI_MinidoracatMiniMap_PlaceMenu", fill = placeOptions,
             field = "placeBtn", group = "more" },
         { key = "UI_MinidoracatMiniMap_ClearedSecTitle", fill = clearedOptions,
             field = "clearedBtn", group = "more" },
     }
     makeButtons(win, win.searchBtns)
+    Core.SearchUI.stylePrimary(win.navBtn)
     -- 行程頁頂部：接續模式兩顆明確選擇鈕（不是 toggle）。切換只改這份行程的設定，
     -- 不發車、不煞車、不換目標；滑鼠、TAB／方向鍵、手把三路等價
     win.modeBtns = {
@@ -3032,23 +3435,35 @@ local function createSearchWindow(pn)
             action = function(target) setContinuation(target, false) end },
     }
     makeButtons(win, win.modeBtns)
-    -- 行程頁：主要＝開始/繼續、停止、回家（永遠可按）；次要＝手動前往、檢視、分享與清單編輯。
+    win.afterText = getText("UI_MinidoracatMiniMap_TripAfterArrive")
+    win.selText = getText("UI_MinidoracatMiniMap_TripSelLabel")
+    -- 行程頁（2026-12-12 定案 A）：清單下面「選中的站」列四顆常駐（沒選到站停用）；底列第一格依相位
+    -- 擇一「開始／繼續」或「停止導航」（tripRefresh 切 hide 並重排）、預覽整趟行程、回家、動作…，
+    -- 最右「清空行程」（整個視窗唯一紅色）；次要＝手動前往、檢視、分享、停等標記、復原。
     -- 「畫自訂道路」只在目前這站找不到道路時出現（tripRefresh 切 hide 並重排）
     win.roadDrawDef = { key = "UI_MinidoracatMiniMap_RoadDrawHere", action = tripDrawRoad,
         field = "roadDrawBtn", hide = true }
+    win.startDef = { key = "UI_MinidoracatMiniMap_TripStart", altKey = "UI_MinidoracatMiniMap_TripContinue",
+        action = tripStart, field = "startBtn" }
+    win.pauseDef = { key = "UI_MinidoracatMiniMap_TripPause", action = tripPause, field = "pauseBtn", hide = true }
     win.tripBtns = {
-        { key = "UI_MinidoracatMiniMap_TripStart", altKey = "UI_MinidoracatMiniMap_TripContinue",
-            action = tripStart, field = "startBtn" },
+        { key = "UI_MinidoracatMiniMap_TripMoveUp", action = tripMoveUp, field = "upBtn", group = "sel" },
+        { key = "UI_MinidoracatMiniMap_TripMoveDown", action = tripMoveDown, field = "downBtn", group = "sel" },
+        { key = "UI_MinidoracatMiniMap_TripSkip", action = tripSkip, field = "skipBtn", group = "sel" },
+        { key = "UI_MinidoracatMiniMap_TripRemove", action = tripRemove, field = "removeBtn", group = "sel" },
+        win.startDef,
+        win.pauseDef,
         win.roadDrawDef,
-        { key = "UI_MinidoracatMiniMap_TripPause", action = tripPause, field = "pauseBtn" },
+        { key = "UI_MinidoracatMiniMap_TripPreviewOn", altKey = "UI_MinidoracatMiniMap_TripPreviewOff",
+            action = tripPreview, field = "previewBtn", foldable = true },
         { key = "UI_MinidoracatMiniMap_GoHome", action = tripGoHome, field = "homeBtn" },
         { key = "UI_MinidoracatMiniMap_TripMoreShow", action = openActions, field = "tripMoreBtn" },
+        { key = "UI_MinidoracatMiniMap_TripClear", action = tripClear, field = "clearBtn", right = true,
+            foldable = true },
         { key = "UI_MinidoracatMiniMap_TripManual", altKey = "UI_MinidoracatMiniMap_TripRoads",
             action = tripManual, field = "manualBtn", group = "more" },
         { key = "UI_MinidoracatMiniMap_TripShowOnMap", action = tripShowOnMap,
             field = "mapBtn", group = "more" },
-        { key = "UI_MinidoracatMiniMap_TripPreviewOn", altKey = "UI_MinidoracatMiniMap_TripPreviewOff",
-            action = tripPreview, field = "previewBtn", group = "more" },
         -- 分享目標給陣營：鍵盤與手把開不了地圖右鍵，這裡是它們的入口。列不列和地圖右鍵同一個
         -- 判定（Core.navShareOk）；單機、沒有陣營或沒在導航時整項不出現
         { key = "UI_MinidoracatMiniMap_ShareTarget", field = "shareBtn", group = "more",
@@ -3057,22 +3472,14 @@ local function createSearchWindow(pn)
                 local pn = w.playerNum or 0
                 return Core.navShareOk(pn, getSpecificPlayer(pn))
             end },
-        { key = "UI_MinidoracatMiniMap_TripMoveUp", action = tripMoveUp,
-            field = "upBtn", group = "more" },
-        { key = "UI_MinidoracatMiniMap_TripMoveDown", action = tripMoveDown,
-            field = "downBtn", group = "more" },
-        { key = "UI_MinidoracatMiniMap_TripSkip", action = tripSkip,
-            field = "skipBtn", group = "more" },
         { key = "UI_MinidoracatMiniMap_TripMarkPause", altKey = "UI_MinidoracatMiniMap_TripUnmarkPause",
             action = tripTogglePause, field = "pauseStopBtn", group = "more" },
-        { key = "UI_MinidoracatMiniMap_TripRemove", action = tripRemove,
-            field = "removeBtn", group = "more" },
         { key = "UI_MinidoracatMiniMap_TripUndo", action = tripUndo,
             field = "undoBtn", group = "more" },
-        { key = "UI_MinidoracatMiniMap_TripClear", action = tripClear,
-            field = "clearBtn", group = "more" },
     }
     makeButtons(win, win.tripBtns)
+    Core.SearchUI.stylePrimary(win.startBtn)
+    Core.SearchUI.styleDanger(win.clearBtn)
     -- 道路頁（設計稿 3）：主要＝畫新道路、錄製道路（錄製中換「停止錄製」）、在世界地圖顯示；
     -- 次要＝依選中列的道路動作（roadOptions），清單右鍵開同一份
     win.roadBtns = {
@@ -3103,19 +3510,10 @@ local function createSearchWindow(pn)
         pageRefresh(self, false)
         local g = self.g
         local lineH = self.list._minidoracatLineH
-        if self.page == "itinerary" and self.headLines then
-            -- 預覽列緊接在狀態列實際用掉的行數之後（兩者共用固定預留行數，
-            -- 所以狀態列長一行時預覽往下讓一行，永不互疊也不壓到清單）
-            local c = self.headColor
-            local y = g.headY
-            for i = 1, #self.headLines do
-                self:drawText(self.headLines[i], 10, y, c.r, c.g, c.b, 1, UIFont.Small)
-                y = y + lineH
-            end
-            for i = 1, #self.subLines do
-                self:drawText(self.subLines[i], 10, y + (i - 1) * lineH,
-                    0.62, 0.62, 0.62, 1, UIFont.Small)
-            end
+        if self.page == "itinerary" then
+            Core.SearchUI.drawTripFrame(self, g, lineH)
+        else
+            Core.SearchUI.drawSearchFrame(self, g)
         end
         if self.msgUntil then
             if getTimestampMs() >= self.msgUntil then
@@ -3135,9 +3533,11 @@ local function createSearchWindow(pn)
         end
         local entries = focusEntries(self)
         local focused = self.focus and entries and entries[self.focus] or nil
-        if focused and focused.el:isVisible() then
+        if focused and focused.el:isVisible() then -- 2px 琥珀焦點環（open-issues #10）
             local el = focused.el
             self:drawRectBorder(el.x - 3, el.y - 3, el.width + 6, el.height + 6,
+                0.95, 1, 0.85, 0.4)
+            self:drawRectBorder(el.x - 4, el.y - 4, el.width + 8, el.height + 8,
                 0.95, 1, 0.85, 0.4)
         end
     end

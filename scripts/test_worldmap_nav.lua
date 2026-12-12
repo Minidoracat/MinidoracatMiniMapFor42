@@ -131,6 +131,25 @@ end
 function ISWorldMap.isKeyConsumed(self, key)
     return key == "ESC"
 end
+function ISWorldMap.onJoypadDown(self, button, joypadData)
+    calls[#calls + 1] = "orig-jdown:" .. tostring(button)
+end
+
+local Joypad = {
+    AButton = 1, BButton = 2, XButton = 3, YButton = 4,
+    Texture = { AButton = { name = "JoypadAButton" } },
+}
+local UIFont = { Small = "Small" }
+local function getTextManager()
+    return {
+        getFontHeight = function() return 16 end,
+        MeasureStringX = function(_, _, s) return #tostring(s) * 8 end,
+    }
+end
+local joypadFocusCalls = {}
+local function setJoypadFocus(pn, target)
+    joypadFocusCalls[#joypadFocusCalls + 1] = { pn = pn, target = target }
+end
 
 local function getSpecificPlayer(pn) return playerObjs[pn] end
 local function getText(key, arg1)
@@ -236,6 +255,13 @@ Core.drawNavTargets = function(el)
     if drawNavFail then error("injected nav failure") end
 end
 Core.drawAdminViewMarker = function() end
+local remoteHideCalls = {}
+Core.remoteSymbolHideOption = function(ctx, map, x, y)
+    remoteHideCalls[#remoteHideCalls + 1] = { ctx = ctx, map = map, x = x, y = y }
+end
+local sketchToolActive = false
+Core.sketchToolOf = function(map) return sketchToolActive and {} or nil end
+Core.sketchPadMenu = function(map, jd) calls[#calls + 1] = "sketch-pad-menu" end
 
 -- Extraction Mode 相容層用的最小環境：
 --   Events.OnGameStart＝延後查全域（別的 MOD 的 class 可能比本檔晚建）；
@@ -306,24 +332,64 @@ return {
         for _, fn in ipairs(gameStartHandlers) do fn() end
     end,
     wantReads = function() return wantReads end,
+    Joypad = Joypad,
+    joypadFocusCalls = joypadFocusCalls,
+    clearJoypadFocus = function() for i = #joypadFocusCalls, 1, -1 do joypadFocusCalls[i] = nil end end,
+    remoteHideCalls = remoteHideCalls,
+    clearRemoteHide = function() for i = #remoteHideCalls, 1, -1 do remoteHideCalls[i] = nil end end,
+    setSketchToolActive = function(v) sketchToolActive = v end,
+    mapFillCalls = mapFillCalls,
+    clearMapFill = function() for i = #mapFillCalls, 1, -1 do mapFillCalls[i] = nil end end,
 }
 ]=]
 
-local mod = assert(compile(env .. "\n" .. lockBody .. "\n" .. menuBody .. "\n" .. callbackBody .. "\n"
-    .. rightBody .. "\n" .. preBody .. "\n" .. suffix, "wm-nav"))()
+-- 包裝 Core.mapMenuFill 記錄呼叫次數與收到的世界座標（仍呼叫 _Nav.lua 真實作）
+local wrapFill = [=[
+local mapFillCalls = {}
+local realMapMenuFill = Core.mapMenuFill
+Core.mapMenuFill = function(context, target, pn, wx, wy, playerObj)
+    mapFillCalls[#mapFillCalls + 1] = { context = context, target = target, pn = pn, wx = wx, wy = wy, player = playerObj }
+    return realMapMenuFill(context, target, pn, wx, wy, playerObj)
+end
+]=]
+
+local mod = assert(compile(env .. "\n" .. lockBody .. "\n" .. menuBody .. "\n" .. wrapFill .. "\n"
+    .. callbackBody .. "\n" .. rightBody .. "\n" .. preBody .. "\n" .. suffix, "wm-nav"))()
 
 -- 假世界地圖實例（wrap 後的 method 以 ":" 呼叫）
 local function mkWM(pn)
-    return setmetatable({
+    local wm = {
         playerNum = pn,
+        width = 1200,
+        height = 800,
         symbolsUI = { currentTool = nil, ignoreRightMouseUp = false },
+        draws = {},
         mapAPI = {
-            uiToWorldX = function(_, x, y) return 12.7 end,
-            uiToWorldY = function(_, x, y) return 34.2 end,
+            uiToWorldX = function(_, x, y)
+                if x == 600 and y == 400 then return 5000.4 end
+                return 12.7
+            end,
+            uiToWorldY = function(_, x, y)
+                if x == 600 and y == 400 then return 6000.8 end
+                return 34.2
+            end,
         },
         getAbsoluteX = function() return 100 end,
         getAbsoluteY = function() return 200 end,
-    }, { __index = mod.ISWorldMap })
+    }
+    function wm:drawRect(x, y, w, h, a, r, g, b)
+        self.draws[#self.draws + 1] = { kind = "rect", x = x, y = y, w = w, h = h }
+    end
+    function wm:drawRectBorder(x, y, w, h, a, r, g, b)
+        self.draws[#self.draws + 1] = { kind = "border", x = x, y = y, w = w, h = h }
+    end
+    function wm:drawTextureScaled(tex, x, y, w, h, a, r, g, b)
+        self.draws[#self.draws + 1] = { kind = "tex", tex = tex, x = x, y = y, w = w, h = h }
+    end
+    function wm:drawText(str, x, y, r, g, b, a, font)
+        self.draws[#self.draws + 1] = { kind = "text", text = str, x = x, y = y, font = font }
+    end
+    return setmetatable(wm, { __index = mod.ISWorldMap })
 end
 
 local function names(menu)
@@ -769,6 +835,153 @@ assert(wmK:isKeyConsumed("ENTER") == true and wmK:isKeyConsumed("W") == false,
     "K1: 工具作用中，工具要的鍵吃掉、其他鍵照常給遊戲")
 
 --------------------------------------------------------------------------------
+-- J1-J6: 世界地圖手把 A 鍵開動作選單＋準星下方 A 鍵提示（1.7a）
+--   原版 ISWorldMap:onJoypadDown 的 A 只在 symbolsUI.currentTool／mouseOverPrintMedia／
+--   mouseOverStashMap 之一成立時有作用；三者都不成立時改在準星（地圖中心）開本 MOD
+--   動作選單並設 origin／mouseOver／setJoypadFocus；三者任一成立與其他鍵照原版。
+--------------------------------------------------------------------------------
+local function resetJoypadState()
+    mod.clearCalls(); mod.resetMenus(); mod.clearJoypadFocus()
+    mod.clearRemoteHide(); mod.clearMapFill(); mod.setSketchToolActive(false)
+end
+
+-- J1: symbolsUI.currentTool 有值時按 A → 只呼叫原版，不開選單
+resetJoypadState()
+local wmJ = mkWM(0)
+wmJ.symbolsUI.currentTool = { name = "tool" }
+wmJ:onJoypadDown(mod.Joypad.AButton, { player = 0 })
+assert(#mod.calls == 1 and mod.calls[1] == "orig-jdown:1",
+    "J1: currentTool 有值時 A 須只呼叫原版（實得 " .. table.concat(mod.calls, ",") .. "）")
+assert(#mod.mapFillCalls == 0 and mod.gets() == 0 and #mod.joypadFocusCalls == 0,
+    "J1: currentTool 有值時不得呼叫 mapMenuFill 或建選單")
+wmJ.symbolsUI.currentTool = nil
+
+-- J2: mouseOverPrintMedia 有值時按 A → 只呼叫原版，不開選單
+resetJoypadState()
+wmJ.mouseOverPrintMedia = { mediaID = "flier" }
+wmJ:onJoypadDown(mod.Joypad.AButton, { player = 0 })
+assert(#mod.calls == 1 and mod.calls[1] == "orig-jdown:1",
+    "J2: mouseOverPrintMedia 有值時 A 須只呼叫原版（實得 " .. table.concat(mod.calls, ",") .. "）")
+assert(#mod.mapFillCalls == 0 and mod.gets() == 0 and #mod.joypadFocusCalls == 0,
+    "J2: mouseOverPrintMedia 有值時不得建選單")
+wmJ.mouseOverPrintMedia = nil
+
+-- J3: mouseOverStashMap 有值時按 A → 只呼叫原版，不開選單
+resetJoypadState()
+wmJ.mouseOverStashMap = { stashName = "stash1" }
+wmJ:onJoypadDown(mod.Joypad.AButton, { player = 0 })
+assert(#mod.calls == 1 and mod.calls[1] == "orig-jdown:1",
+    "J3: mouseOverStashMap 有值時 A 須只呼叫原版（實得 " .. table.concat(mod.calls, ",") .. "）")
+assert(#mod.mapFillCalls == 0 and mod.gets() == 0 and #mod.joypadFocusCalls == 0,
+    "J3: mouseOverStashMap 有值時不得建選單")
+wmJ.mouseOverStashMap = nil
+
+-- J4: 三者都沒有時按 A → 以地圖中心換算世界座標開選單，呼 mapMenuFill 一次與 remoteSymbolHideOption，
+--     設 origin／mouseOver／setJoypadFocus，不呼叫原版
+resetJoypadState()
+wmJ:onJoypadDown(mod.Joypad.AButton, { player = 0 })
+assert(mod.gets() == 1, "J4: 須建選單一次（實得 " .. mod.gets() .. "）")
+assert(mod.calls[1] == "ISContextMenu.get:0:700:600",
+    "J4: 選單位置須在中心絕對座標 (100+600, 200+400)（實得 " .. tostring(mod.calls[1]) .. "）")
+for _, c in ipairs(mod.calls) do
+    assert(c ~= "orig-jdown:1", "J4: 開動作選單時不得再呼叫原版 A")
+end
+assert(#mod.mapFillCalls == 1, "J4: 須呼叫 Core.mapMenuFill 一次（實得 " .. #mod.mapFillCalls .. "）")
+assert(mod.mapFillCalls[1].wx == 5000.4 and mod.mapFillCalls[1].wy == 6000.8 and mod.mapFillCalls[1].pn == 0,
+    "J4: mapMenuFill 須收到中心換算的世界座標 (5000.4, 6000.8)（實得 "
+    .. tostring(mod.mapFillCalls[1].wx) .. "," .. tostring(mod.mapFillCalls[1].wy) .. "）")
+local jMenu = mod.menu(0)
+assert(names(jMenu):find("CopyHere|5000, 6000, 0", 1, true),
+    "J4: 選單選項須帶中心世界座標（實得 " .. names(jMenu) .. "）")
+assert(#mod.remoteHideCalls == 1 and mod.remoteHideCalls[1].x == 600 and mod.remoteHideCalls[1].y == 400
+    and mod.remoteHideCalls[1].ctx == jMenu, "J4: 須以中心 UI 座標呼叫 Core.remoteSymbolHideOption")
+assert(jMenu.origin == wmJ and jMenu.mouseOver == 1, "J4: 選單須設 origin＝map、mouseOver＝1")
+assert(#mod.joypadFocusCalls == 1 and mod.joypadFocusCalls[1].pn == 0 and mod.joypadFocusCalls[1].target == jMenu,
+    "J4: 須以 setJoypadFocus(0, menu) 交焦點給選單")
+
+-- J4c／J4d: 資源點子選單只認準星下的圖標：上一幀命中是滑鼠游標算的就清掉，準星算的保留
+local fakeHit = { tip = "hit" }
+resetJoypadState()
+wmJ._minidoracatPoiHit, wmJ._minidoracatPoiHitCenter = fakeHit, false
+wmJ:onJoypadDown(mod.Joypad.AButton, { player = 0 })
+assert(#mod.mapFillCalls == 1 and wmJ._minidoracatPoiHit == nil,
+    "J4c: 命中來自滑鼠游標時，手把 A 選單不得用它（須清掉 _minidoracatPoiHit）")
+resetJoypadState()
+wmJ._minidoracatPoiHit, wmJ._minidoracatPoiHitCenter = fakeHit, true
+wmJ:onJoypadDown(mod.Joypad.AButton, { player = 0 })
+assert(#mod.mapFillCalls == 1 and wmJ._minidoracatPoiHit == fakeHit,
+    "J4d: 命中來自準星時保留，選單才有資源點子選單")
+wmJ._minidoracatPoiHit, wmJ._minidoracatPoiHitCenter = nil, nil
+
+-- J4b: 分割畫面 pn=1 歸屬正確；無玩家（debug 主選單）走原版不建選單
+resetJoypadState()
+local wmJ1 = mkWM(1)
+wmJ1:onJoypadDown(mod.Joypad.AButton, { player = 1 })
+assert(mod.calls[1] == "ISContextMenu.get:1:700:600" and #mod.mapFillCalls == 1 and mod.mapFillCalls[1].pn == 1,
+    "J4b: 分割畫面 pn=1 須建在 player 1")
+assert(#mod.joypadFocusCalls == 1 and mod.joypadFocusCalls[1].pn == 1 and mod.joypadFocusCalls[1].target == mod.menu(1),
+    "J4b: 分割畫面焦點須設在 player 1")
+resetJoypadState()
+mod.setPlayer(1, nil)
+wmJ1:onJoypadDown(mod.Joypad.AButton, { player = 1 })
+assert(#mod.calls == 1 and mod.calls[1] == "orig-jdown:1" and #mod.mapFillCalls == 0 and mod.gets() == 0,
+    "J4b: 無玩家時 A 須交回原版、不建選單")
+mod.setPlayer(1, { name = "p1" })
+
+-- J5: 其他手把鍵（B、Y、無手繪工具 X）照舊交給原版；手繪工具作用中按 X 照舊開手繪選單
+resetJoypadState()
+wmJ:onJoypadDown(mod.Joypad.BButton, { player = 0 })
+wmJ:onJoypadDown(mod.Joypad.YButton, { player = 0 })
+wmJ:onJoypadDown(mod.Joypad.XButton, { player = 0 })
+assert(table.concat(mod.calls, ",") == "orig-jdown:2,orig-jdown:4,orig-jdown:3",
+    "J5: 非 A 鍵與無手繪工具 X 須照舊交給原版（實得 " .. table.concat(mod.calls, ",") .. "）")
+assert(#mod.mapFillCalls == 0, "J5: 其他鍵不得呼叫 mapMenuFill")
+resetJoypadState()
+mod.setSketchToolActive(true)
+wmJ:onJoypadDown(mod.Joypad.XButton, { player = 0 })
+assert(#mod.calls == 1 and mod.calls[1] == "sketch-pad-menu",
+    "J5: 手繪工具作用中 X 須照舊開手繪選單")
+mod.setSketchToolActive(false)
+
+-- J6: 準星下方 A 鍵提示：只在手把焦點在地圖上（joyfocus）且三項原版條件都不成立時畫
+resetJoypadState()
+wmJ.draws = {}
+wmJ.joyfocus = nil
+wmJ:prerender()
+assert(#wmJ.draws == 0, "J6: 沒有手把焦點時不得畫 A 提示")
+
+wmJ.draws = {}
+wmJ.joyfocus = { player = 0 }
+wmJ:prerender()
+local gotATex, gotALabel = false, false
+for _, d in ipairs(wmJ.draws) do
+    assert(d.y > wmJ.height / 2, "J6: A 提示須畫在準星（height/2）下方（實得 y=" .. tostring(d.y) .. "）")
+    if d.kind == "tex" and d.tex == mod.Joypad.Texture.AButton then gotATex = true end
+    if d.kind == "text" and d.text == "UI_MinidoracatMiniMap_WmHereActions" then gotALabel = true end
+end
+assert(gotATex and gotALabel, "J6: 手把焦點在地圖且三條件不成立時須畫 A 貼圖與「此處動作」字")
+
+wmJ.draws = {}
+wmJ.symbolsUI.currentTool = {}
+wmJ:prerender()
+assert(#wmJ.draws == 0, "J6: currentTool 有值時不得畫 A 提示")
+wmJ.symbolsUI.currentTool = nil
+
+wmJ.draws = {}
+wmJ.mouseOverPrintMedia = {}
+wmJ:prerender()
+assert(#wmJ.draws == 0, "J6: mouseOverPrintMedia 有值時不得畫 A 提示")
+wmJ.mouseOverPrintMedia = nil
+
+wmJ.draws = {}
+wmJ.mouseOverStashMap = {}
+wmJ:prerender()
+assert(#wmJ.draws == 0, "J6: mouseOverStashMap 有值時不得畫 A 提示")
+wmJ.mouseOverStashMap = nil
+wmJ.joyfocus = nil
+resetJoypadState()
+
+--------------------------------------------------------------------------------
 -- X1-X9: Extraction Mode（3785397275）滿版 overlay 右鍵相容
 -- 症狀：它的 overlay 是 ISPanel 子類、蓋滿整張地圖，setWantMouseEvents(false)
 -- （MapMarkers.lua:127-150）擋不住右鍵——原版 ISUIElement 的空右鍵回呼回 nil
@@ -894,6 +1107,6 @@ assert(passiveInstance(otherPanel):onRightMouseUp(1, 2) == nil,
 assert(passiveInstance(otherPanel):onRightMouseDown(1, 2) == nil, "X9: down 同理")
 ExtractionMode = nil
 
-print("test_worldmap_nav: OK（R1-R9＋RD1-RD3＋N1-N5＋L1-L4＋K1＋X1-X9（含 X8b）：工具透傳/前手選單合併/自建/歸屬/"
+print("test_worldmap_nav: OK（R1-R9＋RD1-RD3＋N1-N5＋L1-L4＋K1＋J1-J6＋X1-X9（含 X8b）：工具透傳/前手選單合併/自建/歸屬/"
     .. "殘留選單/行程選項閘/回呼分流/道路子選單與收藏優先/開圖重包/冪等/重包上限/加繪順序/log-once/工具鍵/"
-    .. "Extraction Mode 被動 overlay 右鍵放行）")
+    .. "手把A動作選單與準星提示/Extraction Mode 被動 overlay 右鍵放行）")

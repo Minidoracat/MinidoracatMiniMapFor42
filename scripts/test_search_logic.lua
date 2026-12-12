@@ -88,6 +88,7 @@ do
     local seg3 = source:match("(local function doSearch.-\nend)\n\n%-%-%-")
     assert(seg3, "找不到 doSearch 區段（結構變了？同步更新錨點）")
     local finalizer = assert(source:match("(local function finalizeItem.-\nend)\n"))
+    local merger = assert(source:match("(Core%.SearchUI%.mergeStreets = function.-\nend)\n"), "找不到 mergeStreets")
     local sourceHints = assert(source:match("(local streetMapSources.-\nend)\n"))
     local prelude = [[
 local function dist2(ax, ay, bx, by)
@@ -176,7 +177,8 @@ fixturePumps.count = #fixturePumps
 MinidoracatMiniMapResources = { minimapEntries = function() return MinidoracatMiniMapPOIData end,
     parkingEntries = function() return fixtureParking end, pumpEntries = function() return fixturePumps end }
 ]]
-    local chunk3 = assert((loadstring or load)(prelude .. sourceHints .. "\n" .. finalizer .. "\n" .. seg3
+    local chunk3 = assert((loadstring or load)(prelude .. "Core.SearchUI = {}\n" .. merger .. "\n"
+        .. sourceHints .. "\n" .. finalizer .. "\n" .. seg3
         .. "\nreturn doSearch, function(items) fixtureStreets = items end, Core", "search-dosearch"))
     local doSearch, setStreets, SCore = chunk3()
     -- 「basement」前綴：地下條目全類別命中（2 筆 u=1），label 帶後綴
@@ -275,12 +277,49 @@ MinidoracatMiniMapResources = { minimapEntries = function() return MinidoracatMi
     })
     local originalResults = doSearch("bank road", 0, 0)
     local translatedResults = doSearch("localized bank", 0, 0)
-    eq(#originalResults, 2, "純文字原名搜尋不重加過期的烘焙座標，也不合併同名真街道")
-    eq(#translatedResults, 2, "譯名保留兩條不同位置的同名街道")
-    for i = 1, 2 do
-        eq(originalResults[i].x, translatedResults[i].x, "原名與譯名使用相同即時錨點")
-        eq(originalResults[i].label, translatedResults[i].label, "原名與譯名使用相同顯示名")
+    -- 同名同來源的街合併成一列（2026-12-12 定案）：最近一段當落點，其餘段留在 segs 供「選擇路段」
+    eq(#originalResults, 1, "純文字原名搜尋不重加過期的烘焙座標，同名真街道合併成一列")
+    eq(#translatedResults, 1, "譯名的同名街道合併成一列")
+    eq(#translatedResults[1].segs, 2, "合併列保留兩段")
+    eq(translatedResults[1].x, 100, "合併列的落點是最近一段")
+    eq(translatedResults[1].segs[2].x, 200, "較遠的段排在後面")
+    eq(translatedResults[1].label, "Localized Bank", "導航名稱不帶段數")
+    eq(translatedResults[1].display, "Localized BankUI_MinidoracatMiniMap_SearchSegCount", "顯示名帶段數")
+    eq(translatedResults[1].right, "141m", "右欄只放距離")
+    eq(originalResults[1].x, translatedResults[1].x, "原名與譯名使用相同即時錨點")
+    eq(originalResults[1].label, translatedResults[1].label, "原名與譯名使用相同顯示名")
+    eq(#originalResults[1].segs, 2, "原名搜尋同樣保留兩段")
+    -- 同名但來源地圖不同：不合併（各自是不同地圖上的街）
+    setStreets({
+        { name = "Twin Road", low = "twin road", sourceDir = "Muldraugh, KY", x = 10, y = 0 },
+        { name = "Twin Road", low = "twin road", sourceDir = "Map A", x = 20, y = 0 },
+        { name = "Twin Road", low = "twin road", sourceDir = "Muldraugh, KY", x = 30, y = 0 },
+    })
+    local twins = doSearch("twin", 0, 0)
+    eq(#twins, 2, "同名不同來源各一列")
+    eq(#twins[1].segs, 2, "同來源的兩段合在最近那列")
+    eq(#twins[2].segs, 1, "單段列只有自己一段")
+    eq(twins[2].display, nil, "單段列不標段數")
+    -- 合併在上限之前：同名多段不擠掉別的街（每條 3 段 × 30 條＝90 段，超過舊上限 40）
+    local many = {}
+    for i = 1, 30 do
+        for k = 1, 3 do
+            many[#many + 1] = { name = "Lane " .. i, low = "lane " .. i, x = i * 10 + k, y = 0 }
+        end
     end
+    setStreets(many)
+    local lanes = doSearch("lane", 0, 0)
+    eq(#lanes, 30, "30 條街各一列，多段不佔名額")
+    eq(#lanes[30].segs, 3, "最遠那條也收齊三段")
+    -- 驗收 S1-6：50 段同名＋1 條較遠的別名，別名仍在清單、同名只佔一列
+    local crowd = {}
+    for i = 1, 50 do crowd[i] = { name = "Main St", low = "main st", x = i, y = 0 } end
+    crowd[51] = { name = "Main Street Ext", low = "main street ext", x = 900, y = 0 }
+    setStreets(crowd)
+    local mains = doSearch("main", 0, 0)
+    eq(#mains, 2, "50 段同名合成一列，別名不被擠掉")
+    eq(#mains[1].segs, 50, "同名 50 段都收在那一列")
+    eq(mains[2].label, "Main Street Ext", "別名在第二列")
     setStreets({ { name = "Mod Bank", low = "mod bank", originalLow = "bank road",
         sourceDir = "Map A", x = 300, y = 100 } })
     eq(#doSearch("bank road", 0, 0), 2, "其他地圖同名原名不得擋掉舊式漢化的英文補充")
@@ -317,8 +356,8 @@ MinidoracatMiniMapResources = { minimapEntries = function() return MinidoracatMi
     eq(#walker, 1, "英文客戶端：首段移除、錨點移到 87 格外，烘焙舊首點不重複列出")
     eq(walker[1].x, 10761, "英文客戶端：Walker Road 用即時錨點")
     local banks = doSearch("bank road", 0, 0)
-    eq(#banks, 2, "英文客戶端：相隔 4990 格的兩條同名街各列一次")
-    eq(banks[1].x + banks[2].x, 5010, "英文客戶端：兩條同名街都用各自的即時錨點")
+    eq(#banks, 1, "英文客戶端：相隔 4990 格的兩條同名街合併成一列")
+    eq(banks[1].segs[1].x + banks[1].segs[2].x, 5010, "英文客戶端：兩段都用各自的即時錨點")
     eq(#doSearch("northern railroad", 0, 0), 1, "即時索引不收的鐵路仍由烘焙表提供")
     -- 非官方來源同名不擋（沿用上方舊式漢化的規則）；名稱有翻譯的客戶端仍以 originalLow 判斷。
     setStreets({ { name = "Walker Road", low = "walker road", sourceDir = "Map A", x = 300, y = 100 } })
@@ -388,7 +427,7 @@ local MinidoracatMiniMapResources = { minimapEntries = function() return Minidor
 ]]
     local suffix = [[
 return {
-    refresh = winRefresh, setTarget = winSetTarget,
+    refresh = winRefresh, setTarget = winSetTarget, S = MinidoracatMiniMapCore.SearchUI,
     setState = function(value, index) state, streetIndex = value, index end,
     target = function() return targetX, targetY end,
 }
@@ -397,10 +436,12 @@ return {
     local text = "missing street"
     local win = {
         playerNum = 0, entry = { getInternalText = function() return text end },
-        list = { items = {}, selected = 1 },
+        list = { items = {}, selected = 1 }, chips = {},
     }
-    for _, name in ipairs({ "gotoBtn", "addBtn", "insertBtn", "priorityBtn", "replaceBtn" }) do
-        win[name] = { setEnable = function(self, enabled) self.enable = enabled end }
+    -- 停用鈕一律走 Core.SearchUI.setEnabled（只換色表參考）；原版 setEnable 會就地改色表，呼叫就是回歸
+    for _, name in ipairs({ "navBtn", "gotoBtn", "addBtn", "insertBtn", "priorityBtn" }) do
+        win[name] = { setTitle = function(self, t) self.title = t end,
+            setEnable = function() error("不得呼叫原版 ISButton:setEnable") end }
     end
     function win.list:clear() self.items = {}; self.selected = 1 end
     function win.list:addItem(label, item, tooltip)
@@ -409,6 +450,7 @@ return {
         return row
     end
     ui.refresh(win, false)
+    eq(win.navBtn.title, "UI_MinidoracatMiniMap_SetTarget", "沒有待前往站：主按鈕是設定導航目標")
     local noMatch = win.list.items[1].text
     ui.setState("failed", nil)
     ui.refresh(win, false)
@@ -440,6 +482,8 @@ return {
     local tx, ty = ui.target()
     eq(tx, 40, "路網失敗後有效街名結果仍可設導航 X")
     eq(ty, 60, "路網失敗後有效街名結果仍可設導航 Y")
+    eq(win.navBtn.enable, true, "選到地點：主按鈕可按")
+    assert(win.navBtn.borderColor ~= ui.S.OFF_BORDER, "可按時不是停用灰框")
     ui.setState("failed", nil)
     text = "Food"
     ui.refresh(win, false)
@@ -456,10 +500,35 @@ return {
     text = ""
     ui.refresh(win, false)
     assert(win.list.items[1].item.kind == "info", "空白搜尋只提供不可選取的說明")
+    eq(win.navBtn.enable, false, "只有說明列：主按鈕停用")
+    eq(win.navBtn.borderColor, ui.S.OFF_BORDER, "停用換成灰框")
     ui.setTarget(win)
     tx, ty = ui.target()
     eq(tx, 12895, "空白說明不得改導航 X")
     eq(ty, 3499, "空白說明不得改導航 Y")
+end
+
+-- 結果合併：收藏置頂（2026-10-21 裁定），其餘整體依距離排序，chip 篩類型
+do
+    local S = assert(source:match("(Core%.SearchUI%.mergeResults = function.-\nend)\n"))
+    local merge = assert((loadstring or load)("local Core = { SearchUI = {} }\n" .. S
+        .. "\nreturn Core.SearchUI.mergeResults", "merge-results"))()
+    local function fresh()
+        return { { kind = "place", d = 900 } }, { { kind = "street", d = 50 }, { kind = "poi", d = 10 },
+            { kind = "coord", d = 30 } }
+    end
+    local r = merge(fresh())
+    eq(r[1].kind, "place", "收藏仍排最前")
+    eq(r[2].d, 10, "其餘依距離：最近的設施先")
+    eq(r[3].d, 30, "其餘依距離：座標第二")
+    eq(r[4].d, 50, "其餘依距離：街道最後")
+    local places, found = fresh()
+    r = merge(places, found, "street")
+    eq(#r, 1, "chip 篩類型：只留街道")
+    eq(r[1].kind, "street", "chip 篩類型：留下的是街道")
+    places, found = fresh()
+    r = merge(places, found, "place")
+    eq(#r, 1, "chip 篩收藏：只留收藏")
 end
 
 -- 道路頁右欄（roadMeta）：錄的路逐段量，路面取段數最多的（同數取先出現的）、路寬寫範圍、長度照各段加總；

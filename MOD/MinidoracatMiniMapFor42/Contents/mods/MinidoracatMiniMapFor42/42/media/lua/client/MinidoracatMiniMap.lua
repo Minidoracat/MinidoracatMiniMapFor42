@@ -1072,7 +1072,8 @@ end
 -- 因子（Skin.fill 第 8 參，_Skin.lua:108）。皮膚缺席退回原版材質路徑：原版
 -- prerender 是單行 alpha=1 材質直繪（ISMiniMap.lua:354-357，
 -- drawTextureScaled(titlebarbkg,1,1,w-2,th-2,1,1,1,1)），已畫上去的無法事後
--- 調淡，只能在因子 <1 時以相同引數改 alpha 重畫（忠實複製，引數順序 a,r,g,b）
+-- 調淡，只能在因子 <1 時以相同引數改 alpha 重畫（忠實複製，引數順序 a,r,g,b）。
+-- 底圖之後兩條路徑都畫玩家座標（_Nav.lua Core.drawTitleCoords：放不下或錄製狀態佔寬就不畫，inner 退回膠囊）
 if ISMiniMapTitleBar and ISMiniMapTitleBar.prerender then
     local originalTitleBarPrerender = ISMiniMapTitleBar.prerender
     function ISMiniMapTitleBar:prerender()
@@ -1082,10 +1083,17 @@ if ISMiniMapTitleBar and ISMiniMapTitleBar.prerender then
         local th = self:titleBarHeight()
         if Skin then
             Skin.fill(self, 0, 0, self.width, th, Skin.COLORS.TITLEBAR_FILL, true, f)
-            return
+        elseif f >= 1.0 then
+            originalTitleBarPrerender(self)
+        else
+            self:drawTextureScaled(self.titlebarbkg, 1, 1, self:getWidth() - 2, th - 2, f, 1, 1, 1)
         end
-        if f >= 1.0 then return originalTitleBarPrerender(self) end
-        self:drawTextureScaled(self.titlebarbkg, 1, 1, self:getWidth() - 2, th - 2, f, 1, 1, 1)
+        -- 模組缺席 pcall(nil) 回 false；持久錯誤 log 一次
+        local tcOk, tcErr = pcall(Core.drawTitleCoords, self)
+        if not tcOk and Core.drawTitleCoords and not self._minidoracatTitleCoordsErrLogged then
+            self._minidoracatTitleCoordsErrLogged = true
+            log("title bar coords draw failed: " .. tostring(tcErr))
+        end
     end
 end
 
@@ -3014,7 +3022,9 @@ if ISWorldMap and ISWorldMap.createChildren then
             local iconPx = math.floor(btnSize * 5 / 6)
             -- 「MiniMap」鈕：開本 MOD 的世界地圖面板（_WorldPanel.lua：圖片化地圖、地圖圖層與各圖層的世界地圖那格）。
             -- 獨立成鈕、不往原版齒輪面板加勾選（2026-10-18 使用者裁定：debug 與多人管理員在那裡看到全部原版選項，已經很長）
-            local layersBtn = ISButton:new(self.closeBtn.x, 0, btnSize, btnSize, "", self,
+            -- 分組（2026-12-12 稿 wmpanel/a）：本 MOD 的鈕和原版鈕之間多一段間距＋1px 豎線，組上方小字「MiniMap」
+            local groupGap = 12
+            local layersBtn = ISButton:new(self.closeBtn.x + groupGap, 0, btnSize, btnSize, "", self,
                 function(target, button)
                     if Core.toggleWorldPanel then Core.toggleWorldPanel(target, button) end
                 end)
@@ -3100,6 +3110,21 @@ if ISWorldMap and ISWorldMap.createChildren then
             self._minidoracatWMRoadBtn = roadBtn
             self._minidoracatWMPenBtn = penBtn
             self._minidoracatWMPanelBtn = layersBtn
+            -- 豎線與組標籤畫在按鈕列這個實例的 prerender（不動類別；子元件之下、按鈕不蓋到）。位置每幀讀 layersBtn.x：
+            -- 別的 MOD 之後再插鈕也跟著走。標籤畫在列的上方（負 y），列高不變；底部置中的座標膠囊讀
+            -- _minidoracatLabelH 多讓這一段（_Nav.lua drawPlayerCoords）
+            local panel = self.buttonPanel
+            local groupLabel = getText("UI_MinidoracatMiniMap_HudWmGroup")
+            local labelH = getTextManager():getFontHeight(UIFont.Small) + 2
+            panel._minidoracatLabelH = labelH
+            local sepX = math.floor((10 + groupGap) / 2) -- 10＝原版鈕間距 UI_BORDER_SPACING
+            local basePrerender = panel.prerender
+            panel.prerender = function(p)
+                basePrerender(p)
+                local lx = layersBtn.x
+                p:drawRect(lx - sepX, 4, 1, p.height - 8, 0.7, 0.45, 0.45, 0.45)
+                p:drawText(groupLabel, lx, -labelH, 0.7, 0.7, 0.7, 1, UIFont.Small)
+            end
             -- 手把：原版按鈕列只有一列，手把在 joypadButtonsY[1] 裡左右移（ISWorldMap.lua:358
             -- insertNewListOfButtons；方向鍵找鄰居看 allJoypadButtons，ISPanelJoypad.lua:613）。
             -- 五顆插在關閉鈕前面＝和畫面上的順序一致
@@ -3230,6 +3255,7 @@ if ISMiniMapInner and ISMiniMapInner.prerender then
         originalInnerPrerender(self)
         -- 幀號：zone 三 pass 同幀共用可視框等量（_Zones.lua zoneFrame）；本 wrap 內其餘加繪都不動視野
         self._minidoracatFrame = (self._minidoracatFrame or 0) + 1
+        self._minidoracatNavBarH = nil -- 幀頭清掉、HUD 段才填值：被蓋住或無訊號早退時維持 nil，標題列就不畫座標（_Nav.lua titleCoordsX）
         local pn = self.playerNum or 0
         local fa = Core.featureAllowed -- 功能閘門（_FeatureGate.lua）；缺檔＝放行
         -- 沙盒禁用殭屍熱度時每幀壓回；重新允許時恢復（雙向即時）。
@@ -3310,6 +3336,10 @@ if ISMiniMapInner and ISMiniMapInner.prerender then
         -- 自由查看「已離開跟隨」提示（導航軟體回中提示的同款模式）：拖離後地圖
         -- 底部浮出琥珀色膠囊＋定位圖示同步高亮——點地圖本就會回中（onMouseUp
         -- 清旗標），這裡只補視覺提醒，回中即消失（實測回饋：玩家不知道為何地圖不跟人）
+        -- 底部目標資訊條（_Nav.lua Core.navBarH／drawNavBar）：條高在任何底部加繪之前算一次，
+        -- 自由查看提示、座標膠囊、導航旗標與箭頭都讀這一欄讓位；標題列座標也靠它知道 inner 這一幀有走到這裡
+        local barOk, barH = pcall(Core.navBarH, self, nil)
+        self._minidoracatNavBarH = barOk and barH or 0
         local flOn = self._minidoracatFreelook and getBoolOption("FreeLook", true)
         if flOn then
             local hint = getText("UI_MinidoracatMiniMap_FreelookHint")
@@ -3326,7 +3356,7 @@ if ISMiniMapInner and ISMiniMapInner.prerender then
                 hw = math.floor(fh)
             end
             local hx = icon and 12 or math.floor((self.width - hw) / 2)
-            local hy = icon and 7 or self.height - fh - 10
+            local hy = icon and 7 or self.height - fh - 10 - self._minidoracatNavBarH
             hy = hy - hy % 1 -- 純 Lua floor（值恆正）：縮放後字高可為小數，點陣字落在整數列才不糊
             self:drawRect(hx - 8, hy - 3, hw + 16, fh + 6, 0.72, 0, 0, 0)
             if hint then
@@ -3362,6 +3392,12 @@ if ISMiniMapInner and ISMiniMapInner.prerender then
         if not pfOk and not self._minidoracatFacingErrLogged then
             self._minidoracatFacingErrLogged = true
             log("player facing draw failed: " .. tostring(pfErr))
+        end
+        -- 目標資訊條是不透明的外框區：蓋在全部地圖加繪之上，只在管理員檢視標記之下
+        local nbOk, nbErr = pcall(Core.drawNavBar, self)
+        if not nbOk and not self._minidoracatNavBarErrLogged then
+            self._minidoracatNavBarErrLogged = true
+            log("nav bar draw failed: " .. tostring(nbErr))
         end
         -- 管理員檢視標記畫在全部加繪之上（最後呼叫）：它是「你正在看旁路資料」
         -- 的提示，不得被點雲/圖標蓋掉；失敗 log-once 且下一幀重試

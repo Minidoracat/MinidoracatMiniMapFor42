@@ -70,6 +70,10 @@ end
 local function tripText(win)
     return (linesText(win.headLines) or "") .. listText(win.tripList)
 end
+-- 預覽列只留一行（2026-12-12 定案 A）：截斷時全文落到可捲清單，斷言看「列＋清單」
+local function previewText(win)
+    return (linesText(win.subLines) or "") .. listText(win.tripList)
+end
 --------------------------------------------------------------------------------
 -- 最小 ISUI stub
 --------------------------------------------------------------------------------
@@ -125,7 +129,11 @@ ISButton = { new = function(_, x, y, w, h, title, target, onclick)
     local o = newElement(x, y, w, h)
     o.title, o.target, o.onclick, o.enable = title, target, onclick, true
     o.setTitle = function(self, t) self.title = t end
-    o.setEnable = function(self, v) self.enable = v and true or false end
+    -- 原版 setEnable 會就地改色表（engine-ui.md:91）；搜尋視窗一律走 Core.SearchUI.setEnabled，這裡記次數
+    o.setEnable = function(self, v)
+        UI.setEnableCalls = (UI.setEnableCalls or 0) + 1
+        self.enable = v and true or false
+    end
     return o
 end }
 
@@ -949,21 +957,21 @@ truthy(win.headColor ~= normalPaused, "F2: 導航中與停止不同色")
 result.preview = { state = "pending", done = 0, total = 0, distance = 0 }
 win._tRev = nil
 win:prerender()
-local sub = table.concat(win.subLines, "")
+local sub = previewText(win)
 falsy(sub:find("TripPreviewDist", 1, true), "F3: 重排空窗的 distance 0 不得標成總長")
 falsy(sub:find("TripPreviewPartial", 1, true), "F3: distance 0 完全不顯示距離")
 result.preview = { state = "pending", done = 1, total = 3, distance = 800 }
 win._tRev = nil
 win:prerender()
-linesContain(win.subLines, "TripPreviewPartial", "F4: 未全就緒只能標已算出部分")
+contains(previewText(win), "TripPreviewPartial", "F4: 未全就緒只能標已算出部分")
 result.preview = { state = "ok", done = 2, total = 3, distance = 900 }
 win._tRev = nil
 win:prerender()
-linesContain(win.subLines, "TripPreviewPartial", "F5: state=ok 但段數未齊仍是部分和")
+contains(previewText(win), "TripPreviewPartial", "F5: state=ok 但段數未齊仍是部分和")
 result.preview = { state = "ok", done = 3, total = 3, distance = 2400 }
 win._tRev = nil
 win:prerender()
-linesContain(win.subLines, "TripPreviewDist", "F6: 只有 ok 且 done==total 才報全程距離")
+contains(previewText(win), "TripPreviewDist", "F6: 只有 ok 且 done==total 才報全程距離")
 result.preview = { state = "disabled", done = 0, total = 0, distance = 0 }
 win._tRev = nil
 win:prerender()
@@ -1081,7 +1089,11 @@ local function assertLayout(tag)
         truthy(w.width <= screen.w - 20, where .. "視窗寬不得超出 viewport")
         truthy(w.height <= screen.h - 20, where .. "視窗高不得超出 viewport")
         truthy(list.width > 0 and list.height > 0, where .. "清單須有實際大小")
-        truthy(list.y + list.height <= defs[1].btn.y,
+        local primary
+        for i = 1, #defs do
+            if defs[i].group == nil and not defs[i].hide then primary = defs[i]; break end
+        end
+        truthy(list.y + list.height <= primary.btn.y,
             where .. "主要動作須在清單之外（不會被捲走）")
         truthy(list.y >= 0 and list.y + list.height <= w.height, where .. "清單須落在視窗內")
         if page == "places" or page == "roads" then
@@ -1106,7 +1118,9 @@ local function assertLayout(tag)
                     where .. "可見按鈕須全部落在清單之下且在視窗內")
             end
             -- 次要動作只在「動作…」選單，主要動作必須留在底部（hide＝只在特定狀態出現的主要動作）
-            truthy(btn:isVisible() or defs[i].group == "more" or defs[i].hide,
+            -- 「選中的站」列放不下兩列時整列收進「動作…」（2026-12-12 定案 A；極窄時次要動作放選單）
+            truthy(btn:isVisible() or defs[i].group == "more" or defs[i].hide
+                or (defs[i].group == "sel" and w.selFolded),
                 where .. "主要動作不得被折疊")
         end
         -- 視窗高照按鈕最多列的那一頁；列數較少的頁按鈕照樣貼齊底邊（EN 道路頁換兩列時，搜尋頁按鈕下面曾空一條）
@@ -1153,6 +1167,9 @@ Core.toggleSearchWindow(0, "itinerary") -- 回到 I4 結束時的狀態（視窗
 Core.toggleSearchWindow(0)
 local roadTabTitle = win.tabs[4].btn.title
 win.tabs[4].btn:setTitle("Roads")
+-- 2026-12-12 版面在極窄時把預覽／清空與「選中的站」列收進「動作…」，540 高時清單已有空間；
+-- 降到 500 高才碰得到「清單快沒位置」的邊界（I6b）
+screen = { w = 320, h = 500 }
 win = openWindow(0, "itinerary")
 falsy(win.upBtn:isVisible(), "I5: 次要動作不佔底部按鈕列")
 pressButton(win.tripMoreBtn)
@@ -1251,7 +1268,7 @@ setTrip(0, "paused", { stop(1, 1, 1) }, 1, "noroad", 93)
 win._tRev = nil
 win:prerender()
 truthy(#win.headLines >= 1 and #win.subLines >= 1, "J10: 兩列都要畫得出來")
-truthy(#win.headLines + #win.subLines <= 4, "J10: 總行數不得超出預留區")
+truthy(#win.headLines <= 3 and #win.subLines == 1, "J10: 狀態卡最多三行、預覽一行，不超出預留區")
 for _, lines in ipairs({ win.headLines, win.subLines }) do
     for i = 1, #lines do
         truthy(textManager:MeasureStringX(UIFont.Small, lines[i]) <= win.width - 20,
@@ -1293,7 +1310,7 @@ eq(win.tripList.items[win.tripList.selected].item.stopId, 3, "K4: 站點重排�
 -- 選取的站被移除 → 不得指到別的站的座標
 setTrip(0, "draft", { stop(1, 10, 10), stop(2, 20, 20) }, nil, nil, 103)
 win:prerender()
-eq(win.tripList.selected, 1, "K5: 原選取站已不存在時退回第一列")
+eq(win.tripList.items[win.tripList.selected].item.stopId, 1, "K5: 原選取站已不存在時退回第一站（清單上面有全文列也一樣）")
 clearCalls()
 Core.toggleSearchWindow(0, "search")
 win:prerender()
@@ -1584,7 +1601,7 @@ do
     setTrip(0, "draft", { stop(1, 100, 100), stop(2, 200, 200) }, nil, nil, 202, { auto = false })
     win._tRev = nil
     win:prerender()
-    contains(tripText(win), "TripModeNow_stop", "Q3: 狀態或全文列說出逐點停等")
+    contains(linesText(win.modeHelpLines) .. tripText(win), "TripModeHelp_stop", "Q3: 模式說明行說出逐點停等")
     clearCalls()
     pressButton(win.autoBtn)
     eq(lastCall("continuation").enabled, true, "Q4: 自動接續送明確 true")
@@ -1592,7 +1609,7 @@ do
     setTrip(0, "draft", { stop(1, 100, 100) }, nil, nil, 203)
     win._tRev = nil
     win:prerender()
-    contains(tripText(win), "TripModeNow_auto", "Q5: 狀態或全文列說出自動接續")
+    contains(linesText(win.modeHelpLines) .. tripText(win), "TripModeHelp_auto", "Q5: 模式說明行說出自動接續")
 end
 
 -- 空行程／壞資料／舊版 API：兩個入口停用，且清單裡要說明原因（不做假操作）
@@ -1730,7 +1747,8 @@ do
     eq(countCalls("edit"), 0, "S5: 而且按下去也不得有任何編輯")
     -- waiting：已停靠＋下一目標都要說出來；剛完成的那站不是下一步
     contains(tripText(win), "TripHeadStopped", "S6: 顯示已停靠與下一目標")
-    contains(tripText(win), "TripHeadCounts", "S6: 已抵達／已略過分開計數")
+    -- 狀態卡第二行（沒有「之後還有」時）：共 %1 站（已抵達 %2、已略過 %3）
+    contains(tripText(win), "TripCardCounts|3|1|1", "S6: 已抵達／已略過分開計數")
     falsy(tripRow(win, 1).item.badge:find("TripStatus_going", 1, true),
         "S6: waiting 的舊站不得顯示成前往中")
     -- waiting 由略過產生：不得說成已停靠／已抵達
@@ -1806,7 +1824,7 @@ end
 -- T. 搜尋頁動作可用性：選不到地點就不得有亮著卻沒反應的按鈕
 --------------------------------------------------------------------------------
 do
-    local fields = { "gotoBtn", "addBtn", "insertBtn", "priorityBtn", "replaceBtn" }
+    local fields = { "navBtn", "gotoBtn", "addBtn", "insertBtn", "priorityBtn" }
     setTrip(0, "draft", { stop(1, 100, 100) }, nil, nil, 231)
     win = openWindow(0, "search")
     win.entry.text = ""
@@ -1840,7 +1858,7 @@ do
     win:prerender()
     win:prerender()
     truthy(win.addBtn.enable and win.insertBtn.enable and win.priorityBtn.enable
-        and win.replaceBtn.enable and win.gotoBtn.enable,
+        and win.navBtn.enable and win.gotoBtn.enable,
         "T4: 選到真地點後動作恢復可用")
     clearCalls()
     pressButton(win.addBtn)
@@ -2236,7 +2254,9 @@ do
     eq(items[2].item.placeId, 1, "Z2: 其餘照收藏順序")
     eq(items[3].item.placeId, 3, "Z2: 其餘照收藏順序")
     eq(items[2].item.tag, P .. "SearchKindPlace", "Z2: 其他收藏用收藏標籤")
-    eq(items[1].item.right, "(300, 400)  500m", "Z2: 右欄沿用座標＋距離格式")
+    -- 2026-12-12 定案 C：右欄只放距離，座標移到選中列展開的第二行
+    eq(items[1].item.right, "500m", "Z2: 右欄只放距離")
+    contains(Core.SearchUI.detailText(items[1].item), "(300, 400)", "Z2: 座標在展開的第二行")
     linesContain(items[4].item.lines, "SearchEmptyHint", "Z2: 搜尋說明接在收藏之後")
     truthy(win.addBtn.enable and win.gotoBtn.enable, "Z2: 選到收藏列時既有動作可用")
     clearCalls()
@@ -2372,7 +2392,8 @@ do
         if d.btn == win.pauseBtn then pauseAt = i end
         if d.btn == win.tripMoreBtn then moreAt = i end
     end
-    truthy(homeAt == pauseAt + 1 and homeAt < moreAt and win.tripBtns[homeAt].group == nil,
+    -- 2026-12-12 定案 A：開始／停止導航｜預覽整趟行程｜回家｜動作…｜清空行程（靠右）
+    truthy(homeAt > pauseAt and homeAt < moreAt and win.tripBtns[homeAt].group == nil,
         "Z12: 回家是主要動作，在停止之後、更多之前")
     trips[0] = nil
     win._tRev = nil
@@ -2939,18 +2960,18 @@ do
     result.preview = { state = "idle", done = 0, total = 0, distance = 0 }
     setTrip(0, "completed", { stop(1, 100, 100, "arrived") }, 1, nil, 503)
     win:prerender()
-    falsy(linesText(win.subLines):find("TripPreview_idle", 1, true), "RD7: 走完的行程不寫等待道路資料")
-    linesContain(win.subLines, P .. "RoadPreviewNoStops", "RD7: 走完的行程寫沒有待前往的站")
+    falsy(previewText(win):find("TripPreview_idle", 1, true), "RD7: 走完的行程不寫等待道路資料")
+    contains(previewText(win), P .. "RoadPreviewNoStops", "RD7: 走完的行程寫沒有待前往的站")
     setTrip(0, "draft", {}, nil, nil, 504)
     win:prerender()
-    linesContain(win.subLines, P .. "RoadPreviewNoStops", "RD7: 空行程寫沒有待前往的站")
+    contains(previewText(win), P .. "RoadPreviewNoStops", "RD7: 空行程寫沒有待前往的站")
     Core.navGraphState = function() return "building" end
     setTrip(0, "draft", { stop(1, 100, 100), stop(2, 200, 200) }, nil, nil, 505)
     win:prerender()
-    linesContain(win.subLines, "TripPreview_idle", "RD7: 有站、路網還沒好才寫等待道路資料")
+    contains(previewText(win), "TripPreview_idle", "RD7: 有站、路網還沒好才寫等待道路資料")
     Core.navGraphState = function() return "ready" end
     win:prerender()
-    linesContain(win.subLines, "TripPreview_pending", "RD7: 路網一好就換成計算中（不必等行程變動）")
+    contains(previewText(win), "TripPreview_pending", "RD7: 路網一好就換成計算中（不必等行程變動）")
     Core.navGraphState = nil
     result.preview = oldPreview
 
@@ -3039,6 +3060,307 @@ do
         Core[name] = nil
     end
     isClient = nil
+end
+
+--------------------------------------------------------------------------------
+-- UX. 2026-12-12 定案（搜尋頁 C、行程頁 A、通用確認框）：焦點不困在清單、停用鈕不染紅、Enter＝主動作、
+--     主按鈕依待前往站換字、類型 chip、同名街合併與選段、選中列展開、行程頁按鈕與色語
+--------------------------------------------------------------------------------
+do
+    local S = Core.SearchUI
+    local P = "UI_MinidoracatMiniMap_"
+    local function focused(w)
+        local entries = w.page == "itinerary" and w.tripFocus or w.searchFocus
+        local e = w.focus and entries[w.focus]
+        return e and e.el
+    end
+    local function focusList(w)
+        for i, e in ipairs(w.searchFocus) do
+            if e.isList then w.focus = i; return end
+        end
+    end
+    local function rows(w, kind)
+        local out = {}
+        for _, row in ipairs(w.list.items) do
+            if row.item.kind == kind then out[#out + 1] = row.item end
+        end
+        return out
+    end
+    local function search(w, text)
+        w.entry.text = text
+        w._lastText = nil
+        w:prerender(); w:prerender()
+    end
+    local oldIndex = Core.navStreetIndex
+    Core.navStreetIndex = function() return {
+        { name = "Oak St", low = "oak st", sourceDir = "Muldraugh, KY", x = 400, y = 600 },
+        { name = "Oak St", low = "oak st", sourceDir = "Muldraugh, KY", x = 40, y = 60 },
+        { name = "Oak St", low = "oak st", sourceDir = "Other Map", x = 4000, y = 6000 },
+        { name = "Oak Lane", low = "oak lane", x = 80, y = 90 },
+    } end
+    trips[0] = nil
+    win = openWindow(0, "search")
+    for _, chip in ipairs(win.chips) do -- 真實長度的 chip（鍵名當標題會超過兩列而整列收起）
+        chip.text = "Chip"; chip.btn:setTitle("Chip")
+    end
+    pressButton(win.collapseBtn)
+    pressButton(win.collapseBtn)
+    falsy(win.chipsFolded, "UX5: 放得下時篩選 chip 列不收")
+    search(win, "oak")
+    eq(win.navBtn.title, P .. "SetTarget", "UX4: 沒有待前往站時主按鈕是設定導航目標")
+    eq(win.navBtn.backgroundColor.g, 0.85, "UX: 主按鈕是琥珀實心")
+    -- 6. 合併：同名同來源兩段＝一列、帶段數、落點是最近段；不同來源不併；全域依距離排
+    local streets = rows(win, "street")
+    eq(#streets, 3, "UX6: 同名同來源合成一列，不同來源、不同名各一列")
+    local oak = streets[1]
+    eq(#oak.segs, 2, "UX6: 合併列帶兩段")
+    eq(oak.x, 40, "UX6: 落點是最近那段")
+    contains(oak.display, "SearchSegCount", "UX6: 顯示名帶段數")
+    eq(streets[2].label, "Oak Lane", "UX6: 其餘依距離排（Oak Lane 比另一張地圖的 Oak St 近）")
+    eq(streets[3].segs and #streets[3].segs or 1, 1, "UX6: 不同 sourceDir 不併")
+    -- 7. 選中列展開第二行，改選後舊列縮回
+    local function rowOf(item)
+        for i, row in ipairs(win.list.items) do if row.item == item then return i, row end end
+    end
+    local oakAt, oakRow = rowOf(oak)
+    win.list.selected = oakAt
+    win:prerender()
+    truthy(oak.detailLines and #oak.detailLines >= 1, "UX7: 選中列有第二行")
+    local openH = oakRow.height
+    local laneAt, laneRow = rowOf(streets[2])
+    win.list.selected = laneAt
+    win:prerender()
+    truthy(openH > laneRow.height - 0 and oakRow.height < openH, "UX7: 改選後舊列縮回")
+    eq(oak.detailLines, nil, "UX7: 舊列不再畫第二行")
+    truthy(laneRow.height > win.list.itemheight, "UX7: 新選中列展開")
+    -- 3. Enter＝主動作：沒有待前往站直接設目標；雙擊仍是在世界地圖顯示
+    win.list.selected = oakAt
+    win:prerender()
+    clearCalls()
+    UI.confirm = nil
+    win.entry.onCommandEntered()
+    falsy(UI.confirm, "UX3: 沒有待前往站時 Enter 不必確認")
+    eq(lastCall("set") and lastCall("set").x, 40, "UX3: Enter 直接設導航目標")
+    -- 6b. 選擇路段：換到第 2 段後主動作的目標座標跟著換
+    S.pickSeg(win, oak, 2)
+    clearCalls()
+    win.entry.onCommandEntered()
+    eq(lastCall("set") and lastCall("set").x, 400, "UX6: 選第 2 段後導航到第 2 段")
+    -- 6c. 玩家走動後清單重建成新的結果表：同一條街照樣停在選過的段
+    local fresh = { label = oak.label, sourceDir = oak.sourceDir, segs = oak.segs, seg = 1,
+        x = oak.segs[1].x, y = oak.segs[1].y, d = oak.segs[1].d }
+    S.reapplySeg(win, { fresh })
+    eq(fresh.seg, 2, "UX6: 清單重建後套回選過的段")
+    eq(fresh.x, 400, "UX6: 套回後目標座標是第 2 段")
+    local pings = #ISWorldMap.pings
+    clearCalls()
+    win.list.dblFn(win.list.dblTarget)
+    eq(#ISWorldMap.pings, pings + 1, "UX3: 雙擊仍是在世界地圖顯示")
+    eq(countCalls("set"), 0, "UX3: 雙擊不改導航")
+    -- 4. 有待前往站：主按鈕換「取代並導航」，Enter 先確認
+    setTrip(0, "draft", { stop(1, 100, 100) }, nil, nil, 401)
+    win:prerender()
+    eq(win.navBtn.title, P .. "SearchSetTarget", "UX4: 有待前往站時主按鈕換成取代並導航")
+    clearCalls()
+    UI.confirm = nil
+    win.entry.onCommandEntered()
+    truthy(UI.confirm, "UX3: 有待前往站時 Enter 先確認")
+    eq(countCalls("set"), 0, "UX3: 確認前不改行程")
+    UI.confirm:onKeyRelease(Keyboard.KEY_ESCAPE)
+    -- 1. 焦點陷阱：清單最後一列再往下＝第一顆可用動作鈕
+    win.list.selected = #win.list.items
+    win:prerender()
+    focusList(win)
+    key(win, Keyboard.KEY_DOWN)
+    eq(focused(win), win.navBtn, "UX1: 清單最後一列往下落在第一顆可用動作鈕")
+    -- 5. chip：選「街道」後只剩街道列，不必 force
+    local streetChip
+    for _, chip in ipairs(win.chips) do if chip.kind == "street" then streetChip = chip.btn end end
+    pressButton(streetChip)
+    win:prerender()
+    for _, row in ipairs(win.list.items) do
+        truthy(row.item.kind == "street" or row.item.kind == "info", "UX5: 篩街道後只剩街道列")
+    end
+    eq(#rows(win, "street"), 3, "UX5: 街道列都還在")
+    pressButton(win.chips[1].btn)
+    win:prerender()
+    -- 1b. 清單只有說明列：方向鍵直接跨過清單；2. 停用鈕不染紅
+    search(win, "")
+    eq(win.navBtn.enable, false, "UX2: 沒有選到地點時主按鈕停用")
+    eq(win.navBtn.borderColor, S.OFF_BORDER, "UX2: 停用是灰框，不是原版的暗紅框")
+    focusList(win)
+    key(win, Keyboard.KEY_DOWN)
+    truthy(focused(win) ~= win.list and focused(win) ~= nil, "UX1: 只有說明列時方向鍵直接離開清單")
+    Core.navStreetIndex = oldIndex
+    Core.toggleSearchWindow(0)
+
+    -- 8. 行程頁：選中的站四顆常駐、沒選到站停用；只有清空行程是紅色；第一格依 phase 擇一
+    local oldText = getText
+    getText = function(k, ...) -- 真實長度的「選中的站：」與四顆鈕，讓這一列放得下（鍵名當標題會收進「動作…」）
+        if k == P .. "TripSelLabel" then return "Stop:" end
+        return oldText(k, ...)
+    end
+    setTrip(0, "draft", { stop(1, 100, 100), stop(2, 200, 200) }, nil, nil, 402)
+    win = openWindow(0, "itinerary")
+    for _, d in ipairs(win.tripBtns) do
+        if d.group == "sel" then d.text = "Up"; d.btn:setTitle("Up") end
+    end
+    pressButton(win.collapseBtn)
+    pressButton(win.collapseBtn)
+    getText = oldText
+    win._tRev = nil
+    win:prerender()
+    falsy(win.selFolded, "UX8: 放得下時「選中的站」列不收")
+    for _, b in ipairs({ win.upBtn, win.downBtn, win.skipBtn, win.removeBtn }) do
+        truthy(b:isVisible(), "UX8: 選中的站四顆常駐可見")
+        truthy(b.y + b.height <= win.startBtn.y, "UX8: 在底列之上")
+    end
+    win.tripList.selected = 0
+    win:prerender()
+    for _, b in ipairs({ win.upBtn, win.downBtn, win.skipBtn, win.removeBtn }) do
+        eq(b.enable, false, "UX8: 沒選到站時停用")
+        eq(b.borderColor, S.OFF_BORDER, "UX8: 停用是灰框")
+    end
+    local function isRed(c) return c and c.r > 0.8 and c.g < 0.5 end
+    for _, defs in ipairs({ win.tabs, win.chips, win.modeBtns, win.searchBtns, win.tripBtns, win.roadBtns }) do
+        for _, d in ipairs(defs) do
+            if d.btn ~= win.clearBtn then
+                falsy(isRed(d.btn.borderColor), "UX8: 只有清空行程是紅色（" .. tostring(d.key) .. "）")
+            end
+        end
+    end
+    truthy(win.clearBtn.enable and isRed(win.clearBtn.borderColor), "UX8: 清空行程是紅色")
+    truthy(win.startBtn:isVisible() and not win.pauseBtn:isVisible(), "UX8: 草稿時第一格是開始")
+    eq(win.startBtn.backgroundColor.g, 0.85, "UX8: 開始是琥珀主按鈕")
+    setTrip(0, "navigating", { stop(1, 100, 100), stop(2, 200, 200) }, 1, nil, 403)
+    win:prerender()
+    truthy(win.pauseBtn:isVisible() and not win.startBtn:isVisible(), "UX8: 導航中第一格換停止導航")
+    Core.toggleSearchWindow(0)
+
+    -- 9. 長語言（EN/DE/RU 的 456px 視窗，2026-12-12 E2E）：模式說明兩行、只把截掉的那段放進清單、選取落在站上
+    local oldMeasure = textManager.MeasureStringX
+    textManager.MeasureStringX = function(_, _, text) return #tostring(text) * 3 end
+    local helpText = string.rep("word ", 40) -- 約 600px：兩行放得下
+    getText = function(k, ...)
+        if k == P .. "TripModeHelp_auto" or k == P .. "TripModeHelp_stop" then return helpText end
+        return oldText(k, ...)
+    end
+    setTrip(0, "draft", { stop(1, 100, 100), stop(2, 200, 200), stop(3, 300, 300) }, nil, nil, 404)
+    win = openWindow(0, "itinerary")
+    win._tRev = nil
+    win:prerender()
+    eq(win.modeHelpN, 2, "UX9: 模式說明留兩行")
+    truthy(win.modeHelpLines and #win.modeHelpLines == 2 and not win.modeHelpLines.truncated,
+        "UX9: 兩行放得下時不截斷")
+    falsy(listText(win.tripList):find("word word", 1, true), "UX9: 沒截到就不重複放進清單")
+    eq(tripRowCount(win), 3, "UX9: 三站都在清單")
+    Core.toggleSearchWindow(0)
+    helpText = string.rep("word ", 200) -- 兩行放不下
+    win = openWindow(0, "itinerary")
+    win._tRev = nil
+    win:prerender()
+    truthy(win.modeHelpLines and win.modeHelpLines.truncated, "UX9: 本情境模式說明確實放不下兩行")
+    falsy(win.headLines and win.headLines.truncated, "UX9: 狀態卡沒截到（前提）")
+    local infoText = {}
+    for _, row in ipairs(win.tripList.items) do
+        if row.item.kind == "info" then infoText[#infoText + 1] = linesText(row.item.lines) end
+    end
+    contains(table.concat(infoText, ""), "word word", "UX9: 截掉的模式說明全文進清單")
+    falsy(table.concat(infoText, ""):find("TripPreview_", 1, true), "UX9: 沒截到的預覽列不重複放進清單")
+    local sel = win.tripList.items[win.tripList.selected]
+    truthy(sel and sel.item.kind == "trip", "UX9: 清單上面有說明列時，初始選取仍落在第一站")
+    truthy(win.removeBtn.enable, "UX9: 選中的站列可用（不是整列停用）")
+    Core.toggleSearchWindow(0)
+    getText = oldText
+
+    -- 10. 「選中的站」標籤放左邊會讓按鈕換列時，標籤移到上面一行、四顆鈕一列排完，不收進「動作…」
+    getText = function(k, ...)
+        if k == P .. "TripSelLabel" then return string.rep("L", 80) end -- 240px
+        return oldText(k, ...)
+    end
+    win = openWindow(0, "itinerary")
+    for _, d in ipairs(win.tripBtns) do
+        if d.group == "sel" then d.text = "Upward"; d.btn:setTitle("Upward") end
+    end
+    pressButton(win.collapseBtn)
+    pressButton(win.collapseBtn)
+    win._tRev = nil
+    win:prerender()
+    local g = win.geom.itinerary
+    falsy(win.selFolded, "UX10: 不收進動作選單")
+    truthy(g.selAbove, "UX10: 標籤改放上面一行")
+    for _, b in ipairs({ win.upBtn, win.downBtn, win.skipBtn, win.removeBtn }) do
+        eq(b.y, win.upBtn.y, "UX10: 四顆鈕同一列")
+        truthy(b.y >= g.selY + 14 and b.x >= 10, "UX10: 按鈕在標籤那一行之下、從左緣排起")
+        truthy(b.y + b.height <= win.startBtn.y, "UX10: 在底列之上")
+    end
+    truthy(win.tripList.y + win.tripList.height <= g.selY, "UX10: 清單不壓到標籤")
+    Core.toggleSearchWindow(0)
+
+    -- 11. 底列主要按鈕一列排不下時視窗放寬（最多 32 字高），中文這類短字串維持原寬
+    -- 視窗物件重開會沿用（按鈕文字建窗時就定了），所以直接改標題、收合兩次觸發重排（同 UX8）
+    win = openWindow(0, "itinerary")
+    local saved = {}
+    for _, nm in ipairs({ "searchBtns", "tripBtns", "roadBtns" }) do
+        for _, d in ipairs(win[nm]) do saved[d] = { d.text, d.btn.title } end
+    end
+    local function bottomTitles(L)
+        for _, nm in ipairs({ "searchBtns", "tripBtns", "roadBtns" }) do
+            for _, d in ipairs(win[nm]) do
+                if d.group ~= "sel" then d.text = string.rep("x", L); d.btn:setTitle(d.text) end
+            end
+        end
+        pressButton(win.collapseBtn)
+        pressButton(win.collapseBtn)
+    end
+    bottomTitles(4)
+    eq(win.width, 420, "UX11: 短字串維持基本寬度")
+    local n = 0
+    for _, d in ipairs(win.tripBtns) do
+        if (d.group == nil or d.foldable) and not d.hide then n = n + 1 end
+    end
+    local L = math.floor(((428 - (n - 1) * 6) / n - 24) / 3) -- 底列總寬落在 (400, 428]：420 寬排不下、448 寬排得下
+    local rowW = n * (L * 3 + 24) + (n - 1) * 6
+    truthy(rowW > 400 and rowW <= 428, "UX11: 前提：底列 420 寬排不下")
+    bottomTitles(L)
+    truthy(win.width > 420 and win.width <= 32 * 14, "UX11: 視窗放寬但不超過 32 字高")
+    local y0
+    for _, d in ipairs(win.tripBtns) do
+        if (d.group == nil or d.foldable) and not d.hide then
+            y0 = y0 or d.btn.y
+            eq(d.btn.y, y0, "UX11: 行程頁底列一列排完（" .. tostring(d.key) .. "）")
+        end
+    end
+    for d, s in pairs(saved) do d.text = s[1]; d.btn:setTitle(s[2]) end
+    pressButton(win.collapseBtn)
+    pressButton(win.collapseBtn)
+    Core.toggleSearchWindow(0)
+    getText = oldText
+    textManager.MeasureStringX = oldMeasure
+
+    -- 9. Core.confirmPrompt：預設焦點在取消；確定才呼叫 run 一次；取消不呼叫
+    local ran = 0
+    local function run() ran = ran + 1 end
+    UI.confirm = nil
+    Core.confirmPrompt(0, "Forget this place?", P .. "ClearedForget", run)
+    local panel = UI.confirm
+    truthy(panel, "UX9: 出現確認框")
+    falsy(panel.onConfirm, "UX9: 預設焦點在取消")
+    contains(panel.messageList.items[1].text, "Forget this place?", "UX9: 顯示呼叫端給的文字")
+    panel:onKeyRelease(Keyboard.KEY_RETURN)
+    eq(ran, 0, "UX9: 直接 Enter＝取消，不執行")
+    Core.confirmPrompt(0, "Forget this place?", P .. "ClearedForget", run)
+    UI.confirm:onJoypadDown(Joypad.BButton)
+    eq(ran, 0, "UX9: 手把 B 取消，不執行")
+    Core.confirmPrompt(0, "Forget this place?", P .. "ClearedForget", run)
+    panel = UI.confirm
+    panel:onKeyRelease(Keyboard.KEY_TAB)
+    panel:onKeyRelease(Keyboard.KEY_RETURN)
+    eq(ran, 1, "UX9: 焦點移到確定後 Enter 才執行一次")
+    falsy(panel:isVisible(), "UX9: 執行後關閉")
+
+    -- 2. 整個測試流程都不呼叫原版 ISButton:setEnable（就地改色表會把按鈕染成暗紅框）
+    eq(UI.setEnableCalls or 0, 0, "UX2: 搜尋視窗不得呼叫原版 setEnable")
 end
 
 -- X. 真 Core／UI 聯測：raw trip 與 public claim 表面必須真的接得上。
@@ -3223,6 +3545,8 @@ do
     share.ok = false
 end
 
+eq(UI.setEnableCalls or 0, 0, "UX2: 全部流程跑完，搜尋視窗仍不得呼叫原版 setEnable")
+
 print("test_itinerary_ui: 全數通過（A 開窗切頁收合 / B 提示列防呆 / C 確認防線與防誤觸 / "
     .. "D 契約接線 / E 動作可用性 / F 色語與距離誠實 / G 鍵盤 / H 手把 / "
     .. "I 版面不超 viewport / J 實寬換行 / K 刷新與選取保留 / L 繪製路徑與文字不疊 / "
@@ -3230,4 +3554,4 @@ print("test_itinerary_ui: 全數通過（A 開窗切頁收合 / B 提示列防�
     .. "S 逐站停等與認領鎖定 / T 搜尋頁動作可用性 / U 全文出口 / "
     .. "V 全文列逐行可讀 / W 插入錨點有界標籤與全文出口 / X 真 Core 接管與直線指引 / Y 按鈕錨定 / "
     .. "Z 收藏清單與回家 / PT 收藏頁 / PS 搜尋比對收藏名稱 / LK 右鍵「加入行程」子選單與鎖定、世界地圖 Toast / "
-    .. "SH 分享的鍵盤與手把入口 / RD 道路頁與找不到道路的出口）")
+    .. "SH 分享的鍵盤與手把入口 / RD 道路頁與找不到道路的出口 / UX 2026-12-12 定案的搜尋頁與行程頁）")

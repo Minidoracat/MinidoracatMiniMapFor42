@@ -167,6 +167,45 @@ Events.OnGameStart.Add(installExtractionMapPassThrough)
 -- 本層只讀行程；抵達不依賴世界地圖是否顯示。繪製錯誤沿用 pcall＋log-once。
 --------------------------------------------------------------------------------
 -- test:wm-prerender:start
+-- 手把在地圖上按 A 要開本 MOD 動作選單的前置條件（與原版 ISWorldMap:onJoypadDown :1344-1354 互補）：
+-- symbolsUI.currentTool（含原版符號與本 MOD 手繪／道路工具）、mouseOverPrintMedia、mouseOverStashMap
+-- 三者都不成立，且有本機玩家與 mapAPI
+function Core.wmPadMenuReady(map, pn)
+    if not (map and map.mapAPI) then return false end
+    local sym = map.symbolsUI
+    if sym and sym.currentTool ~= nil then return false end
+    if map.mouseOverPrintMedia or map.mouseOverStashMap then return false end
+    local slot = pn or map.playerNum or 0
+    return getSpecificPlayer(slot) ~= nil
+end
+
+-- 準星下方 A 鍵提示：只在手把焦點在地圖上（self.joyfocus）且條件成立時畫
+function Core.drawWorldMapPadHint(map)
+    if not (map and map.joyfocus and Core.wmPadMenuReady(map, nil)) then return end
+    local tm = getTextManager and getTextManager()
+    if not tm then return end
+    local font = UIFont.Small
+    local label = getText("UI_MinidoracatMiniMap_WmHereActions")
+    local fontH = tm:getFontHeight(font)
+    local textW = tm:MeasureStringX(font, label)
+    local tex = Joypad and Joypad.Texture and Joypad.Texture.AButton or nil
+    local iconSz = tex and math.max(16, fontH) or 0
+    local gap = tex and 5 or 0
+    local padX, padY = 8, 3
+    local boxW = padX * 2 + iconSz + gap + textW
+    local boxH = math.max(iconSz, fontH) + padY * 2
+    local bx = math.floor((map.width or 0) / 2 - boxW / 2)
+    local by = math.floor((map.height or 0) / 2 + 18)
+    map:drawRect(bx, by, boxW, boxH, 0.72, 0.06, 0.06, 0.06)
+    map:drawRectBorder(bx, by, boxW, boxH, 0.55, 0.45, 0.45, 0.45)
+    if tex then
+        map:drawTextureScaled(tex, bx + padX, by + math.floor((boxH - iconSz) / 2),
+            iconSz, iconSz, 1, 1, 1, 1)
+    end
+    map:drawText(label, bx + padX + iconSz + gap, by + math.floor((boxH - fontH) / 2),
+        1, 1, 1, 1, font)
+end
+
 if ISWorldMap and ISWorldMap.prerender then
     local originalWMNavPrerender = ISWorldMap.prerender
     function ISWorldMap:prerender()
@@ -204,6 +243,12 @@ if ISWorldMap and ISWorldMap.prerender then
             self._minidoracatWMFacingErrLogged = true
             print("[MinidoracatMiniMap] worldmap facing draw failed: " .. tostring(err))
         end
+        -- 手把準星下方 A 鍵提示：只在手把焦點在地圖上且原版 A 的三種情況都不成立時畫
+        ok, err = pcall(Core.drawWorldMapPadHint, self)
+        if not ok and not self._minidoracatWMPadHintErrLogged then
+            self._minidoracatWMPadHintErrLogged = true
+            print("[MinidoracatMiniMap] worldmap pad hint draw failed: " .. tostring(err))
+        end
         -- 管理員檢視標記：本檔的 prerender wrap 是最外層，畫在全部世界地圖加繪
         -- 之上。缺函式／繪製錯誤都 log-once，避免旁路生效卻沒有安全提示。
         ok, err = pcall(Core.drawAdminViewMarker, self)
@@ -224,13 +269,36 @@ if ISWorldMap and ISWorldMap.isKeyConsumed then
     end
 end
 -- 手把 X：手繪工具作用中時改開手繪選單（Core.sketchPadMenu）；其他情況照原版（原版 X 會關掉工具、
--- 把焦點移到符號面板，ISWorldMap.lua:1365-1375）
+-- 把焦點移到符號面板，ISWorldMap.lua:1365-1375）。
+-- 手把 A：原版只在 symbolsUI.currentTool／mouseOverPrintMedia／mouseOverStashMap 之一成立時有作用
+-- （ISWorldMap.lua:1344-1354）；三者都不成立時改以準星（地圖中心）換算世界座標開本 MOD 動作選單
 if ISWorldMap and ISWorldMap.onJoypadDown then
     local originalWMJoypadDown = ISWorldMap.onJoypadDown
     function ISWorldMap:onJoypadDown(button, joypadData)
-        if button == Joypad.XButton and Core.sketchPadMenu and Core.sketchToolOf and Core.sketchToolOf(self) then
+        if Joypad and button == Joypad.XButton and Core.sketchPadMenu and Core.sketchToolOf and Core.sketchToolOf(self) then
             Core.sketchPadMenu(self, joypadData)
             return
+        end
+        if Joypad and button == Joypad.AButton and ISContextMenu and Core.mapMenuFill then
+            local pn = self.playerNum or (joypadData and joypadData.player) or 0
+            if Core.wmPadMenuReady(self, pn) then
+                local playerObj = getSpecificPlayer(pn)
+                local cx, cy = math.floor((self.width or 0) / 2), math.floor((self.height or 0) / 2)
+                local menu = ISContextMenu.get(pn, cx + self:getAbsoluteX(), cy + self:getAbsoluteY())
+                if menu then
+                    local wx, wy = self.mapAPI:uiToWorldX(cx, cy), self.mapAPI:uiToWorldY(cx, cy)
+                    -- 上一幀的圖標命中若是滑鼠游標算的（剛動過滑鼠），不是準星下的那顆，不給資源點子選單
+                    if not self._minidoracatPoiHitCenter then self._minidoracatPoiHit = nil end
+                    Core.mapMenuFill(menu, self, pn, wx, wy, playerObj)
+                    if Core.remoteSymbolHideOption then
+                        Core.remoteSymbolHideOption(menu, self, cx, cy)
+                    end
+                    menu.origin = self
+                    menu.mouseOver = 1
+                    if setJoypadFocus then setJoypadFocus(pn, menu) end
+                end
+                return
+            end
         end
         return originalWMJoypadDown(self, button, joypadData)
     end

@@ -12,11 +12,12 @@ local player = H.player("alice", 0)
 H.players[0] = player
 H.fire("OnCreatePlayer", 0)
 local slot = H.loadSlot(0)
-local map = H.worldMap({ S = 4, cx = 1000, cy = 1000, zoom = 16.6 })
+-- 假 getText 回翻譯鍵本身（字很長），地圖要夠寬工具列才排得成一列；TB11 另測窄地圖
+local map = H.worldMap({ S = 4, cx = 1000, cy = 1000, zoom = 16.6, w = 8000 })
 local sym = map.symbolsUI
 local P0 = "MinidoracatMiniMap/sketch/Sandbox/w1_p0.txt"
 
-local function at(wx, wy) return (wx - map.mapAPI.cx) * 4 + 400, (wy - map.mapAPI.cy) * 4 + 300 end
+local function at(wx, wy) return (wx - map.mapAPI.cx) * 4 + map.width / 2, (wy - map.mapAPI.cy) * 4 + map.height / 2 end
 local function down(t, wx, wy)
     map.mouse.x, map.mouse.y = at(wx, wy)
     return t:onMouseDown(map.mouse.x, map.mouse.y)
@@ -200,17 +201,22 @@ for _, it in ipairs(ST.menuItems(tool)) do if it.op == "clear" then clearItem = 
 tool.bar:prerender()
 check(clearItem and clearItem.off ~= nil and tool.bar.btns.clear.enable == false, "U3b 手把選單與工具列的清除全部都灰掉")
 player.items["Base.Eraser"] = true
-tool:clearAll()
-check(slot.store.count == 0, "U3 清除全部")
+H.messages, H.messageGoods = {}, {}
+check(tool:clearAll() == true and slot.store.count == 0, "U3 清除全部")
+check(#H.messages == 1 and H.messages[1] == "UI_MinidoracatMiniMap_SketchCleared" and H.messageGoods[1] == true,
+    "U3c 清除全部後送出可按復原的完成回饋")
+H.messages = {}
+check(tool:clearAll() == false and #H.messages == 0, "U3d 已無筆時清除全部不送回饋")
 tool:undo()
 check(slot.store.count == total, "U4 清除全部也能復原")
 
--- 工具列：換模式後選中的鈕仍是選中色；身上沒有的筆照樣看得出顏色（暗一點），有的照原色（2026-11-08 sketch-sp 實機）
+-- 工具列：單列排法、換模式選中色、五支筆名稱與鎖頭（有／無框架）、不呼叫 setEnable、紅色清除全部、單行裝置說明、多人分享下拉
 do
     local bar, b = tool.bar, tool.bar.btns
     local function pre() bar:prerender() end
     player.items = { Pen = true, RedPen = true, ["Base.Eraser"] = true }
     tool:refreshInv()
+    H.setEnableCalls = 0
     tool:setMode("pen")
     pre()
     tool:setMode("erase")
@@ -218,14 +224,240 @@ do
     tool:setMode("line")
     pre()
     local on = b.mode.line.backgroundColor
-    check(on.r > 0.2 and on.b > 0.4 and b.mode.pen.backgroundColor.r == 0, "TB1 換模式後只有目前模式是選中色")
+    check(on == ST.COLORS.ON_BG and b.mode.line.selected == true
+        and b.mode.pen.backgroundColor == ST.COLORS.OFF_BG and b.mode.pen.selected == false,
+        "TB1 換模式後只有目前模式是選中色")
     local blue = b.color[4].backgroundColor
-    check(b.color[4].enable == false and blue.b > 0.4 and blue.a < 1, "TB2 沒有藍筆：藍色鈕停用但看得出是藍色")
-    check(b.color[3].enable == true and b.color[3].backgroundColor.r > 0.6 and b.color[3].backgroundColor.a == 1,
-        "TB3 有紅筆：紅色鈕原色可按")
+    check(b.color[4].enable == false and b.color[4].locked == true and blue.b > 0.4 and blue.a < 1,
+        "TB2 沒有藍筆：藍色鈕停用、帶鎖頭標記且降飽和看得出是藍色")
+    check(b.color[3].enable == true and b.color[3].locked == false
+        and b.color[3].backgroundColor.r > 0.6 and b.color[3].backgroundColor.a == 1,
+        "TB3 有紅筆：紅色鈕原色可按、無鎖頭")
     check(b.undo.enable == (#tool.undoStack > 0) and b.redo.enable == (#tool.redoStack > 0) and b.redo.enable == true,
         "TB4 復原／重做依堆疊啟用")
+
+    -- TB5：所有鈕同一個 y，且單列順序為 模式 → 五色（帶 SketchColor1..5 名稱）→ 細中粗 → 復原／重做 → 清除全部 → 離開
+    local seq = {
+        b.mode.pen, b.mode.line, b.mode.erase,
+        b.color[1], b.color[2], b.color[3], b.color[4], b.color[5],
+        b.width[1], b.width[2], b.width[3],
+        b.undo, b.redo, b.clear, b.exit,
+    }
+    local y0, sameY, monoX = seq[1].y, true, true
+    for i = 2, #seq do
+        if seq[i].y ~= y0 then sameY = false end
+        if seq[i].x <= seq[i - 1].x then monoX = false end
+    end
+    local namesOk = true
+    for i = 1, 5 do
+        if b.color[i].penName ~= "UI_MinidoracatMiniMap_SketchColor" .. i then namesOk = false end
+    end
+    check(sameY and monoX and b.share == nil, "TB5 單機工具列所有鈕同一個 y 且由左至右依序排成一列")
+    check(namesOk, "TB5b 五支筆名字使用既有鍵 SketchColor1..5")
+
+    -- TB6：鎖頭貼圖（框架在取 UI.Icons lock 貼圖並繪製；框架不在只降飽和＋停用不繪製貼圖）
+    local fakeLock, fakeCheck = { tag = "lock" }, { tag = "check" }
+    MinidoracatUI = { v1 = { Icons = { get = function(name)
+        if name == "lock" then return fakeLock elseif name == "check" then return fakeCheck end
+        return nil
+    end } } }
+    tool:setColor(3)
+    pre()
+    b.color[4].drawnTextures = {}
+    b.color[4]:render()
+    b.color[3].drawnTextures = {}
+    b.color[3]:render()
+    check(b.color[4].enable == false and b.color[4].locked == true and b.color[4].lockTex == fakeLock
+        and #b.color[4].drawnTextures == 1 and b.color[4].drawnTextures[1].tex == fakeLock,
+        "TB6a 框架在時沒有的筆帶 UI.Icons lock 貼圖並畫出鎖頭")
+    check(b.color[3].enable == true and b.color[3].locked == false and b.color[3].lockTex == nil
+        and #b.color[3].drawnTextures == 1 and b.color[3].drawnTextures[1].tex == fakeCheck,
+        "TB6b 框架在時選中的筆無鎖頭並畫出勾號")
+    MinidoracatUI = nil
+    pre()
+    b.color[4].drawnTextures = {}
+    b.color[4]:render()
+    local c4 = Core.Sketch.COLORS[4]
+    local satFull = math.max(c4.r, c4.g, c4.b) - math.min(c4.r, c4.g, c4.b)
+    local d4 = b.color[4].backgroundColor
+    local satDim = math.max(d4.r, d4.g, d4.b) - math.min(d4.r, d4.g, d4.b)
+    check(b.color[4].enable == false and b.color[4].locked == true and b.color[4].lockTex == nil
+        and #b.color[4].drawnTextures == 0 and satDim < satFull and d4.a < 1,
+        "TB6c 框架不在時只降飽和＋停用、無貼圖也不報錯")
+
+    -- TB7：barPrerender 連跑多幀絕不呼叫 ISButton:setEnable，且唯讀色表不被改寫
+    H.setEnableCalls = 0
+    for f = 1, 12 do
+        tool:setMode(f % 3 == 0 and "erase" or (f % 2 == 0 and "line" or "pen"))
+        tool:setWidth((f % 3) + 1)
+        if f == 5 then player.items["Base.Eraser"] = nil; tool:refreshInv() end
+        if f == 9 then player.items["Base.Eraser"] = true; tool:refreshInv() end
+        pre()
+    end
+    check(H.setEnableCalls == 0 and ST.COLORS.ON_BG.r == 0.14 and ST.COLORS.DANGER_BORDER.r == 0.9,
+        "TB7 barPrerender 連跑 12 幀不呼叫 setEnable 且唯讀色表不變")
+
+    -- TB8：清除全部按鈕採紅色樣式（啟用亮紅、停用暗紅）
+    check(b.clear.enable == true and b.clear.borderColor == ST.COLORS.DANGER_BORDER
+        and b.clear.textColor == ST.COLORS.DANGER_TEXT and b.clear.borderColor.r > 0.7 and b.clear.borderColor.g < 0.5,
+        "TB8a 清除全部啟用時為紅色危險按鈕樣式")
+    player.items["Base.Eraser"] = nil
+    tool:refreshInv()
+    pre()
+    check(b.clear.enable == false and b.clear.borderColor == ST.COLORS.DANGER_DIS_BD,
+        "TB8b 沒有橡皮擦時清除全部停用並換暗紅框")
+    player.items["Base.Eraser"] = true
+    tool:refreshInv()
+    pre()
+
+    -- TB9：isJoypad 真假各只產一行說明（且 bar:render 只畫 1 行）
+    JoypadState.players[1] = nil
+    pre()
+    bar.drawnTexts = {}
+    bar:render()
+    local kh = ST.barHints(tool)
+    check(tool:isJoypad() == false and #kh == 1 and kh[1] == "UI_MinidoracatMiniMap_SketchHint"
+        and #bar.hints == 1 and #bar.drawnTexts == 1 and bar.drawnTexts[1].text == "UI_MinidoracatMiniMap_SketchHint",
+        "TB9a isJoypad=false 只產一行鍵鼠說明")
+    JoypadState.players[1] = { player = 0 }
+    pre()
+    bar.drawnTexts = {}
+    bar:render()
+    local ph = ST.barHints(tool)
+    check(tool:isJoypad() == true and #ph == 1 and ph[1] == "UI_MinidoracatMiniMap_SketchHintPad"
+        and #bar.hints == 1 and #bar.drawnTexts == 1 and bar.drawnTexts[1].text == "UI_MinidoracatMiniMap_SketchHintPad",
+        "TB9b isJoypad=true 只產一行手把說明")
+    JoypadState.players[1] = nil
+    pre()
+    check(#bar.hints == 1 and bar.hints[1] == "UI_MinidoracatMiniMap_SketchHint",
+        "TB9c 切回鍵鼠後 barPrerender 自動回到鍵鼠單行說明")
+
+    -- TB10：多人分享下拉（單列同 y、順序在重做與清除全部之間、點擊開選單並打勾、防收起又彈開、不可用時停用）
+    local shareAvail, shareWhy = true, nil
+    H.clientFlag = true
+    Core.sketchShareAvailable = function() return shareAvail, shareWhy end
+    sym:setCurrentTool(nil)
+    Core.sketchToolStart(0)
+    tool = Core.sketchToolOf(map)
+    bar, b = tool.bar, tool.bar.btns
+    H.setEnableCalls = 0
+    bar:prerender()
+    local mpSeq = {
+        b.mode.pen, b.mode.line, b.mode.erase,
+        b.color[1], b.color[2], b.color[3], b.color[4], b.color[5],
+        b.width[1], b.width[2], b.width[3],
+        b.undo, b.redo, b.share, b.clear, b.exit,
+    }
+    local mpSameY, mpMonoX = true, true
+    for i = 2, #mpSeq do
+        if mpSeq[i].y ~= mpSeq[1].y then mpSameY = false end
+        if mpSeq[i].x <= mpSeq[i - 1].x then mpMonoX = false end
+    end
+    check(b.share ~= nil and mpSameY and mpMonoX and H.setEnableCalls == 0,
+        "TB10a 多人工具列含分享下拉鈕、所有鈕同一個 y 且順序在重做與清除全部之間")
+    b.share.drawnRects, b.share.drawnTexts = {}, {}
+    b.share:render()
+    check(#b.share.drawnTexts == 1 and b.share.drawnTexts[1].text == "UI_MinidoracatMiniMap_SketchSharePrivate"
+        and #b.share.drawnRects == 4,
+        "TB10b 分享下拉鈕畫出標題與 4 行手繪倒三角")
+    H.menus = {}
+    b.share.onmousedown(bar)
+    b.share.onclick(bar, b.share)
+    local sm = H.menus[1]
+    check(sm ~= nil and #sm.options == 2 and sm.options[1].checkMark == true and sm.options[2].checkMark == false,
+        "TB10c 點擊分享鈕開下拉選單，私人已打勾")
+    bar:prerender()
+    check(bar._shareMenuOpen == true, "TB10d 選單開著時 barPrerender 偵測到 _shareMenuOpen")
+    -- 模擬再點分享鈕：原版先收起選單，再進 onmousedown → onclick，不得立刻彈開
+    sm:setVisible(false)
+    b.share.onmousedown(bar)
+    b.share.onclick(bar, b.share)
+    check(#H.menus == 1, "TB10e 再點分享鈕收起後不立刻重開")
+    -- 選「陣營與安全屋」後狀態與標題切換
+    sm.options[2].onSelect(sm.options[2].target, sm.options[2].param1)
+    bar:prerender()
+    check(tool.prefs.share == true and b.share.title == "UI_MinidoracatMiniMap_SketchShareGroup",
+        "TB10f 下拉選擇陣營與安全屋後切換分享狀態與標題")
+    -- 再次開啟下拉：陣營項打勾
+    b.share.onmousedown(bar)
+    b.share.onclick(bar, b.share)
+    local sm2 = H.menus[2]
+    check(sm2 ~= nil and sm2.options[1].checkMark == false and sm2.options[2].checkMark == true,
+        "TB10g 再次開啟下拉時陣營項打勾")
+    -- 分享被伺服器停用時按鈕停用、帶原因 tooltip、不開選單
+    shareAvail, shareWhy = false, "UI_MinidoracatMiniMap_SketchShareWhy_disabled"
+    bar:prerender()
+    check(b.share.enable == false and b.share.tooltip == shareWhy and ST.openShareMenu(tool, b.share) == nil,
+        "TB10h 分享不可用時停用並顯示原因、不開選單")
+    -- 還原單機狀態給後續測試
+    H.clientFlag = false
+    Core.sketchShareAvailable = nil
+    sym:setCurrentTool(nil)
+    Core.sketchToolStart(0)
+    tool = Core.sketchToolOf(map)
     tool:setMode("pen")
+    tool:setColor(1)
+    tool:setWidth(2)
+
+    -- TB11：地圖窄到一列放不下（1280 寬的長語言多人、分割畫面）→ 筆只畫色塊、換列，每顆鈕都在工具列與地圖內
+    local wideW = map.width
+    map.width = 1400
+    H.clientFlag = true
+    Core.sketchShareAvailable = function() return true, nil end
+    sym:setCurrentTool(nil)
+    Core.sketchToolStart(0)
+    tool = Core.sketchToolOf(map)
+    bar, b = tool.bar, tool.bar.btns
+    local inside, rows = true, {}
+    for _, el in ipairs(bar.kids) do
+        if el.x < 0 or el.x + el.width > bar.width then inside = false end
+        rows[el.y] = true
+    end
+    local nRows = 0
+    for _ in pairs(rows) do nRows = nRows + 1 end
+    check(b.color[1].compact == true and b.color[1].width < 60 and b.exit ~= nil and b.share ~= nil,
+        "TB11a 放不下時重排成精簡版：筆只畫色塊")
+    check(inside and nRows >= 2 and bar.width <= map.width - 20 and bar.x >= 0
+        and bar.height > b.exit.y + b.exit.height,
+        "TB11b 精簡後仍放不下就換列：每顆鈕都在工具列內、工具列不超出地圖、說明行在最後一列之下")
+    bar:prerender()
+    check(b.color[1].tooltip == "UI_MinidoracatMiniMap_SketchColor1", "TB11c 精簡版的筆名放在 tooltip")
+
+    -- TB12：說明比工具列寬（720p 大字級長語言）→ 換行，每行都在工具列內，工具列照較多行的那種說明留高
+    local oldGetText = getText
+    local longHint = string.rep("Lorem ipsum dolor ", 14)
+    getText = function(k, ...)
+        if k == "UI_MinidoracatMiniMap_SketchHint" then return longHint end
+        return oldGetText(k, ...)
+    end
+    map.width = 600
+    sym:setCurrentTool(nil)
+    Core.sketchToolStart(0)
+    tool = Core.sketchToolOf(map)
+    bar = tool.bar
+    bar:prerender()
+    bar.drawnTexts = {}
+    bar:render()
+    local linesIn, joined = true, {}
+    for _, d in ipairs(bar.drawnTexts) do
+        if d.x < 0 or d.x + #d.text * 7 > bar.width then linesIn = false end
+        joined[#joined + 1] = d.text
+    end
+    local last = bar.drawnTexts[#bar.drawnTexts]
+    check(#bar.drawnTexts >= 2 and linesIn and bar.width <= map.width - 20
+        and table.concat(joined, " ") == longHint
+        and last.y + bar.fontH <= bar.height,
+        "TB12 說明太寬時換行：每行在工具列內、字不丟、工具列高度包得住最後一行")
+    getText = oldGetText
+    map.width = wideW
+    H.clientFlag = false
+    Core.sketchShareAvailable = nil
+    sym:setCurrentTool(nil)
+    Core.sketchToolStart(0)
+    tool = Core.sketchToolOf(map)
+    tool:setMode("pen")
+    tool:setColor(1)
+    tool:setWidth(2)
 end
 
 -- 500 點自動接成下一筆，不中斷

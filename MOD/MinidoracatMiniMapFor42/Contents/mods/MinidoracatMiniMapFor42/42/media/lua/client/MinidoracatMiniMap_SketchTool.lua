@@ -37,6 +37,9 @@ local function SK() return Core.Sketch end
 function ST.say(pn, key, ...)
     if Core.navMessage then Core.navMessage(pn or 0, getText(key, ...), false) end
 end
+function ST.sayGood(pn, key, ...)
+    if Core.navMessage then Core.navMessage(pn or 0, getText(key, ...), true) end
+end
 -- 資料層拒絕的原因 → 提示（noplayer／empty 不說）
 function ST.sayWhy(pn, why)
     local C = MinidoracatMiniMapSketchCodec
@@ -195,6 +198,7 @@ function Tool:clearAll()
     local op = ST.newOp()
     ST.opMerge(op, rem, n, {}, 0)
     self:pushOp(op)
+    ST.sayGood(self.pn, "UI_MinidoracatMiniMap_SketchCleared")
     return true
 end
 
@@ -429,7 +433,7 @@ end
 
 function Tool:activate()
     self:refreshInv()
-    local ok, err = pcall(ST.makeBar, self)
+    local ok, err = pcall(ST.makeBar, self, false)
     if not ok then print("[MinidoracatMiniMap] sketch tool bar failed: " .. tostring(err)) end
 end
 
@@ -438,6 +442,9 @@ function Tool:deactivate()
     self.padDown, self.rdrag = false, nil
     self:finishStroke()
     if self.bar then
+        if ST.isShareMenuOpen(self.bar) and self.bar._shareMenu.setVisible then
+            self.bar._shareMenu:setVisible(false)
+        end
         self.bar:setVisible(false)
         if self.bar.parent then self.bar.parent:removeChild(self.bar) end
         self.bar = nil
@@ -455,6 +462,15 @@ function Tool:setColor(c)
     if self.inv and self.inv.have[c] then self.prefs.c = c end
 end
 function Tool:setWidth(w) self.prefs.w = w end
+function Tool:setShare(on)
+    if on then
+        if Core.sketchShareAvailable and Core.sketchShareAvailable(self.pn) == true then
+            self.prefs.share = true
+        end
+    else
+        self.prefs.share = false
+    end
+end
 function Tool:toggleShare()
     if Core.sketchShareAvailable and Core.sketchShareAvailable(self.pn) == true then
         self.prefs.share = not self.prefs.share
@@ -462,132 +478,458 @@ function Tool:toggleShare()
 end
 
 --------------------------------------------------------------------------------
--- 工具列（地圖上方置中）：模式、五色、粗細／復原、重做、清除全部、分享（多人）、離開／兩行操作提示
+-- 工具列（地圖上方置中，單列）：模式｜五支筆（含名稱與鎖頭）｜細中粗｜復原／重做｜分享下拉（多人）｜清除全部（紅）｜離開
+-- 下方僅顯示目前輸入裝置的一行操作說明（Tool:isJoypad）。
 --------------------------------------------------------------------------------
--- 工具列配色表只讀、不改：不用 ISButton:setEnable——它就地改寫 backgroundColor／borderColor 表（ISButton.lua:416-438），
--- 共用的 ON 表會被改成別顆的底色（2026-11-08 sketch-sp 實機：換到橡皮擦後所有選中的鈕都變黑），停用時底色也被塗黑、
--- 看不出是哪個顏色。這裡只設 btn.enable（停用時字變灰，ISButton.lua:250-257），顏色鈕自己換暗色表
-local ON = { r = 0.29, g = 0.42, b = 0.56, a = 1 }
-local OFF = { r = 0, g = 0, b = 0, a = 1 }
-local SEL = { r = 1, g = 1, b = 1, a = 1 }
-local UNSEL = { r = 0.4, g = 0.4, b = 0.4, a = 1 }
-local NOPEN = { r = 0.7, g = 0.1, b = 0.1, a = 0.7 }
-local function setOn(btn, on)
-    btn.backgroundColor = on and ON or OFF
+-- 工具列配色表全部唯讀、不改：不用 ISButton:setEnable——它就地改寫 backgroundColor／borderColor 表（ISButton.lua:416-438），
+-- 共用的配色表會被改成別顆的底色（2026-11-08 sketch-sp 實機：換到橡皮擦後所有選中的鈕都變黑），停用時底色也被塗黑、
+-- 看不出是哪個顏色。這裡只設 btn.enable（停用時字變灰，ISButton.lua:250-257），色表由模組直接換唯讀參照
+ST.COLORS = {
+    BAR_BG        = { r = 0.04, g = 0.04, b = 0.04, a = 0.92 },
+    BAR_BORDER    = { r = 0.40, g = 0.40, b = 0.40, a = 1.0 },
+    ON_BG         = { r = 0.14, g = 0.14, b = 0.14, a = 1.0 },
+    OFF_BG        = { r = 0.00, g = 0.00, b = 0.00, a = 1.0 },
+    HOVER_BG      = { r = 0.12, g = 0.12, b = 0.12, a = 1.0 },
+    DIS_BG        = { r = 0.04, g = 0.04, b = 0.04, a = 0.55 },
+    BORDER        = { r = 0.40, g = 0.40, b = 0.40, a = 1.0 },
+    BORDER_DIS    = { r = 0.25, g = 0.25, b = 0.25, a = 0.65 },
+    ACCENT        = { r = 1.00, g = 0.85, b = 0.40, a = 1.0 },
+    TEXT          = { r = 1.00, g = 1.00, b = 1.00, a = 1.0 },
+    TEXT_MUTED    = { r = 0.62, g = 0.62, b = 0.62, a = 1.0 },
+    TEXT_DIS      = { r = 0.40, g = 0.40, b = 0.40, a = 1.0 },
+    DANGER_BG     = { r = 0.15, g = 0.02, b = 0.02, a = 1.0 },
+    DANGER_HOVER  = { r = 0.28, g = 0.06, b = 0.06, a = 1.0 },
+    DANGER_BORDER = { r = 0.90, g = 0.35, b = 0.30, a = 1.0 },
+    DANGER_TEXT   = { r = 0.90, g = 0.35, b = 0.30, a = 1.0 },
+    DANGER_DIS_BG = { r = 0.10, g = 0.02, b = 0.02, a = 0.55 },
+    DANGER_DIS_BD = { r = 0.45, g = 0.20, b = 0.18, a = 0.60 },
+}
+
+-- 降飽和＋降透明度的停用筆色（保留色相辨識度，無鎖頭貼圖時也能看出停用與原色）
+function ST.desatColor(c)
+    local lum = c.r * 0.299 + c.g * 0.587 + c.b * 0.114
+    local hasHue = math.max(c.r, c.g, c.b) - math.min(c.r, c.g, c.b) > 0.05
+    return {
+        r = c.r * 0.75 + lum * 0.25,
+        g = c.g * 0.75 + lum * 0.25,
+        b = c.b * 0.75 + lum * 0.25,
+        a = hasHue and 0.60 or 0.50,
+    }
+end
+
+-- 動態取 UI 框架的圖示貼圖（lock／check）；框架缺席時回 nil（fail-soft）
+function ST.iconTex(name)
+    local UI = MinidoracatUI and MinidoracatUI.v1
+    if UI and UI.Icons and UI.Icons.get then
+        local tex = UI.Icons.get(name)
+        if tex then return tex end
+    end
+    local Skin = Core.Skin
+    if Skin and Skin.iconTexture then return Skin.iconTexture(name) end
+    return nil
+end
+
+function ST.applyBtnState(btn, ok)
+    local C = ST.COLORS
+    btn.enable = ok == true
+    btn.backgroundColor = ok and C.OFF_BG or C.DIS_BG
+    btn.backgroundColorMouseOver = ok and C.HOVER_BG or C.DIS_BG
+    btn.borderColor = ok and C.BORDER or C.BORDER_DIS
+    btn.textColor = C.TEXT
+end
+
+-- 7x4 階梯向下三角形（逐列 drawRect，不靠原版字型缺字的符號）
+function ST.drawDownArrow(el, x, y, c)
+    local a = c.a or 1
+    for i = 0, 3 do
+        el:drawRect(x + i, y + i, 7 - i * 2, 1, a, c.r, c.g, c.b)
+    end
+end
+
+function ST.renderModeBtn(self)
+    if ISButton and ISButton.render then ISButton.render(self) end
+    if self.selected then
+        local ac = ST.COLORS.ACCENT
+        self:drawRect(1, self.height - 2, self.width - 2, 2, ac.a, ac.r, ac.g, ac.b)
+    end
+end
+
+function ST.prerenderColorBtn(self)
+    if self.mouseOver and self.enable then
+        self:drawRect(0, 0, self.width, self.height, 0.10, 1, 1, 1)
+    end
+    if self.updateTooltip then self:updateTooltip() end
+end
+
+function ST.renderColorBtn(self)
+    local s = self.swatchS
+    local sx = math.floor((self.width - s) / 2)
+    local sy = self.swatchY or 0
+    local bg = self.backgroundColor
+    self:drawRect(sx, sy, s, s, bg.a, bg.r, bg.g, bg.b)
+    local bd = self.borderColor
+    self:drawRectBorder(sx, sy, s, s, bd.a, bd.r, bd.g, bd.b)
+    if self.selected and not self.locked then
+        self:drawRectBorder(sx - 1, sy - 1, s + 2, s + 2, bd.a, bd.r, bd.g, bd.b)
+        local ck = ST.iconTex("check")
+        if ck and self.drawTextureScaled then
+            local isz = math.max(10, s - 6)
+            local ix = sx + math.floor((s - isz) / 2)
+            local iy = sy + math.floor((s - isz) / 2)
+            self:drawTextureScaled(ck, ix, iy, isz, isz, 1, 1, 1, 1)
+        end
+    elseif self.locked then
+        local lk = self.lockTex
+        if lk and self.drawTextureScaled then
+            local isz = math.max(10, s - 6)
+            local ix = sx + math.floor((s - isz) / 2)
+            local iy = sy + math.floor((s - isz) / 2)
+            self:drawTextureScaled(lk, ix, iy, isz, isz, 0.9, 1, 1, 1)
+        end
+    end
+    local C = ST.COLORS
+    local tc = self.locked and C.TEXT_DIS or (self.selected and C.ACCENT or C.TEXT)
+    if self.compact then return end
+    local tx = math.floor((self.width - self.penNameW) / 2)
+    self:drawText(self.penName, tx, sy + s + 2, tc.r, tc.g, tc.b, tc.a, UIFont.Small)
+end
+
+function ST.renderShareBtn(self)
+    local title = self.title or ""
+    local tm = getTextManager()
+    local tw = tm:MeasureStringX(UIFont.Small, title)
+    local th = tm:getFontHeight(UIFont.Small)
+    local arrowArea = 14
+    local tx = math.max(6, math.floor((self.width - arrowArea - tw) / 2))
+    local ty = math.floor((self.height - th) / 2)
+    if self.enable then
+        local tc = self.textColor or ST.COLORS.TEXT
+        self:drawText(title, tx, ty, tc.r, tc.g, tc.b, tc.a or 1, UIFont.Small)
+    else
+        self:drawText(title, tx, ty, 0.3, 0.3, 0.3, 1, UIFont.Small)
+    end
+    local ax = self.width - 11
+    local ay = math.floor((self.height - 4) / 2)
+    local ac = self.enable and ST.COLORS.TEXT_MUTED or ST.COLORS.TEXT_DIS
+    ST.drawDownArrow(self, ax, ay, ac)
 end
 
 function ST.shareTitle(on)
     return getText(on and "UI_MinidoracatMiniMap_SketchShareGroup" or "UI_MinidoracatMiniMap_SketchSharePrivate")
 end
 
+function ST.shareMenuPick(tool, on)
+    tool:setShare(on)
+end
+
+function ST.isShareMenuOpen(bar)
+    local m = bar and bar._shareMenu
+    if not (m and m.isVisible and m:isVisible()) then return false end
+    local opts = m.options
+    local o1 = opts and opts[1]
+    return o1 ~= nil and o1.onSelect == ST.shareMenuPick
+end
+
+function ST.openShareMenu(tool, btn)
+    local pn = tool.pn or 0
+    local avail = Core.sketchShareAvailable and Core.sketchShareAvailable(pn) == true
+    if not avail then return nil end
+    if not (ISContextMenu and ISContextMenu.get) then
+        tool:toggleShare()
+        return nil
+    end
+    local bar = tool.bar
+    local ax = btn.getAbsoluteX and btn:getAbsoluteX() or ((bar and bar.x or 0) + btn.x)
+    local ay = btn.getAbsoluteY and btn:getAbsoluteY() or ((bar and bar.y or 0) + btn.y)
+    local menu = ISContextMenu.get(pn, ax, ay + btn.height)
+    if not menu then return nil end
+    menu.origin = bar or tool.mapUI
+    local curOn = tool.prefs.share == true
+    local optPriv = menu:addOption(ST.shareTitle(false), tool, ST.shareMenuPick, false)
+    local optGroup = menu:addOption(ST.shareTitle(true), tool, ST.shareMenuPick, true)
+    if menu.setOptionChecked then
+        menu:setOptionChecked(optPriv, not curOn)
+        menu:setOptionChecked(optGroup, curOn)
+    end
+    if getPlayerScreenLeft and getPlayerScreenWidth and getPlayerScreenTop and getPlayerScreenHeight then
+        local left, top = getPlayerScreenLeft(pn), getPlayerScreenTop(pn)
+        local sw, sh = getPlayerScreenWidth(pn), getPlayerScreenHeight(pn)
+        local mw, mh = menu.width or 0, menu.height or 0
+        local x = math.max(left, math.min(ax, left + sw - mw))
+        local y = ay + btn.height
+        if y + mh > top + sh then y = math.max(top, ay - mh) end
+        menu.requestX, menu.requestY = x, y
+        if menu.setSlideGoalX then menu:setSlideGoalX(x, x) end
+        if menu.setSlideGoalY then menu:setSlideGoalY(y, y) end
+    end
+    if bar then bar._shareMenu = menu end
+    return menu
+end
+
+-- 原生選單在滑鼠按下時先由 onMouseDownOutside 收起，放開再點若不擋會「收起又彈開」（engine-ui.md）
+function ST.onShareBtnMouseDown(bar)
+    bar._shareMenuSkip = bar._shareMenuOpen == true
+end
+
+function ST.onShareBtnClick(bar, btn)
+    local skip = bar._shareMenuSkip
+    bar._shareMenuSkip = nil
+    if skip then return end
+    ST.openShareMenu(bar.tool, btn)
+end
+
+-- 依目前輸入裝置只回傳一行操作說明
+function ST.barHints(tool)
+    if tool:isJoypad() then
+        return { getText("UI_MinidoracatMiniMap_SketchHintPad") }
+    end
+    return { getText("UI_MinidoracatMiniMap_SketchHint") }
+end
+
+-- 說明比工具列寬（工具列被夾到地圖寬、大字級長語言）時按字寬換行，空白處優先；不截字
+function ST.wrapHint(text, maxW)
+    local tm = getTextManager()
+    local out, rest = {}, text or ""
+    while rest ~= "" do
+        if maxW <= 0 or tm:MeasureStringX(UIFont.Small, rest) <= maxW then
+            out[#out + 1] = rest
+            break
+        end
+        local cut = 1
+        for i = 2, #rest do
+            if tm:MeasureStringX(UIFont.Small, rest:sub(1, i)) > maxW then break end
+            cut = i
+        end
+        for i = cut + 1, 2, -1 do
+            if rest:sub(i, i) == " " then
+                cut = i - 1
+                break
+            end
+        end
+        out[#out + 1] = rest:sub(1, cut)
+        rest = rest:sub(cut + 1):match("^%s*(.*)$")
+    end
+    return out
+end
+
+function ST.syncBarHint(bar)
+    local pad = bar.tool:isJoypad() == true
+    if bar._lastPad == pad and bar.hints then return end
+    bar._lastPad = pad
+    bar.hints = ST.barHints(bar.tool)
+    bar.hintLines = ST.wrapHint(bar.hints[1], bar.hintTextW or 0)
+    bar._hintW = {}
+    for i = 1, #bar.hintLines do
+        bar._hintW[i] = getTextManager():MeasureStringX(UIFont.Small, bar.hintLines[i])
+    end
+end
+
+function ST.renderBar(self)
+    local lines = self.hintLines
+    if not lines then return end
+    local tc = ST.COLORS.TEXT_MUTED
+    for i = 1, #lines do
+        local hx = math.max(10, math.floor((self.width - (self._hintW[i] or 0)) / 2))
+        self:drawText(lines[i], hx, self.hintY + (i - 1) * (self.fontH or 0), tc.r, tc.g, tc.b, tc.a, UIFont.Small)
+    end
+end
+
 local function barPrerender(self)
-    ISPanel.prerender(self)
+    local C = ST.COLORS
+    local Skin = Core.Skin
+    if Skin and Skin.fill and Skin.border then
+        Skin.fill(self, 0, 0, self.width, self.height, C.BAR_BG)
+        Skin.border(self, 0, 0, self.width, self.height, C.BAR_BORDER)
+    else
+        ISPanel.prerender(self)
+    end
+    ST.syncBarHint(self)
     local tool = self.tool
     local P, inv = tool.prefs, tool.inv or tool:refreshInv()
     local b = self.btns
     for mode, btn in pairs(b.mode) do
-        setOn(btn, P.mode == mode)
-        local ok = mode == "erase" and inv.canErase or (mode ~= "erase" and inv.canWrite)
-        btn.enable = ok == true
+        local on = P.mode == mode
+        local ok = (mode == "erase" and inv.canErase or (mode ~= "erase" and inv.canWrite)) == true
+        btn.enable = ok
+        btn.selected = on and ok
+        btn.backgroundColor = not ok and C.DIS_BG or (on and C.ON_BG or C.OFF_BG)
+        btn.backgroundColorMouseOver = ok and C.HOVER_BG or C.DIS_BG
+        btn.borderColor = ok and C.BORDER or C.BORDER_DIS
+        btn.textColor = on and C.TEXT or C.TEXT_MUTED
         btn.tooltip = not ok and getText(mode == "erase" and "Tooltip_Map_CantErase"
             or "UI_MinidoracatMiniMap_SketchNeedPen") or nil
     end
+    local lockTex = ST.iconTex("lock")
     for i = 1, #b.color do
         local btn = b.color[i]
         local have = inv.have[i] == true
         btn.enable = have
+        btn.locked = not have
+        btn.lockTex = not have and lockTex or nil
+        btn.selected = have and P.c == i
         btn.backgroundColor = have and btn.full or btn.dim
         btn.backgroundColorMouseOver = btn.backgroundColor
-        btn.tooltip = not have and getText(ST.COLOR_TIPS[i]) or nil
-        btn.borderColor = not have and NOPEN or (P.c == i and SEL or UNSEL)
+        btn.tooltip = not have and getText(ST.COLOR_TIPS[i]) or (btn.compact and btn.penName or nil)
+        btn.borderColor = not have and C.BORDER_DIS or (P.c == i and C.ACCENT or C.BORDER)
     end
-    for i = 1, #b.width do setOn(b.width[i], P.w == i) end
-    b.undo.enable = #tool.undoStack > 0
-    b.redo.enable = #tool.redoStack > 0
-    local slot = Core.Sketch.slots[tool.pn]
-    b.clear.enable = slot ~= nil and slot.store ~= nil and slot.store.count > 0 and inv.canErase == true
-    b.clear.tooltip = not inv.canErase and getText("Tooltip_Map_CantErase") or nil
+    for i = 1, #b.width do
+        local btn = b.width[i]
+        local on = P.w == i
+        btn.selected = on
+        btn.backgroundColor = on and C.ON_BG or C.OFF_BG
+        btn.backgroundColorMouseOver = C.HOVER_BG
+        btn.borderColor = on and C.ACCENT or C.BORDER
+        btn.textColor = on and C.ACCENT or C.TEXT_MUTED
+    end
+    ST.applyBtnState(b.undo, #tool.undoStack > 0)
+    ST.applyBtnState(b.redo, #tool.redoStack > 0)
     if b.share then
         local avail, whyKey = false, nil
         if Core.sketchShareAvailable then avail, whyKey = Core.sketchShareAvailable(tool.pn) end
-        local on = P.share and avail == true
+        local ok = avail == true
+        local on = P.share and ok
         b.share:setTitle(ST.shareTitle(on))
-        setOn(b.share, on)
-        b.share.enable = avail == true
-        b.share.tooltip = avail ~= true and whyKey and getText(whyKey) or getText("UI_MinidoracatMiniMap_SketchShare_tooltip")
+        b.share.enable = ok
+        b.share.selected = on
+        b.share.backgroundColor = not ok and C.DIS_BG or (on and C.ON_BG or C.OFF_BG)
+        b.share.backgroundColorMouseOver = ok and C.HOVER_BG or C.DIS_BG
+        b.share.borderColor = not ok and C.BORDER_DIS or (on and C.ACCENT or C.BORDER)
+        b.share.textColor = on and C.ACCENT or C.TEXT
+        b.share.tooltip = not ok and whyKey and getText(whyKey) or getText("UI_MinidoracatMiniMap_SketchShare_tooltip")
+        self._shareMenuOpen = ST.isShareMenuOpen(self)
     end
-    local x = (self.parent.width - self.width) / 2
-    if self.x ~= x then self:setX(x - x % 1) end
+    local slot = Core.Sketch.slots[tool.pn]
+    local canClear = slot ~= nil and slot.store ~= nil and slot.store.count > 0 and inv.canErase == true
+    b.clear.enable = canClear
+    b.clear.backgroundColor = canClear and C.DANGER_BG or C.DANGER_DIS_BG
+    b.clear.backgroundColorMouseOver = canClear and C.DANGER_HOVER or C.DANGER_DIS_BG
+    b.clear.borderColor = canClear and C.DANGER_BORDER or C.DANGER_DIS_BD
+    b.clear.textColor = C.DANGER_TEXT
+    b.clear.tooltip = not inv.canErase and getText("Tooltip_Map_CantErase") or nil
+    local x = math.floor((self.parent.width - self.width) / 2)
+    if self.x ~= x then self:setX(x) end
 end
 
-function ST.makeBar(tool)
+-- compact：第一次排完超出地圖寬時重排一次，五支筆只畫色塊（筆名改放 tooltip）；
+-- 仍放不下的按鈕換到下一列（1280 寬的長語言多人、分割畫面）
+function ST.makeBar(tool, compact)
     local map = tool.mapUI
     local tm = getTextManager()
     local fh = tm:getFontHeight(UIFont.Small)
-    local bh = fh + 6
-    local pad, gap = 6, 4
+    local bh = fh + 10
+    local pad, btnY, gap, groupGap = 10, 8, 4, 12
+    local C = ST.COLORS
     local bar = ISPanel:new(0, 10, 100, 100)
     bar:initialise()
-    bar.backgroundColor = { r = 0.07, g = 0.07, b = 0.07, a = 0.92 }
-    bar.borderColor = { r = 0.27, g = 0.27, b = 0.27, a = 1 }
+    bar.backgroundColor = C.BAR_BG
+    bar.borderColor = C.BAR_BORDER
     bar.tool = tool
     local btns = { mode = {}, color = {}, width = {} }
     bar.btns = btns
-    local x, y, rowW = pad, pad, 0
-    local function add(label, fn, w)
+    local allBtns = {}
+    local x, rowW, lastRight = pad, 0, pad
+    local maxRight = map.width - 20 - pad
+    local rowTop, rowMaxH, wrapped = btnY, 0, false
+    local function add(label, fn, w, h, stepGap)
         w = w or (tm:MeasureStringX(UIFont.Small, label) + 16)
-        local b = ISButton:new(x, y, w, bh, label, bar, fn)
+        h = h or bh
+        if x > pad and x + w > maxRight then
+            rowTop, x, rowMaxH, wrapped = rowTop + rowMaxH + 6, pad, 0, true
+        end
+        local b = ISButton:new(x, rowTop, w, h, label, bar, fn)
         b:initialise()
         bar:addChild(b)
-        x = x + w + gap
-        if x > rowW then rowW = x end
+        allBtns[#allBtns + 1] = b
+        local right = x + w
+        if right > rowW then rowW = right end
+        if h > rowMaxH then rowMaxH = h end
+        lastRight = right
+        x = right + (stepGap or gap)
         return b
     end
-    local function space() x = x + 8 end
+    local function space() x = lastRight + groupGap end
+    -- 1. 筆／直線／橡皮擦（分段樣式）
     for _, mode in ipairs({ "pen", "line", "erase" }) do
-        btns.mode[mode] = add(getText(ST.MODE_KEYS[mode]), function() tool:setMode(mode) end)
+        local b = add(getText(ST.MODE_KEYS[mode]), function() tool:setMode(mode) end, nil, bh, 0)
+        b.render = ST.renderModeBtn
+        btns.mode[mode] = b
     end
     space()
+    -- 2. 五支筆（上方色塊＋下方筆名 SketchColor1..5，沒有的筆降飽和＋停用＋鎖頭）
     local colors = Core.Sketch.COLORS
+    local swatchS = math.max(18, bh - 4)
+    local swatchY = math.floor((bh - swatchS) / 2)
+    local colH = compact and bh or swatchY + swatchS + 2 + fh
     for i = 1, #colors do
-        local b = add("", function() tool:setColor(i) end, bh)
+        local name = getText("UI_MinidoracatMiniMap_SketchColor" .. i)
+        local nw = tm:MeasureStringX(UIFont.Small, name)
+        local cw = compact and swatchS + 8 or math.max(swatchS + 8, nw + 4)
+        local b = add("", function() tool:setColor(i) end, cw, colH, 6)
         local c = colors[i]
-        -- 身上沒有這支筆：同一色、透明度 0.35（看得出是哪色、又明顯是停用），框線換成原版停用的紅框
-        b.full, b.dim = { r = c.r, g = c.g, b = c.b, a = 1 }, { r = c.r, g = c.g, b = c.b, a = 0.35 }
+        b.full = { r = c.r, g = c.g, b = c.b, a = 1 }
+        b.dim = ST.desatColor(c)
         b.backgroundColor, b.backgroundColorMouseOver = b.full, b.full
+        b.borderColor = C.BORDER
+        b.penName, b.penNameW, b.compact = name, nw, compact
+        b.swatchS, b.swatchY = swatchS, swatchY
+        b.locked, b.selected = false, false
+        b.prerender = ST.prerenderColorBtn
+        b.render = ST.renderColorBtn
         btns.color[i] = b
     end
     space()
-    for i = 1, 3 do btns.width[i] = add(getText(ST.WIDTH_KEYS[i]), function() tool:setWidth(i) end) end
-    x, y = pad, y + bh + gap
-    btns.undo = add(getText("UI_MinidoracatMiniMap_SketchUndo"), function() tool:undo() end)
-    btns.redo = add(getText("UI_MinidoracatMiniMap_SketchRedo"), function() tool:redo() end)
-    btns.clear = add(getText("UI_MinidoracatMiniMap_SketchClear"), function() tool:clearAll() end)
+    -- 3. 細／中／粗
+    for i = 1, 3 do
+        local b = add(getText(ST.WIDTH_KEYS[i]), function() tool:setWidth(i) end, nil, nil, nil)
+        b.render = ST.renderModeBtn
+        btns.width[i] = b
+    end
+    space()
+    -- 4. 復原／重做
+    btns.undo = add(getText("UI_MinidoracatMiniMap_SketchUndo"), function() tool:undo() end, nil, nil, nil)
+    btns.redo = add(getText("UI_MinidoracatMiniMap_SketchRedo"), function() tool:redo() end, nil, nil, nil)
+    -- 5. 分享（多人下拉）
     if isClient() then
-        local w = math.max(tm:MeasureStringX(UIFont.Small, ST.shareTitle(false)),
-            tm:MeasureStringX(UIFont.Small, ST.shareTitle(true))) + 16
-        btns.share = add(ST.shareTitle(false), function() tool:toggleShare() end, w)
+        space()
+        local sw = math.max(tm:MeasureStringX(UIFont.Small, ST.shareTitle(false)),
+            tm:MeasureStringX(UIFont.Small, ST.shareTitle(true))) + 16 + 14
+        local sb = add(ST.shareTitle(false), ST.onShareBtnClick, sw, nil, nil)
+        sb.onmousedown = ST.onShareBtnMouseDown
+        sb.render = ST.renderShareBtn
+        btns.share = sb
     end
-    btns.exit = add(getText("UI_MinidoracatMiniMap_SketchExit"), function() tool:exit() end)
-    btns.exit.borderColor = { r = 0.85, g = 0.71, b = 0.35, a = 1 }
-    local hints = { getText("UI_MinidoracatMiniMap_SketchHint"), getText("UI_MinidoracatMiniMap_SketchHintPad") }
-    local hintY = y + bh + gap + 2
-    local w = rowW + pad - gap
-    for k = 1, #hints do
-        local hw = tm:MeasureStringX(UIFont.Small, hints[k]) + pad * 2
-        if hw > w then w = hw end
-    end
+    space()
+    -- 6. 清除全部（紅色，可復原、不加確認）＋離開
+    btns.clear = add(getText("UI_MinidoracatMiniMap_SketchClear"), function() tool:clearAll() end, nil, nil, nil)
+    btns.clear.backgroundColor = C.DANGER_BG
+    btns.clear.backgroundColorMouseOver = C.DANGER_HOVER
+    btns.clear.borderColor = C.DANGER_BORDER
+    btns.clear.textColor = C.DANGER_TEXT
+    btns.exit = add(getText("UI_MinidoracatMiniMap_SketchExit"), function() tool:exit() end, nil, nil, nil)
+    ST.applyBtnState(btns.exit, true)
+    if wrapped and not compact then return ST.makeBar(tool, true) end
+
+    local hintY = rowTop + rowMaxH + 6
+    local contentW = rowW + pad
+    local hintKbd, hintPad = getText("UI_MinidoracatMiniMap_SketchHint"), getText("UI_MinidoracatMiniMap_SketchHintPad")
+    local hintKbdW = tm:MeasureStringX(UIFont.Small, hintKbd) + pad * 2
+    local hintPadW = tm:MeasureStringX(UIFont.Small, hintPad) + pad * 2
+    local w = math.max(contentW, hintKbdW, hintPadW)
     if w > map.width - 20 then w = map.width - 20 end
-    bar:setWidth(w)
-    bar:setHeight(hintY + #hints * (fh + 2) + 4)
-    bar:setX((map.width - w) / 2)
-    bar.hints, bar.hintY, bar.fontH = hints, hintY, fh
-    bar.prerender = barPrerender
-    function bar:render()
-        for k = 1, #self.hints do
-            self:drawText(self.hints[k], pad, self.hintY + (k - 1) * (self.fontH + 2), 0.9, 0.9, 0.9, 1, UIFont.Small)
-        end
+    -- 兩種說明照較多行的那種留高，切換輸入裝置時工具列不跳
+    bar.hintTextW = w - pad * 2
+    local hintN = math.max(#ST.wrapHint(hintKbd, bar.hintTextW), #ST.wrapHint(hintPad, bar.hintTextW), 1)
+    if w > contentW then
+        local shift = math.floor((w - contentW) / 2)
+        for k = 1, #allBtns do allBtns[k]:setX(allBtns[k].x + shift) end
     end
+    bar:setWidth(w)
+    bar:setHeight(hintY + fh * hintN + 8)
+    bar:setX(math.floor((map.width - w) / 2))
+    bar.hintY, bar.fontH = hintY, fh
+    ST.syncBarHint(bar)
+    bar.prerender = barPrerender
+    bar.render = ST.renderBar
     map:addChild(bar)
     tool.bar = bar
 end

@@ -81,7 +81,7 @@ function getText(key, ...)
     return table.concat(parts, "|", 1, #parts)
 end
 function getTextOrNull(key) return key end
-H.messages = {}
+H.messages, H.messageGoods = {}, {}
 UIFont = { Small = 1, Medium = 2 }
 function getTextManager()
     return { getFontHeight = function() return 15 end, MeasureStringX = function(_, _, s) return #s * 7 end }
@@ -201,7 +201,8 @@ end
 
 -- 最小 UI 假件（工具列、選單）
 local function element(x, y, w, h)
-    local e = { x = x, y = y, width = w, height = h, kids = {}, enabled = true }
+    local e = { x = x, y = y, width = w, height = h, kids = {}, enabled = true, visible = true,
+        drawnRects = {}, drawnBorders = {}, drawnTextures = {}, drawnTexts = {} }
     function e:initialise() end
     function e:addChild(c) c.parent = self; self.kids[#self.kids + 1] = c end
     function e:removeChild(c) c.parent = nil end
@@ -209,39 +210,70 @@ local function element(x, y, w, h)
     function e:setWidth(v) self.width = v end
     function e:setHeight(v) self.height = v end
     function e:setVisible(v) self.visible = v end
+    function e:isVisible() return self.visible ~= false end
+    function e:getAbsoluteX() return (self.parent and self.parent.getAbsoluteX and self.parent:getAbsoluteX() or 0) + (self.x or 0) end
+    function e:getAbsoluteY() return (self.parent and self.parent.getAbsoluteY and self.parent:getAbsoluteY() or 0) + (self.y or 0) end
     function e:setEnable(v) self.enabled = v end
     function e:setTitle(t) self.title = t end
-    function e:drawText() end
+    function e:drawRect(rx, ry, rw, rh, a, r, g, b)
+        self.drawnRects[#self.drawnRects + 1] = { x = rx, y = ry, w = rw, h = rh, a = a, r = r, g = g, b = b }
+    end
+    function e:drawRectBorder(rx, ry, rw, rh, a, r, g, b)
+        self.drawnBorders[#self.drawnBorders + 1] = { x = rx, y = ry, w = rw, h = rh, a = a, r = r, g = g, b = b }
+    end
+    function e:drawTextureScaled(tex, rx, ry, rw, rh, a, r, g, b)
+        self.drawnTextures[#self.drawnTextures + 1] = { tex = tex, x = rx, y = ry, w = rw, h = rh, a = a, r = r, g = g, b = b }
+    end
+    function e:drawText(text, rx, ry, r, g, b, a, font)
+        self.drawnTexts[#self.drawnTexts + 1] = { text = text, x = rx, y = ry, r = r, g = g, b = b, a = a, font = font }
+    end
     return e
 end
 ISPanel = { new = function(_, x, y, w, h) return element(x, y, w, h) end, prerender = function() end }
 -- setEnable 照原版就地改寫 backgroundColor／borderColor 表（ISButton.lua:416-438）：工具列不能靠它，
--- 否則共用的配色表會被改掉（2026-11-08 sketch-sp 實機）
-ISButton = { new = function(_, x, y, w, h, title, target, fn)
-    local b = element(x, y, w, h)
-    b.title, b.target, b.onclick, b.enable = title, target, fn, true
-    b.backgroundColor = { r = 0, g = 0, b = 0, a = 1 }
-    b.borderColor = { r = 0.7, g = 0.7, b = 0.7, a = 1 }
-    function b:setEnable(v)
-        self.enable = v
-        if not self.bgEnabled then
+-- 否則共用的配色表會被改掉（2026-11-08 sketch-sp 實機）。H.setEnableCalls 記呼叫次數供回歸斷言
+H.setEnableCalls = 0
+ISButton = {
+    new = function(_, x, y, w, h, title, target, fn)
+        local b = element(x, y, w, h)
+        b.title, b.target, b.onclick, b.enable = title, target, fn, true
+        b.backgroundColor = { r = 0, g = 0, b = 0, a = 1 }
+        b.backgroundColorMouseOver = { r = 0.3, g = 0.3, b = 0.3, a = 1 }
+        b.borderColor = { r = 0.7, g = 0.7, b = 0.7, a = 1 }
+        b.textColor = { r = 1, g = 1, b = 1, a = 1 }
+        function b:setEnable(v)
+            H.setEnableCalls = H.setEnableCalls + 1
+            self.enable = v
+            if not self.bgEnabled then
+                local c = self.backgroundColor
+                self.bgEnabled = { r = c.r, g = c.g, b = c.b, a = c.a }
+            end
+            local src = v and self.bgEnabled or { r = 0, g = 0, b = 0, a = 1 }
             local c = self.backgroundColor
-            self.bgEnabled = { r = c.r, g = c.g, b = c.b, a = c.a }
+            c.r, c.g, c.b, c.a = src.r, src.g, src.b, src.a
         end
-        local src = v and self.bgEnabled or { r = 0, g = 0, b = 0, a = 1 }
-        local c = self.backgroundColor
-        c.r, c.g, c.b, c.a = src.r, src.g, src.b, src.a
-    end
-    return b
-end }
+        return b
+    end,
+    render = function(self)
+        if self.title and self.title ~= "" then
+            local c = self.enable and (self.textColor or { r = 1, g = 1, b = 1, a = 1 }) or { r = 0.3, g = 0.3, b = 0.3, a = 1 }
+            self:drawText(self.title, 0, 0, c.r, c.g, c.b, c.a or 1, UIFont.Small)
+        end
+    end,
+}
 H.menus = {}
-ISContextMenu = { get = function()
-    local m = { options = {} }
+ISContextMenu = { get = function(_, x, y)
+    local m = { options = {}, visible = true, x = x or 0, y = y or 0, width = 180, height = 50 }
     function m:addOption(name, target, fn, a, b)
-        local o = { name = name, target = target, fn = fn, a = a, b = b }
+        local o = { name = name, target = target, fn = fn, onSelect = fn, a = a, b = b, param1 = a, param2 = b }
         self.options[#self.options + 1] = o
         return o
     end
+    function m:setOptionChecked(opt, checked) opt.checkMark = checked == true end
+    function m:isVisible() return self.visible == true end
+    function m:setVisible(v) self.visible = v == true end
+    function m:setSlideGoalX(gx) self.slideX = gx end
+    function m:setSlideGoalY(gy) self.slideY = gy end
     H.menus[#H.menus + 1] = m
     return m
 end }
@@ -288,7 +320,10 @@ function H.boot(o)
         f.p0x, f.p0y, f.sxx, f.sxy, f.syx, f.syy = Core.deriveAffine(api, f.acx, f.acy)
         return f
     end
-    Core.navMessage = function(pn, text) H.messages[#H.messages + 1] = text end
+    Core.navMessage = function(pn, text, good)
+        H.messages[#H.messages + 1] = text
+        H.messageGoods[#H.messageGoods + 1] = good
+    end
     MinidoracatMiniMapRoadCodec, MinidoracatMiniMapSketchCodec = nil, nil
     H.load(H.LUA .. "shared/MinidoracatMiniMap_RoadCodec.lua")
     H.load(H.LUA .. "shared/MinidoracatMiniMap_SketchCodec.lua")

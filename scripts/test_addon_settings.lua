@@ -1,4 +1,4 @@
--- MiniMap addon client-settings API（registerSettingsSection v1–v5）與設定視窗擴充分類的離線回歸：
+-- MiniMap addon client-settings API（registerSettingsSection v1–v6）與設定視窗擴充分類的離線回歸：
 -- 前半抽 registry 區段驗正規化；後半以真框架＋真 _Settings 驗分組排序、圖層區塊、控制項與重設。
 local sourcePath = arg[1]
     or "MOD/MinidoracatMiniMapFor42/Contents/mods/MinidoracatMiniMapFor42/42/media/lua/client/MinidoracatMiniMap_Settings.lua"
@@ -50,7 +50,7 @@ assert(registryChunk, registryErr)
 local registry = registryChunk()
 local api = registry.api
 
-checkEq(api.settingsApiVersion, 5, "settings API version")
+checkEq(api.settingsApiVersion, 6, "settings API version")
 check(not api.registerSettingsSection(nil, {}), "nil owner rejected")
 check(not api.registerSettingsSection("A", {}), "missing label rejected")
 check(not api.registerSettingsSection("A", { label = "UI_A", ticks = {
@@ -302,9 +302,61 @@ check(lb.size == 20 and lb.show.mini and not lb.show.world and lb.names.mini == 
     "layer flags copied with missing flags defaulting to true")
 local lc = registry.layerCalls[#registry.layerCalls]
 check(lc.owner == "OwnerV" and lc.layers == v5.addon.layers, "layers handed to the marker layer registry")
+-- v5 spec 正規化結果與 v5 逐欄相同：沒有 blocks、各項沒有 block
+local v5keys = {}
+for k in pairs(v5.addon) do v5keys[#v5keys + 1] = k end
+table.sort(v5keys)
+checkEq(table.concat(v5keys, ","), "actions,combos,group,icon,label,layers,order,sliders,ticks",
+    "v5 spec normalizes to the same fields (no blocks)")
+local tickKeys = {}
+for k in pairs(v5.addon.ticks[1]) do tickKeys[#tickKeys + 1] = k end
+table.sort(tickKeys)
+checkEq(table.concat(tickKeys, ","), "get,label,set", "v5 tick normalizes without a block field")
 api.registerSettingsSection("OwnerV", { label = "UI_V5", group = "other" })
 check(v5.group == "addon" and v5.icon == "plug" and #registry.layerCalls[#registry.layerCalls].layers == 0,
     "unknown group falls back to addon; re-registration clears icon and layers")
+
+-- v6：blocks（1～8 個非空字串）＋各項 block（1..#blocks 的整數；沒帶 blocks 時不得帶 block）
+local function tick6(block) return { label = "UI_T", get = function() return true end, set = function() end, block = block } end
+local nineBlocks = {}
+for i = 1, 9 do nineBlocks[i] = "UI_B" .. i end
+local badV6 = {
+    { { blocks = "x" }, "non-table blocks" },
+    { { blocks = {} }, "empty blocks" },
+    { { blocks = nineBlocks }, "9 blocks" },
+    { { blocks = { "UI_B", 1 } }, "non-string block title" },
+    { { blocks = { "" } }, "empty block title" },
+    { { ticks = { tick6(1) } }, "block without blocks" },
+    { { blocks = { "UI_B" }, ticks = { tick6(0) } }, "block 0" },
+    { { blocks = { "UI_B" }, ticks = { tick6(2) } }, "block past #blocks" },
+    { { blocks = { "UI_B" }, ticks = { tick6(1.5) } }, "fractional block" },
+    { { blocks = { "UI_B" }, ticks = { tick6("1") } }, "string block" },
+    { { blocks = { "UI_B" }, ticks = { tick6(0 / 0) } }, "NaN block" },
+    { { blocks = { "UI_B" }, combos = { { label = "UI_C", items = { "UI_1" }, get = function() return 1 end,
+        set = function() end, block = 2 } } }, "bad combo block" },
+    { { blocks = { "UI_B" }, sliders = { { label = "UI_S", min = 0, max = 1, step = 0.5,
+        get = function() return 0 end, set = function() end, block = 2 } } }, "bad slider block" },
+    { { blocks = { "UI_B" }, actions = { { label = "UI_A", tooltip = "UI_A_tip", run = function() end, block = 2 } } },
+        "bad action block" },
+}
+for i = 1, #badV6 do
+    local spec6 = badV6[i][1]
+    spec6.label = "UI_V6"
+    check(not api.registerSettingsSection("OwnerV6", spec6), "v6 " .. badV6[i][2] .. " rejected")
+end
+checkEq(registry.registry.OwnerV6, nil, "rejected v6 specs never register")
+local v6src = { label = "UI_V6", blocks = { "UI_B1", "UI_B2" },
+    ticks = { tick6(2), tick6() },
+    combos = { { label = "UI_C", items = { "UI_1" }, get = function() return 1 end, set = function() end, block = 1 } },
+    sliders = { { label = "UI_S", min = 0, max = 1, step = 0.5, get = function() return 0 end, set = function() end, block = 1 } },
+    actions = { { label = "UI_A", tooltip = "UI_A_tip", run = function() end, block = 2 } } }
+check(api.registerSettingsSection("OwnerV6", v6src), "valid v6 spec registers")
+local v6 = registry.registry.OwnerV6.addon
+check(v6.blocks ~= v6src.blocks and #v6.blocks == 2 and v6.blocks[2] == "UI_B2", "v6 blocks copied")
+check(v6.ticks[1].block == 2 and v6.ticks[2].block == nil and v6.combos[1].block == 1
+    and v6.sliders[1].block == 1 and v6.actions[1].block == 2, "v6 block kept on every entry kind")
+v6src.blocks[1] = "MUTATED"
+checkEq(v6.blocks[1], "UI_B1", "later blocks mutation isolated")
 
 -- ════════════════════════════════════════════════════════════════════════════
 -- 視窗端：真的 UI 框架＋真的 _Settings／_Markers（scripts/settings_harness.lua）
@@ -523,6 +575,26 @@ do
         elseif el._sec and t == "MinidoracatUIButton" then kinds[#kinds + 1] = "reset" end
     end
     checkEq(table.concat(kinds, ","), "tick,combo,slider,action,reset", "A8 addon control order")
+    -- v6 blocks：沒寫 block 的項先畫，接著每段有項才畫小標題，段內同樣 tick → combo → slider → action
+    local function get() return true end
+    local function set() end
+    check(API.registerSettingsSection("Blocky", { label = "UI_Blocky", order = 60,
+        blocks = { "UI_BkOne", "UI_BkEmpty", "UI_BkThree" },
+        ticks = { { label = "UI_BkT3", block = 3, get = get, set = set }, { label = "UI_BkT0", get = get, set = set },
+            { label = "UI_BkT1", block = 1, get = get, set = set } },
+        sliders = { { label = "UI_BkS1", block = 1, min = 0, max = 10, step = 1, get = function() return 1 end, set = set } },
+        actions = { { label = "UI_BkA3", tooltip = "UI_BkA3_tip", block = 3, run = noop } } }), "B1 blocks section registers")
+    env.frame()
+    s.selectSection("addon_Blocky")
+    local seq = {}
+    for _, el in ipairs(env.studio().controls) do
+        local name = el._entry and el._entry.label or el.title
+            or (el._lines and el._lines[1] and el._lines[1]:find("^UI_Bk") and el._lines[1])
+        if el._sec and env.type(el) == "MinidoracatUIButton" then name = "reset" end
+        if name and (name == "reset" or name:find("^UI_Bk")) then seq[#seq + 1] = name end
+    end
+    checkEq(table.concat(seq, ","), "UI_BkT0,UI_BkOne,UI_BkT1,UI_BkS1,UI_BkThree,UI_BkT3,UI_BkA3,reset",
+        "B1 v6 builder order: unblocked first, titled blocks in order, empty block skipped")
     -- 只有 actions 的分類（地圖錶管理）沒有可重設的值：照樣放動作鈕，不放重設鈕
     s.selectSection("addon_WatchAdmin")
     check(env.controls(function(el) return el.title == "UI_WatchAdminOpen" end)[1] ~= nil
@@ -561,4 +633,4 @@ end
 
 io.write(string.format("test_addon_settings: %d assertions, %d failures\n", assertions, failures))
 if failures > 0 then os.exit(1) end
-io.write("test_addon_settings: PASS (registry v1-v5, groups/order/visible, v5 layer blocks, controls, reset, search)\n")
+io.write("test_addon_settings: PASS (registry v1-v6, groups/order/visible, v5 layer blocks, controls, reset, search)\n")

@@ -637,7 +637,136 @@ function RT.say(pn, text, good)
 end
 
 --------------------------------------------------------------------------------
--- 工具列（地圖上方置中，一直顯示）：標題＋點數與長度、復原／完成／離開、兩行操作提示
+-- 共用配色與繪製輔助（只讀表、掛 RT，不開 chunk 層 local；絕不呼叫 ISButton:setEnable）
+--------------------------------------------------------------------------------
+-- 工具列與表單共用同一套色票（對齊手繪工具列與家族 Skin）；按鈕切換只設 .enable 並換只讀色表參照，
+-- 避免原版 ISButton:setEnable 就地改寫 backgroundColor／borderColor（ISButton.lua:416-438）
+RT.PALETTE = {
+    BAR_BG          = { r = 0, g = 0, b = 0, a = 0.92 },
+    FORM_BG         = { r = 0, g = 0, b = 0, a = 0.96 },
+    TITLEBAR_BG     = { r = 0.10, g = 0.10, b = 0.10, a = 1 },
+    CARD_BG         = { r = 0.04, g = 0.04, b = 0.04, a = 1 },
+    BORDER          = { r = 0.40, g = 0.40, b = 0.40, a = 1 },
+    ACCENT          = { r = 1, g = 0.85, b = 0.40, a = 1 },
+    WARN            = { r = 1, g = 0.55, b = 0.20, a = 1 },
+    TEXT            = { r = 1, g = 1, b = 1, a = 1 },
+    TEXT_MUTED      = { r = 0.62, g = 0.62, b = 0.62, a = 1 },
+    PRIMARY_BG      = { r = 1, g = 0.85, b = 0.40, a = 1 },
+    PRIMARY_HOVER   = { r = 1, g = 0.91, b = 0.56, a = 1 },
+    PRIMARY_BORDER  = { r = 1, g = 0.85, b = 0.40, a = 1 },
+    PRIMARY_TEXT    = { r = 0.10, g = 0.08, b = 0.02, a = 1 },
+    SEC_BG          = { r = 0, g = 0, b = 0, a = 1 },
+    SEC_HOVER       = { r = 0.12, g = 0.12, b = 0.12, a = 1 },
+    SEC_BORDER      = { r = 0.40, g = 0.40, b = 0.40, a = 1 },
+    SEC_TEXT        = { r = 1, g = 1, b = 1, a = 1 },
+    DIS_BG          = { r = 0.04, g = 0.04, b = 0.04, a = 0.70 },
+    DIS_BORDER      = { r = 0.22, g = 0.22, b = 0.22, a = 0.80 },
+    DIS_TEXT        = { r = 0.40, g = 0.40, b = 0.40, a = 1 },
+    CHIP_ON_BG      = { r = 0.12, g = 0.12, b = 0.12, a = 1 },
+    CHIP_ON_HOVER   = { r = 0.16, g = 0.16, b = 0.16, a = 1 },
+    GHOST_BG        = { r = 0, g = 0, b = 0, a = 0 },
+    GHOST_HOVER     = { r = 0.12, g = 0.12, b = 0.12, a = 0.90 },
+    GHOST_BORDER    = { r = 0.40, g = 0.40, b = 0.40, a = 0.80 },
+}
+
+function RT.applyBtnStyle(btn, style)
+    local P = RT.PALETTE
+    if style == "primary" then
+        btn.backgroundColor = P.PRIMARY_BG
+        btn.backgroundColorMouseOver = P.PRIMARY_HOVER
+        btn.borderColor = P.PRIMARY_BORDER
+        btn.textColor = P.PRIMARY_TEXT
+        btn.isBorderVisible = true
+    elseif style == "disabled" then
+        btn.backgroundColor = P.DIS_BG
+        btn.backgroundColorMouseOver = P.DIS_BG
+        btn.borderColor = P.DIS_BORDER
+        btn.textColor = P.DIS_TEXT
+        btn.isBorderVisible = true
+    elseif style == "ghost" then
+        btn.backgroundColor = P.GHOST_BG
+        btn.backgroundColorMouseOver = P.GHOST_HOVER
+        btn.borderColor = P.GHOST_BORDER
+        btn.textColor = P.TEXT_MUTED
+        btn.isBorderVisible = false
+    elseif style == "chipOn" then
+        btn.backgroundColor = P.CHIP_ON_BG
+        btn.backgroundColorMouseOver = P.CHIP_ON_HOVER
+        btn.borderColor = P.ACCENT
+        btn.textColor = P.ACCENT
+        btn.isBorderVisible = true
+    else
+        btn.backgroundColor = P.SEC_BG
+        btn.backgroundColorMouseOver = P.SEC_HOVER
+        btn.borderColor = P.SEC_BORDER
+        btn.textColor = P.SEC_TEXT
+        btn.isBorderVisible = true
+    end
+    btn._btnKind = style
+end
+
+function RT.setBtnEnabled(btn, on, isPrimary)
+    on = on == true
+    btn.enable = on
+    if on then
+        RT.applyBtnStyle(btn, isPrimary and "primary" or "secondary")
+    else
+        RT.applyBtnStyle(btn, "disabled")
+    end
+end
+
+function RT.drawBox(el, x, y, w, h, bg, border, topOnly)
+    local Skin = Core.Skin
+    if Skin then
+        if bg then Skin.fill(el, x, y, w, h, bg, topOnly) end
+        if border then Skin.border(el, x, y, w, h, border, topOnly) end
+    else
+        if bg then el:drawRect(x, y, w, h, bg.a or 1, bg.r, bg.g, bg.b) end
+        if border then el:drawRectBorder(x, y, w, h, border.a or 1, border.r, border.g, border.b) end
+    end
+end
+
+function RT.roadIconTex()
+    if RT._roadIconChecked then return RT._roadIcon end
+    RT._roadIconChecked = true
+    if getTexture then
+        local ok, tex = pcall(getTexture, "media/ui/minimap_road.png")
+        if ok then RT._roadIcon = tex end
+    end
+    return RT._roadIcon
+end
+
+function RT.drawCheckIcon(el, x, y, size)
+    local Skin = Core.Skin
+    local c = RT.PALETTE.ACCENT
+    if Skin and Skin.icon and Skin.icon(el, "check", x, y, size, c) then return end
+    el:drawLine(nil, x + size * 0.15, y + size * 0.52, x + size * 0.42, y + size * 0.78, 1.5, 1, c.r, c.g, c.b)
+    el:drawLine(nil, x + size * 0.42, y + size * 0.78, x + size * 0.88, y + size * 0.22, 1.5, 1, c.r, c.g, c.b)
+end
+
+function RT.drawWarnIcon(el, x, y, size)
+    local Skin = Core.Skin
+    local c = RT.PALETTE.WARN
+    if Skin and Skin.icon and Skin.icon(el, "warning", x, y, size, c) then return end
+    local cx, topY, botY = x + size * 0.5, y + 1, y + size - 1
+    el:drawLine(nil, cx, topY, x + 1, botY, 1.2, 1, c.r, c.g, c.b)
+    el:drawLine(nil, x + 1, botY, x + size - 1, botY, 1.2, 1, c.r, c.g, c.b)
+    el:drawLine(nil, x + size - 1, botY, cx, topY, 1.2, 1, c.r, c.g, c.b)
+    el:drawLine(nil, cx, y + size * 0.34, cx, y + size * 0.64, 1.2, 1, c.r, c.g, c.b)
+    el:drawRect(cx - 1, y + size * 0.74, 2, 2, 1, c.r, c.g, c.b)
+end
+
+function RT.chipRender(self)
+    if ISButton and ISButton.render then ISButton.render(self) end
+    if self._chipOn then
+        local c = RT.PALETTE.ACCENT
+        local lw = self.width - 12
+        if lw > 0 then self:drawRect(6, self.height - 2, lw, 2, 1, c.r, c.g, c.b) end
+    end
+end
+
+--------------------------------------------------------------------------------
+-- 工具列（地圖上方置中，一直顯示）：單列標題＋復原／完成／離開＋目前輸入裝置一行說明
 --------------------------------------------------------------------------------
 function RT.barTitle(tool)
     local n, len = fmtInt(tool:count()), fmtInt(tool.lenTiles or 0)
@@ -656,12 +785,14 @@ function RT.barTitle(tool)
 end
 
 function RT.barHints(tool)
-    local lines
+    local joy = tool:isJoypad()
+    local line
     if tool.mode == "draw" then
-        lines = { getText("UI_MinidoracatMiniMap_RoadHintDraw"), getText("UI_MinidoracatMiniMap_RoadHintPadDraw") }
+        line = getText(joy and "UI_MinidoracatMiniMap_RoadHintPadDraw" or "UI_MinidoracatMiniMap_RoadHintDraw")
     else
-        lines = { getText("UI_MinidoracatMiniMap_RoadHintEdit"), getText("UI_MinidoracatMiniMap_RoadHintPadEdit") }
+        line = getText(joy and "UI_MinidoracatMiniMap_RoadHintPadEdit" or "UI_MinidoracatMiniMap_RoadHintEdit")
     end
+    local lines = { line }
     if tool.measured then
         for k = 1, #tool.measured do
             if tool.measured[k] == false then
@@ -673,54 +804,94 @@ function RT.barHints(tool)
     return lines
 end
 
-local function barPrerender(self)
-    ISPanel.prerender(self)
-    local tool = self.tool
-    local fh = self.fontH
-    self:drawText(RT.barTitle(tool), 8, 5, 1, 1, 1, 1, UIFont.Small)
-    for k = 1, #self.hints do
-        self:drawText(self.hints[k], 8, self.hintY + (k - 1) * (fh + 2), 0.9, 0.9, 0.9, 1, UIFont.Small)
+function RT.barLayout(bar)
+    local tm = getTextManager()
+    local pad, gap = bar._pad, bar._gap
+    local fh, bh = bar.fontH, bar._bh
+    local hints = bar.hints
+    local w = bar._minRowW
+    for k = 1, #hints do
+        local hw = tm:MeasureStringX(UIFont.Small, hints[k]) + pad * 2
+        if hw > w then w = hw end
     end
-    local btn = self.doneBtn
-    btn:setEnable(tool:count() >= 2)
-    self.undoBtn:setEnable(#tool.undoStack > 0)
-    local x = (self.parent.width - self.width) / 2
-    if self.x ~= x then self:setX(x - x % 1) end
+    local maxW = bar.tool.mapUI.width - 20
+    if maxW > 0 and w > maxW then w = maxW end
+    local hintY = pad + bh + 6
+    local h = hintY + #hints * (fh + 2) + pad - 2
+    bar:setWidth(w)
+    bar:setHeight(h)
+    bar.hintY = hintY
+    local bx = w - pad - bar._btnsW
+    local btns = bar._btns
+    for k = 1, #btns do
+        btns[k]:setX(bx)
+        btns[k]:setY(pad)
+        bx = bx + bar._bw[k] + gap
+    end
+    bar:setX(math.floor((bar.tool.mapUI.width - w) / 2))
+end
+
+local function barPrerender(self)
+    local tool = self.tool
+    local joy = tool:isJoypad()
+    if joy ~= self._lastJoy then
+        self._lastJoy = joy
+        self.hints = RT.barHints(tool)
+        RT.barLayout(self)
+    end
+    local P = RT.PALETTE
+    RT.drawBox(self, 0, 0, self.width, self.height, P.BAR_BG, P.BORDER, false)
+    local pad, fh, bh = self._pad, self.fontH, self._bh
+    local tx = pad
+    local icon = self._roadIcon
+    if icon then
+        local isz = math.min(16, fh)
+        self:drawTextureScaledAspect(icon, tx, pad + math.floor((bh - isz) / 2), isz, isz, 1, 1, 1, 1)
+        tx = tx + isz + 6
+    end
+    self:drawText(RT.barTitle(tool), tx, pad + math.floor((bh - fh) / 2), 1, 1, 1, 1, UIFont.Small)
+    for k = 1, #self.hints do
+        local ty = self.hintY + (k - 1) * (fh + 2)
+        if k == 1 then
+            self:drawText(self.hints[k], pad, ty, P.TEXT_MUTED.r, P.TEXT_MUTED.g, P.TEXT_MUTED.b, 1, UIFont.Small)
+        else
+            self:drawText(self.hints[k], pad, ty, 0.95, 0.78, 0.42, 1, UIFont.Small)
+        end
+    end
+    RT.setBtnEnabled(self.doneBtn, tool:count() >= 2, true)
+    RT.setBtnEnabled(self.undoBtn, #tool.undoStack > 0, false)
+    local x = math.floor((self.parent.width - self.width) / 2)
+    if self.x ~= x then self:setX(x) end
 end
 
 function RT.makeBar(tool)
     local map = tool.mapUI
     local tm = getTextManager()
     local fh = tm:getFontHeight(UIFont.Small)
-    local bh = fh + 6
+    local bh = fh + 10
+    local pad, gap = 10, 6
     local hints = RT.barHints(tool)
     local labels = { getText("UI_MinidoracatMiniMap_RoadUndo"), getText("UI_MinidoracatMiniMap_RoadFinish"),
         getText("UI_MinidoracatMiniMap_RoadExit") }
     local bw = {}
     local btnsW = 0
     for k = 1, 3 do
-        bw[k] = tm:MeasureStringX(UIFont.Small, labels[k]) + 16
-        btnsW = btnsW + bw[k] + 6
+        bw[k] = tm:MeasureStringX(UIFont.Small, labels[k]) + (k == 2 and 24 or 20)
+        btnsW = btnsW + bw[k] + (k < 3 and gap or 0)
     end
     -- 標題留最寬的情況（300 點、長度五位數）：寬度不跟著點數跳
     local widest = setmetatable({ lenTiles = 99999, rawN = 99999 }, { __index = tool })
     function widest.count() return RT.MAX_POINTS end
+    local roadIcon = RT.roadIconTex()
+    local iconLead = roadIcon and (math.min(16, fh) + 6) or 0
     local titleW = tm:MeasureStringX(UIFont.Small, RT.barTitle(widest))
-    local w = titleW + 24 + btnsW
-    for k = 1, #hints do
-        local hw = tm:MeasureStringX(UIFont.Small, hints[k]) + 16
-        if hw > w then w = hw end
-    end
-    if w > map.width - 20 then w = map.width - 20 end
-    local hintY = bh + 10
-    local h = hintY + #hints * (fh + 2) + 4
-    local bar = ISPanel:new((map.width - w) / 2, 10, w, h)
+    local minRowW = pad + iconLead + titleW + 24 + btnsW + pad
+    local bar = ISPanel:new(0, 10, minRowW, bh + pad * 2)
     bar:initialise()
-    bar.backgroundColor = { r = 0.07, g = 0.07, b = 0.07, a = 0.92 }
-    bar.borderColor = { r = 0.27, g = 0.27, b = 0.27, a = 1 }
-    bar.tool, bar.fontH, bar.hints, bar.hintY = tool, fh, hints, hintY
+    bar.tool, bar.fontH, bar.hints = tool, fh, hints
+    bar._pad, bar._gap, bar._bh, bar._bw, bar._btnsW = pad, gap, bh, bw, btnsW
+    bar._minRowW, bar._roadIcon, bar._lastJoy = minRowW, roadIcon, tool:isJoypad()
     bar.prerender = barPrerender
-    local x = w - btnsW - 2
     local fns = {
         function() tool:undo() end,
         function() tool:finish() end,
@@ -728,14 +899,17 @@ function RT.makeBar(tool)
     }
     local btns = {}
     for k = 1, 3 do
-        local b = ISButton:new(x, 4, bw[k], bh, labels[k], bar, fns[k])
+        local b = ISButton:new(0, pad, bw[k], bh, labels[k], bar, fns[k])
         b:initialise()
-        if k == 2 then b.borderColor = { r = 0.85, g = 0.71, b = 0.35, a = 1 } end
         bar:addChild(b)
         btns[k] = b
-        x = x + bw[k] + 6
     end
-    bar.undoBtn, bar.doneBtn = btns[1], btns[2]
+    RT.setBtnEnabled(btns[1], #tool.undoStack > 0, false)
+    RT.setBtnEnabled(btns[2], tool:count() >= 2, true)
+    RT.applyBtnStyle(btns[3], "secondary")
+    bar._btns = btns
+    bar.undoBtn, bar.doneBtn, bar.exitBtn = btns[1], btns[2], btns[3]
+    RT.barLayout(bar)
     map:addChild(bar)
     tool.bar = bar
 end
@@ -912,6 +1086,9 @@ function RT.confirmDiscard(tool)
     local text = getText("UI_MinidoracatMiniMap_RoadConfirmDiscard")
     local cancelText, actionText = getText("UI_Cancel"), getText("UI_MinidoracatMiniMap_RoadDraftDiscard")
     local cw, aw = tm:MeasureStringX(UIFont.Small, cancelText) + 24, tm:MeasureStringX(UIFont.Small, actionText) + 24
+    -- 和存檔表單同一個條件（看手把在不在，不看最近輸入）；B 圖示 32 px＋字右推，取消鈕加寬 37 px
+    local joy = JoypadState and JoypadState.players[pn + 1] ~= nil
+    if joy then cw = cw + 37 end
     local W = math.max(300, tm:MeasureStringX(UIFont.Small, text) + pad * 2, cw + aw + pad * 3)
     local sw = getCore():getScreenWidth() - 40
     if W > sw then W = sw end
@@ -932,7 +1109,7 @@ function RT.confirmDiscard(tool)
     action.backgroundColor = { r = 0.45, g = 0.12, b = 0.08, a = 0.7 }
     c:addChild(action)
     c:insertNewLineOfButtons(cancel, action)
-    c:setISButtonForB(cancel)
+    if joy then c:setISButtonForB(cancel) end
     local map = tool.mapUI
     local x = map:getAbsoluteX() + (map.width - W) / 2
     local y = map:getAbsoluteY() + (map.height - H) / 2
@@ -941,7 +1118,7 @@ function RT.confirmDiscard(tool)
     c:addToUIManager()
     c:bringToTop()
     tool.confirm = c
-    if JoypadState and JoypadState.players[pn + 1] then
+    if joy then
         c.joypadIndexY, c.joypadIndex = 1, 1
         c.joypadButtons = c.joypadButtonsY[1]
         setJoypadFocus(pn, c)
@@ -1097,8 +1274,8 @@ function RT.saveFromForm(tool, form)
 end
 
 local function chipStyle(btn, on)
-    btn.borderColor = on and { r = 0.85, g = 0.71, b = 0.35, a = 1 } or { r = 0.33, g = 0.33, b = 0.33, a = 1 }
-    btn.backgroundColor = on and { r = 0.23, g = 0.2, b = 0.13, a = 1 } or { r = 0.13, g = 0.13, b = 0.13, a = 1 }
+    btn._chipOn = on == true
+    RT.applyBtnStyle(btn, btn._chipOn and "chipOn" or "secondary")
 end
 
 -- 「建築檢查中」那一列：房間資料掃完就原地換成結果（每 0.5 秒查一次）；沒穿過建築＝收起那一列，不重建表單
@@ -1112,6 +1289,7 @@ function RT.refreshPending(form)
     local r = form.rows[form.pendingRow]
     form.pendingRow = nil
     if count and count > 0 then
+        r.kind = "buildings"
         r.text, r.good = RT.issueText({ kind = "buildings", count = count })
     else
         r.hidden = true
@@ -1120,30 +1298,37 @@ end
 
 local function formPrerender(self)
     if self.pendingRow then RT.refreshPending(self) end
-    self:drawRect(0, 0, self.width, self.height, 0.96, 0.07, 0.07, 0.07)
-    self:drawRectBorder(0, 0, self.width, self.height, 1, 0.24, 0.24, 0.24)
-    self:drawText(self.title, 10, 7, 1, 1, 1, 1, UIFont.Medium)
+    local P = RT.PALETTE
+    local pad, fh = self._pad, self.fontH
+    local boxPad, iconS = self._boxPad, self._iconS
+    RT.drawBox(self, 0, 0, self.width, self.height, P.FORM_BG, nil, false)
+    RT.drawBox(self, 0, 0, self.width, self._titleH, P.TITLEBAR_BG, nil, true)
+    RT.drawBox(self, 0, 0, self.width, self.height, nil, P.BORDER, false)
+    self:drawText(self.title, pad, math.floor((self._titleH - fh) / 2), 1, 1, 1, 1, UIFont.Small)
     for k = 1, #self.labels do
         local l = self.labels[k]
-        self:drawText(l.text, l.x, l.y, 0.66, 0.66, 0.66, 1, UIFont.Small)
+        local c = l.muted and P.TEXT_MUTED or P.TEXT
+        self:drawText(l.text, l.x, l.y, c.r, c.g, c.b, 1, UIFont.Small)
     end
     for k = 1, #self.rows do
         local r = self.rows[k]
         if not r.hidden then
-            local tag = r.good and self.okText or self.noteText
-            local tw = self.tagW[r.good and 1 or 2]
-            if r.good then
-                self:drawRectBorder(10, r.y, tw + 8, self.fontH + 2, 1, 0.3, 0.49, 0.33)
-                self:drawText(tag, 14, r.y + 1, 0.56, 0.82, 0.6, 1, UIFont.Small)
+            local textY = r.y + math.floor((r.h - fh) / 2)
+            local iconY = r.y + math.floor((r.h - iconS) / 2)
+            if r.kind == "endOk" then
+                RT.drawCheckIcon(self, pad + 4, iconY, iconS)
+                self:drawText(r.text, pad + 4 + iconS + 6, textY, 1, 1, 1, 1, UIFont.Small)
+                self:drawText(self.okText, self.width - pad - 4 - self._okW, textY,
+                    P.TEXT_MUTED.r, P.TEXT_MUTED.g, P.TEXT_MUTED.b, 1, UIFont.Small)
             else
-                self:drawRectBorder(10, r.y, tw + 8, self.fontH + 2, 1, 0.54, 0.42, 0.2)
-                self:drawText(tag, 14, r.y + 1, 1, 0.71, 0.33, 1, UIFont.Small)
+                RT.drawBox(self, pad, r.y, self.width - pad * 2, r.h, P.CARD_BG, P.WARN, false)
+                RT.drawWarnIcon(self, pad + boxPad, iconY, iconS)
+                self:drawText(r.text, pad + boxPad + iconS + 6, textY, 0.95, 0.95, 0.95, 1, UIFont.Small)
             end
-            self:drawText(r.text, 10 + self.tagW[3] + 14, r.y + 1, 0.9, 0.9, 0.9, 1, UIFont.Small)
         end
     end
     if self.errorText then
-        self:drawText(self.errorText, 10, self.errorY, 1, 0.45, 0.35, 1, UIFont.Small)
+        self:drawText(self.errorText, pad, self.errorY, 1, 0.45, 0.35, 1, UIFont.Small)
     end
     if self.joyfocus then
         self:drawRectBorder(2, 2, self.width - 4, self.height - 4, 1, 1, 1, 1)
@@ -1155,20 +1340,44 @@ function RT.openForm(tool)
     local pn = tool.pn or 0
     local tm = getTextManager()
     local fh = tm:getFontHeight(UIFont.Small)
-    local bh = fh + 8
-    local pad = 10
-    local okText, noteText = getText("UI_MinidoracatMiniMap_RoadIssueOk"), getText("UI_MinidoracatMiniMap_RoadIssueNote")
-    local okW, noteW = tm:MeasureStringX(UIFont.Small, okText), tm:MeasureStringX(UIFont.Small, noteText)
-    local textX = pad + math.max(okW, noteW) + 14
-    -- 提醒列先算：表單寬度放得下最長的一列（文字標示等級，不只靠顏色；沒接上的端點附「接上」）
-    local rows = RT.saveIssues(pn, tool.pts, tool.ends, tool.measured, tool.roadId)
+    local bh = fh + 10
+    local pad, boxPad, secGap = 12, 8, 10
+    local iconS = math.min(16, fh)
+    local titleH = math.max(28, fh + 10)
+    local title = getText("UI_MinidoracatMiniMap_RoadSaveTitle")
+    local okText = getText("UI_MinidoracatMiniMap_RoadIssueOk")
+    local okW = tm:MeasureStringX(UIFont.Small, okText)
     local connectText = getText("UI_MinidoracatMiniMap_RoadConnect")
-    local cw = tm:MeasureStringX(UIFont.Small, connectText) + 14
-    local W = math.max(360, fh * 26)
+    local cw = tm:MeasureStringX(UIFont.Small, connectText) + 20
+    local closeW = math.max(22, tm:MeasureStringX(UIFont.Small, "x") + 10)
+    -- 底部三顆鈕：捨棄（最左）｜繼續編輯＋儲存（靠右，唯一主按鈕）
+    local joy = JoypadState and JoypadState.players[pn + 1] ~= nil
+    local discardText = getText("UI_MinidoracatMiniMap_RoadDraftDiscard")
+    local keepText = getText("UI_MinidoracatMiniMap_RoadKeepEditing")
+    local saveText = getText("UI_MinidoracatMiniMap_RoadSave")
+    local discardW = tm:MeasureStringX(UIFont.Small, discardText) + 16
+    local keepW = tm:MeasureStringX(UIFont.Small, keepText) + 22 + (joy and 37 or 0)
+    local saveW = tm:MeasureStringX(UIFont.Small, saveText) + 28
+    -- 提醒列先算：表單寬度放得下最長的一列與底部按鈕（沒接上的端點用橘框＋「接上」）
+    local rows = RT.saveIssues(pn, tool.pts, tool.ends, tool.measured, tool.roadId)
+    local hasEnd = false
+    local W = math.max(420, fh * 22,
+        pad + tm:MeasureStringX(UIFont.Small, title) + 12 + closeW + 8,
+        pad * 2 + discardW + 24 + keepW + 8 + saveW)
     for k = 1, #rows do
-        rows[k].text, rows[k].good = RT.issueText(rows[k])
-        local need = textX + tm:MeasureStringX(UIFont.Small, rows[k].text) + pad
-            + (rows[k].kind == "endGap" and cw + 6 or 0)
+        local row = rows[k]
+        row.text, row.good = RT.issueText(row)
+        local tw = tm:MeasureStringX(UIFont.Small, row.text)
+        local need
+        if row.kind == "endOk" then
+            hasEnd = true
+            need = pad * 2 + 8 + iconS + 6 + tw + 16 + okW
+        elseif row.kind == "endGap" then
+            hasEnd = true
+            need = pad * 2 + boxPad * 2 + iconS + 6 + tw + 12 + cw
+        else
+            need = pad * 2 + boxPad * 2 + iconS + 6 + tw
+        end
         if need > W then W = need end
     end
     local recSummary = RT.recordedSummary(tool)
@@ -1179,54 +1388,62 @@ function RT.openForm(tool)
     form:initialise()
     form:instantiate()
     form.tool, form.fontH = tool, fh
-    form.title = getText("UI_MinidoracatMiniMap_RoadSaveTitle")
-    form.okText, form.noteText = okText, noteText
-    form.tagW = { okW, noteW, math.max(okW, noteW) }
+    form.title, form.okText = title, okText
+    form._pad, form._boxPad, form._iconS, form._titleH, form._okW = pad, boxPad, iconS, titleH, okW
     form.labels, form.rows = {}, {}
     form.prerender = formPrerender
-    local labelW = 0
-    local labelKeys = { "UI_MinidoracatMiniMap_RoadFieldName", "UI_MinidoracatMiniMap_RoadFieldSurface",
-        "UI_MinidoracatMiniMap_RoadFieldWidth" }
-    for k = 1, 3 do labelW = math.max(labelW, tm:MeasureStringX(UIFont.Small, getText(labelKeys[k]))) end
-    local x0 = pad + labelW + 10
-    local y = tm:getFontHeight(UIFont.Medium) + 16
-    -- 名稱
-    form.labels[1] = { text = getText(labelKeys[1]), x = pad, y = y + 4 }
-    local entry = ISTextEntryBox:new(tool.name or "", x0, y, W - x0 - pad, bh)
+    -- 標題列右側關閉鈕（同「繼續編輯」，不丟草稿；不進手把焦點列）
+    local closeH = math.max(20, fh + 4)
+    local closeBtn = ISButton:new(W - closeW - 6, math.floor((titleH - closeH) / 2), closeW, closeH,
+        "x", form, function() RT.closeForm(tool) end)
+    closeBtn:initialise()
+    RT.applyBtnStyle(closeBtn, "ghost")
+    form:addChild(closeBtn)
+    form._closeBtn = closeBtn
+    local y = titleH + pad
+    -- 第 1 段：名稱
+    form.labels[#form.labels + 1] = { text = getText("UI_MinidoracatMiniMap_RoadFieldName"), x = pad, y = y }
+    y = y + fh + 4
+    local entry = ISTextEntryBox:new(tool.name or "", pad, y, W - pad * 2, bh)
     entry:initialise()
     entry:instantiate()
+    entry.backgroundColor = RT.PALETTE.SEC_BG
+    entry.borderColor = RT.PALETTE.BORDER
     entry:setMaxTextLength(128)
     if entry.setPlaceholderText then entry:setPlaceholderText(getText("UI_MinidoracatMiniMap_RoadNamePlaceholder")) end
     form:addChild(entry)
     form.entry = entry
     form:insertNewLineOfButtons(entry)
-    y = y + bh + 6
-    -- 路面、路寬：chip（ISButton）
+    y = y + bh + secGap
+    -- 第 2、3 段：路面、路寬（chip；預設值照 RT.formDefaults：畫的新路＝泥土、最窄）
     local defS, defW, hasMeta = RT.formDefaults(tool)
     -- 不叫 surface／width：width 是面板自己的寬度（ISUIElement），蓋掉它表單底色只畫幾 px、"recorded" 還會讓 drawRect 每幀出錯
     form.roadSurface, form.roadWidth = defS, defW
     local function chipRow(labelText, values, texts, field)
-        form.labels[#form.labels + 1] = { text = labelText, x = pad, y = y + 4 }
-        local x = x0
+        form.labels[#form.labels + 1] = { text = labelText, x = pad, y = y }
+        y = y + fh + 4
+        local x = pad
         local btns = {}
         for k = 1, #values do
-            local tw = tm:MeasureStringX(UIFont.Small, texts[k]) + 14
-            if x + tw > W - pad and x > x0 then
-                x = x0
-                y = y + bh + 4
+            local tw = tm:MeasureStringX(UIFont.Small, texts[k]) + 22
+            if x + tw > W - pad and x > pad then
+                x = pad
+                y = y + bh + 6
             end
             local b = ISButton:new(x, y, tw, bh, texts[k], form, function(target)
                 target[field] = values[k]
                 for j = 1, #btns do chipStyle(btns[j], j == k) end
             end)
             b:initialise()
+            b.render = RT.chipRender
             chipStyle(b, form[field] == values[k])
             form:addChild(b)
             btns[k] = b
             x = x + tw + 6
         end
         form:insertNewListOfButtons(btns)
-        y = y + bh + 6
+        y = y + bh + secGap
+        return btns
     end
     local sv, st = {}, {}
     for k = 1, #RT.SURFACES do
@@ -1242,66 +1459,78 @@ function RT.openForm(tool)
         sv[#sv + 1], st[#st + 1] = "recorded", getText("UI_MinidoracatMiniMap_RoadAsRecorded")
         wv[#wv + 1], wt[#wt + 1] = "recorded", getText("UI_MinidoracatMiniMap_RoadAsRecorded")
     end
-    chipRow(getText(labelKeys[2]), sv, st, "roadSurface")
-    chipRow(getText(labelKeys[3]), wv, wt, "roadWidth")
+    form._surfaceBtns = chipRow(getText("UI_MinidoracatMiniMap_RoadFieldSurface"), sv, st, "roadSurface")
+    form._widthBtns = chipRow(getText("UI_MinidoracatMiniMap_RoadFieldWidth"), wv, wt, "roadWidth")
     if recSummary then
-        form.labels[#form.labels + 1] = { text = recSummary, x = pad, y = y }
+        form.labels[#form.labels + 1] = { text = recSummary, x = pad, y = y - 4, muted = true }
+        y = y + fh + 6
+    end
+    -- 第 4 段：兩端（已接上＝一行打勾＋「已接上」；沒接上＝橘框寫距離＋「接上」鈕；其他提醒同款橘框）
+    if hasEnd then
+        form.labels[#form.labels + 1] = { text = getText("UI_MinidoracatMiniMap_RoadFieldEnds"),
+            x = pad, y = y, muted = true }
         y = y + fh + 6
     end
     for k = 1, #rows do
         local row = rows[k]
-        form.rows[#form.rows + 1] = { y = y, text = row.text, good = row.good }
+        local rh
+        if row.kind == "endOk" then
+            rh = fh + 6
+        elseif row.kind == "endGap" then
+            rh = math.max(bh + 12, fh + 16)
+        else
+            rh = fh + 14
+        end
+        local item = { y = y, h = rh, kind = row.kind, e = row.e, dist = row.dist,
+            text = row.text, good = row.good }
+        form.rows[#form.rows + 1] = item
         if row.kind == "buildingsPending" then form.pendingRow = #form.rows end
         if row.kind == "endGap" and tool:count() < RT.MAX_POINTS then
-            local b = ISButton:new(W - pad - cw, y - 2, cw, bh - 2, connectText, form, function()
-                RT.connectEnd(tool, row)
-                RT.openForm(tool)
-            end)
+            local b = ISButton:new(W - pad - boxPad - cw, y + math.floor((rh - bh) / 2), cw, bh,
+                connectText, form, function()
+                    RT.connectEnd(tool, row)
+                    RT.openForm(tool)
+                end)
             b:initialise()
+            RT.applyBtnStyle(b, "secondary")
             form:addChild(b)
             form:insertNewLineOfButtons(b)
+            item.connectBtn = b
         end
-        y = y + math.max(fh + 6, bh)
+        y = y + rh + 6
     end
     form.errorY = y + 2
-    y = y + fh + 8
-    -- 按鈕：繼續編輯／捨棄／儲存（儲存是主要動作）
-    local labels = { getText("UI_MinidoracatMiniMap_RoadKeepEditing"), getText("UI_MinidoracatMiniMap_RoadDraftDiscard"),
-        getText("UI_MinidoracatMiniMap_RoadSave") }
-    local fns = {
-        function() RT.closeForm(tool) end,
-        function() RT.confirmDiscard(tool) end,
-        function()
-            if RT.saveFromForm(tool, form) then RT.closeForm(tool) end
-        end,
-    }
-    -- 手把玩家才掛 B 鍵：原版有手把圖示時字往右推 37 px（ISButton.lua:238-245、setWidthToTitle :449-453），
-    -- 用滑鼠也掛的話圖示會蓋住「繼續編輯」的字
-    local joy = JoypadState and JoypadState.players[pn + 1] ~= nil
-    local x = pad
-    local btns = {}
-    for k = 1, 3 do
-        local tw = tm:MeasureStringX(UIFont.Small, labels[k]) + 20
-        if k == 1 and joy then tw = tw + 37 end
-        local b = ISButton:new(x, y, tw, bh, labels[k], form, fns[k])
-        b:initialise()
-        if k == 3 then b.borderColor = { r = 0.85, g = 0.71, b = 0.35, a = 1 } end
-        form:addChild(b)
-        btns[k] = b
-        x = x + tw + 8
-    end
-    form:insertNewListOfButtons(btns)
-    if joy then form:setISButtonForB(btns[1]) end
+    y = y + fh + 6
+    -- 底部按鈕列：捨棄放最左並和儲存拉開；儲存是唯一主按鈕；手把玩家才在繼續編輯掛 B 鍵
+    local discardBtn = ISButton:new(pad, y, discardW, bh, discardText, form, function() RT.confirmDiscard(tool) end)
+    discardBtn:initialise()
+    RT.applyBtnStyle(discardBtn, "ghost")
+    form:addChild(discardBtn)
+    local saveX = W - pad - saveW
+    local keepX = saveX - 8 - keepW
+    local keepBtn = ISButton:new(keepX, y, keepW, bh, keepText, form, function() RT.closeForm(tool) end)
+    keepBtn:initialise()
+    RT.applyBtnStyle(keepBtn, "secondary")
+    form:addChild(keepBtn)
+    local saveBtn = ISButton:new(saveX, y, saveW, bh, saveText, form, function()
+        if RT.saveFromForm(tool, form) then RT.closeForm(tool) end
+    end)
+    saveBtn:initialise()
+    RT.applyBtnStyle(saveBtn, "primary")
+    form:addChild(saveBtn)
+    form._discardBtn, form._keepBtn, form._saveBtn = discardBtn, keepBtn, saveBtn
+    form:insertNewListOfButtons({ discardBtn, keepBtn, saveBtn })
+    if joy then form:setISButtonForB(keepBtn) end
     form:setHeight(y + bh + pad)
     local map = tool.mapUI
     local fx = map:getAbsoluteX() + (map.width - W) / 2
     local fy = map:getAbsoluteY() + (map.height - form.height) / 2
-    form:setX(fx - fx % 1)
-    form:setY(fy - fy % 1)
+    form:setX(math.floor(fx))
+    form:setY(math.floor(fy))
     form:addToUIManager()
     form:bringToTop()
     tool.form = form
-    if JoypadState and JoypadState.players[pn + 1] then
+    if joy then
         form.joypadIndexY, form.joypadIndex = #form.joypadButtonsY, 3
         form.joypadButtons = form.joypadButtonsY[form.joypadIndexY]
         setJoypadFocus(pn, form)

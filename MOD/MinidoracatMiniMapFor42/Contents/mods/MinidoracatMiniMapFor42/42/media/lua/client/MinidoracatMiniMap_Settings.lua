@@ -1,7 +1,7 @@
 -- MinidoracatMiniMap_Settings.lua
 -- 本檔範圍：地圖顯示設定視窗——分類資料表、addon-conditional 選項、settingsApply 管線、
 -- 篩選寫入、搜尋索引、重設、效果預覽、視窗（UI 框架 rev 17 元件）與生命週期，以及公開 API
--- registerSettingsSection（settingsApiVersion 5）。
+-- registerSettingsSection（settingsApiVersion 6）。
 -- 載入順序假設：PZ 依字母序載入同目錄 lua，'.'(0x2E) < '_'(0x5F) → 主檔必先載入並
 -- 建好 MinidoracatMiniMapCore 命名空間；本檔載入期只讀取其「一次性賦值」的穩定引用
 -- 並定義函式/掛事件，跨檔「函式呼叫」一律發生在事件/呼叫時。
@@ -39,12 +39,14 @@ local Policy = Core.policy
 -- 分類資料：每個分類是一張表，欄位依「標題（主開關）→ 效果預覽 →「顯示在」列 → 開關 → 篩選 →
 -- 樣式 → 大小／透明度 → 名稱 → 顯示距離 → 額外 → 重設此分類」的順序畫出；
 -- 重設與搜尋索引讀同一份欄位（maps／ticks／chips／combos／sliders／nameTicks／nameSliders／
--- distance），新增選項只改這裡。分類可帶 combosFirst（下拉放在開關之前）、ticksFirst（開關放在「顯示在」列之前）。
+-- distance），新增選項只改這裡。分類可帶 ticksFirst（開關放在「顯示在」列之前）、
+-- blocks（分類內小標題＝翻譯鍵清單；各項與 chips 用 block＝N 歸段，扁平欄位不變，見 MapRows.blocks）。
 --   maps：{ { label, cells＝Core.LAYER_MAPS 的一層, mpOnly? } }——每列一行標籤＋小地圖、世界地圖兩顆 chip
 --   tick：{ id, label, default, engine?（直寫引擎選項，重設不動）, mpOnly?, gate?（沙盒閘）,
 --           livestock?（牲畜模式 4 停用）, offMode?（Core 上的沙盒模式函式名，回 1＝伺服器關閉、停用）,
 --           shAll?（兩個安全屋模式都 1 才停用）,
---           minimapOnly?（資源點房間資料版停用）, rebuild?, tooltip? }
+--           minimapOnly?（資源點房間資料版停用）, reason?（gate／offMode 關掉時列下寫的原因鍵，預設 ServerDisabled）,
+--           rebuild?, tooltip? }
 --   combo：{ id, label, default, items, mpOnly?, rebuild?, tooltip?, poiLock?（伺服器鎖定資源版本時停用、顯示 default） }
 --   slider：{ id, label, default, min, max, step, fmt, zeroLabel?, capBy?（伺服器上限＝沙盒選項名）, tooltip? }
 --   分類圖示：icon＝框架圖示鍵，或 iconTex＝本 MOD 的貼圖路徑（建導覽時 getTexture，原色不染）
@@ -58,9 +60,12 @@ local MapRows = { SHOW_ON = "UI_MinidoracatMiniMap_ShowOn", TIP = "UI_Minidoraca
     CHIPS = { "UI_MinidoracatMiniMap_MapMini", "UI_MinidoracatMiniMap_MapWorld" } }
 -- 安全屋三件套（範圍框／圖標／名稱）：畫哪些內容；畫在哪張地圖由「顯示在」決定
 local SAFEHOUSE_TICKS = {
-    { id = "Safehouses", label = "UI_MinidoracatMiniMap_Safehouses", default = true, offMode = "safehouseDisplayMode" },
-    { id = "SafehouseIcons", label = "UI_MinidoracatMiniMap_SafehouseIcons", default = true, offMode = "safehouseDisplayMode" },
-    { id = "SafehouseNames", label = "UI_MinidoracatMiniMap_SafehouseNames", default = true, offMode = "safehouseNameMode" },
+    { id = "Safehouses", label = "UI_MinidoracatMiniMap_Safehouses", default = true, offMode = "safehouseDisplayMode",
+        reason = "UI_MinidoracatMiniMap_SafehouseHiddenBySandbox" },
+    { id = "SafehouseIcons", label = "UI_MinidoracatMiniMap_SafehouseIcons", default = true, offMode = "safehouseDisplayMode",
+        reason = "UI_MinidoracatMiniMap_SafehouseHiddenBySandbox" },
+    { id = "SafehouseNames", label = "UI_MinidoracatMiniMap_SafehouseNames", default = true, offMode = "safehouseNameMode",
+        reason = "UI_MinidoracatMiniMap_SafehouseNamesHiddenBySandbox" },
 }
 -- 顯示距離（格；0＝不限）：與伺服器沙盒距離經 displayDist 取較小者生效。capBy＝對應沙盒
 -- 選項名——滑條上限縮到伺服器有效上限（sandboxDist 已併全域上限 AllInfoDistance）、數值寫成
@@ -183,42 +188,46 @@ local SEC_POI = { id = "poicat", label = "UI_MinidoracatMiniMap_SecPOI", icon = 
     -- 分類開關＝「顯示在」兩格（只控內部 POI provider，與自訂區域無關）
     master = { label = "UI_MinidoracatMiniMap_SecPOI", members = LM.poi, tooltip = MapRows.TIP },
     maps = { { label = MapRows.SHOW_ON, cells = LM.poi } },
-    -- 標示方式放在最上面（combosFirst），下面接「目前使用」一行與可展開的說明（addNotes）；
+    -- 四段小標題（2026-12-12 設計稿 settings b）：標示方式／分類／去過與已清空／大小與距離；
+    -- 各段的說明行在 MapRows.poiNotes（第 1 段「目前使用」與說明鈕、第 3 段已清空說明與分享狀態）
+    blocks = { "UI_MinidoracatMiniMap_PoiBlockMethod", "UI_MinidoracatMiniMap_PoiBlockCats",
+        "UI_MinidoracatMiniMap_PoiBlockVisited", "UI_MinidoracatMiniMap_PoiBlockSize" },
     -- rebuild＝換方式時「目前使用」與「整棟範圍」的可用狀態跟著重畫
-    combosFirst = true,
     combos = {
-        { id = "PoiSource", label = "UI_MinidoracatMiniMap_PoiSource", default = 1, rebuild = true, poiLock = true,
+        { id = "PoiSource", label = "UI_MinidoracatMiniMap_PoiSource", default = 1, rebuild = true, poiLock = true, block = 1,
             tooltip = "UI_MinidoracatMiniMap_PoiSource_tooltip",
             items = { "UI_MinidoracatMiniMap_PoiSource_Server", "UI_MinidoracatMiniMap_PoiSource_Minimap",
                 "UI_MinidoracatMiniMap_PoiSource_Rooms" } },
     },
     ticks = {
-        { id = "PoiBlocks", label = "UI_MinidoracatMiniMap_PoiBlocks", default = false },
+        { id = "PoiBlocks", label = "UI_MinidoracatMiniMap_PoiBlocks", default = false, block = 1 },
         -- 區塊形狀：勾＝整棟一框，不勾＝逐房間矩形（圖標位置不變）；房間資料版一律整棟，變灰
-        { id = "PoiWholeBuilding", label = "UI_MinidoracatMiniMap_PoiWholeBuilding", default = true, minimapOnly = true },
+        { id = "PoiWholeBuilding", label = "UI_MinidoracatMiniMap_PoiWholeBuilding", default = true, minimapOnly = true,
+            block = 1 },
         -- 彩色資源點圖標：類別 chip 的小圖跟著換（重建）
-        { id = "PoiColorIcons", label = "UI_MinidoracatMiniMap_PoiColorIcons", default = false, rebuild = true },
-        -- 去過／已清空（_Cleared.lua，2026-11-08 設計稿 cleared）：只顯示去過的、標示去過、自動標已清空；
-        -- 分享給隊友只在多人列，伺服器沙盒 AllowClearedShare 關時停用（說明在 addNotes）
-        { id = "PoiVisitedOnly", label = "UI_MinidoracatMiniMap_PoiVisitedOnly", default = false,
-            tooltip = "UI_MinidoracatMiniMap_PoiVisitedOnly_tooltip" },
-        { id = "PoiVisitMarks", label = "UI_MinidoracatMiniMap_PoiVisitMarks", default = true,
+        { id = "PoiColorIcons", label = "UI_MinidoracatMiniMap_PoiColorIcons", default = false, rebuild = true, block = 1 },
+        -- 去過／已清空（_Cleared.lua，2026-11-08 設計稿 cleared）：標示去過、只顯示去過的、自動標已清空；
+        -- 分享給隊友只在多人列，伺服器沙盒 AllowClearedShare 關時停用（列下寫 reason）
+        { id = "PoiVisitMarks", label = "UI_MinidoracatMiniMap_PoiVisitMarks", default = true, block = 3,
             tooltip = "UI_MinidoracatMiniMap_PoiVisitMarks_tooltip" },
-        { id = "ClearedAuto", label = "UI_MinidoracatMiniMap_ClearedAuto", default = true,
+        { id = "PoiVisitedOnly", label = "UI_MinidoracatMiniMap_PoiVisitedOnly", default = false, block = 3,
+            tooltip = "UI_MinidoracatMiniMap_PoiVisitedOnly_tooltip" },
+        { id = "ClearedAuto", label = "UI_MinidoracatMiniMap_ClearedAuto", default = true, block = 3,
             tooltip = "UI_MinidoracatMiniMap_ClearedAuto_tooltip" },
-        { id = "ClearedShare", label = "UI_MinidoracatMiniMap_ClearedShare", default = true, mpOnly = true,
-            gate = "AllowClearedShare", tooltip = "UI_MinidoracatMiniMap_ClearedShare_tooltip" },
+        { id = "ClearedShare", label = "UI_MinidoracatMiniMap_ClearedShare", default = true, mpOnly = true, block = 3,
+            gate = "AllowClearedShare", reason = "UI_MinidoracatMiniMap_ClearedShareOff",
+            tooltip = "UI_MinidoracatMiniMap_ClearedShare_tooltip" },
     },
     sliders = {
-        { id = "PoiIconSize", label = "UI_MinidoracatMiniMap_PoiIconSize",
+        { id = "PoiIconSize", label = "UI_MinidoracatMiniMap_PoiIconSize", block = 4,
             default = 18, min = 8, max = 48, step = 1, fmt = "%dpx" },
-        { id = "PoiIconAlpha", label = "UI_MinidoracatMiniMap_IconAlpha",
+        { id = "PoiIconAlpha", label = "UI_MinidoracatMiniMap_IconAlpha", block = 4,
             default = 100, min = 10, max = 100, step = 5, fmt = "%d%%" },
-        { id = "ClearedAutoPct", label = "UI_MinidoracatMiniMap_ClearedAutoPct",
+        { id = "ClearedAutoPct", label = "UI_MinidoracatMiniMap_ClearedAutoPct", block = 3,
             default = 90, min = 50, max = 100, step = 5, fmt = "%d%%", tooltip = "UI_MinidoracatMiniMap_ClearedAutoPct_tooltip" },
     },
     distance = {
-        { id = "ClientPoiDisplayDistance", label = "UI_MinidoracatMiniMap_DistPoi",
+        { id = "ClientPoiDisplayDistance", label = "UI_MinidoracatMiniMap_DistPoi", block = 4,
             default = 0, min = 0, max = 2000, step = 1, fmt = "%d",
             zeroLabel = "UI_MinidoracatMiniMap_DistUnlimited", capBy = "PoiDisplayDistance" },
     },
@@ -241,7 +250,9 @@ local SEC_ZOMBIE = { id = "zombie", label = "UI_MinidoracatMiniMap_SecZombie", i
     master = { label = "UI_MinidoracatMiniMap_SecZombie", members = LM.zombie, tooltip = MapRows.TIP },
     maps = { { label = MapRows.SHOW_ON, cells = LM.zombie } },
     ticks = {
-        { id = "ZombieIntensity", label = "UI_MinidoracatMiniMap_ZombieIntensity", default = false },
+        -- 熱度有自己的沙盒選項，不跟殭屍點的分類閘（free：分類被鎖時照自己的閘）
+        { id = "ZombieIntensity", label = "UI_MinidoracatMiniMap_ZombieIntensity", default = false,
+            gate = "AllowZombieIntensity", free = true },
         -- NPC 換色總開關；每個 NPC MOD 的顏色下拉由下方 OnGameBoot 依 registerNpcTag 插在 ZombieDotColor 後面，
         -- 說明行（已認得哪些 MOD）在 addNotes
         { id = "NpcDotTint", label = "UI_MinidoracatMiniMap_NpcDotTint", default = true, gate = "AllowNpcDotColor" },
@@ -642,7 +653,15 @@ SEC_ZONES.chips = csvChips("ZoneCategoryFilter", function()
 end, nil, true)
 SEC_ZONES.chips.empty = "UI_MinidoracatMiniMap_ZoneNoCats"
 -- 資源點 20 類：每類獨立 Cat_<key> 布林選項；POI provider 下一 tick 由簽章偵測到變動重建
-SEC_POI.chips = { opt = "Cat",
+-- 第 2 段四組（2026-12-12 定案）：ORDER 裡沒被任何組列到的類別落在最後一組（MapRows.chipGroups）
+SEC_POI.chips = { opt = "Cat", block = 2,
+    groups = {
+        { label = "UI_MinidoracatMiniMap_PoiGroupSupply", keys = { "grocery", "retail", "food", "farm", "gas" } },
+        { label = "UI_MinidoracatMiniMap_PoiGroupMedArms",
+            keys = { "medical", "pharmacy", "police", "gunstore", "military", "fire" } },
+        { label = "UI_MinidoracatMiniMap_PoiGroupTools", keys = { "tools", "outdoor", "industry", "storage", "electronics" } },
+        { label = "UI_MinidoracatMiniMap_PoiGroupOther", keys = { "books", "school", "church", "prison" } },
+    },
     items = function()
         local order = MinidoracatMiniMapPOICategories and MinidoracatMiniMapPOICategories.ORDER
         local cats = MinidoracatMiniMapPOICategories and MinidoracatMiniMapPOICategories.CATEGORIES
@@ -749,21 +768,32 @@ end
 --------------------------------------------------------------------------------
 -- 狀態判定（inspector、導覽開關、搜尋結果共用同一份）
 --------------------------------------------------------------------------------
--- 控制項可否操作：伺服器沙盒閘、牲畜可見性模式 4、沙盒模式 1（offMode：安全屋範圍／名稱、其他玩家朝向、別層標示；
--- shAll＝範圍與名稱兩個模式都 1，「顯示在」格：伺服器把安全屋整層關了）、資源點房間資料版、伺服器鎖定資源版本
-local function entryEnabled(entry, pn)
-    if entry.minimapOnly and Core.poiSource and Core.poiSource() == "rooms" then return false end
+-- 控制項為何不能操作（翻譯鍵；nil＝可操作）：inspector、導覽開關、搜尋結果與世界地圖面板共用這一份。
+-- 順序：分類閘（sec 選用）→ 資源點房間資料版 → 伺服器鎖定資源版本 → 項目自己的沙盒閘 → 牲畜可見性模式 4 →
+-- 沙盒模式 1（offMode：安全屋範圍／名稱、其他玩家朝向、別層標示）→ shAll（範圍與名稱兩個模式都 1，
+-- 「顯示在」格：伺服器把安全屋整層關了）
+function MapRows.disabledKey(entry, pn, sec)
+    local off = "UI_MinidoracatMiniMap_ServerDisabled"
+    if sec and sec.gate and not entry.free and sandboxGate(sec.gate, true, pn) == false then return off end
+    if entry.minimapOnly and Core.poiSource and Core.poiSource() == "rooms" then
+        return "UI_MinidoracatMiniMap_PoiWholeBuildingRooms"
+    end
     if entry.poiLock and Core.poiSource then
         local _, locked = Core.poiSource()
-        if locked then return false end
+        if locked then return "UI_MinidoracatMiniMap_PoiSourceLocked" end
     end
-    if entry.gate and sandboxGate(entry.gate, true, pn) == false then return false end
-    if entry.livestock and livestockVisibilityMode(pn) == 4 then return false end
+    if entry.gate and sandboxGate(entry.gate, true, pn) == false then return entry.reason or off end
+    if entry.livestock and livestockVisibilityMode(pn) == 4 then return "UI_MinidoracatMiniMap_LivestockHiddenBySandbox" end
     local modeFn = entry.offMode and Core[entry.offMode]
-    if modeFn and modeFn(pn) == 1 then return false end
+    if modeFn and modeFn(pn) == 1 then return entry.reason or off end
     if entry.shAll and Core.safehouseDisplayMode and Core.safehouseDisplayMode(pn) == 1
-        and Core.safehouseNameMode and Core.safehouseNameMode(pn) == 1 then return false end
-    return true
+        and Core.safehouseNameMode and Core.safehouseNameMode(pn) == 1 then
+        return "UI_MinidoracatMiniMap_SafehouseHiddenBySandbox"
+    end
+    return nil
+end
+local function entryEnabled(entry, pn, sec)
+    return MapRows.disabledKey(entry, pn, sec) == nil
 end
 local function sectionEnabled(sec, pn)
     return not sec.gate or sandboxGate(sec.gate, true, pn) ~= false
@@ -1058,12 +1088,6 @@ local function studioBoolValue(hit, pn)
     end
     return getBoolOption(hit.entry.id, hit.entry.default == true)
 end
-local function studioSearchDisabledText(hit, pn)
-    if hit.entry.livestock and livestockVisibilityMode(pn) == 4 then
-        return getText("UI_MinidoracatMiniMap_LivestockHiddenBySandbox")
-    end
-    return getText("UI_MinidoracatMiniMap_ServerDisabled")
-end
 
 --------------------------------------------------------------------------------
 -- 效果預覽（UI.Preview 每幀呼叫 draw(self, x, y, w, h)；self＝預覽元件）：一律呼叫地圖
@@ -1308,6 +1332,9 @@ local function textBlockPrerender(self)
         local rc = self._rightColor
         self:drawText(right, self.width - self._rightW, 0, rc.r, rc.g, rc.b, rc.a or 1, self._font)
     end
+    -- 框架圖示（鎖頭）：_icons＝UI.Icons，缺席時 _icon 不設
+    local icon = self._icon
+    if icon then self._icons.draw(self, icon, self._iconX, self._iconY, self._iconS, self._iconC, nil) end
 end
 
 local function newTextBlock(x, y, w, h)
@@ -1357,6 +1384,47 @@ local function addDivider(ctx)
     tb._rule = ctx.colors.border
     put(ctx, tb)
     ctx.y = ctx.y + 8
+end
+
+-- 部分停用：停用的列下面寫原因（MapRows.disabledKey）；同一原因一頁只寫一次，整頁被伺服器關掉時頁首鎖框已寫
+function MapRows.reason(ctx, key)
+    if key and not ctx.locked and not ctx.noted[key] then
+        ctx.noted[key] = true
+        addNote(ctx, getText(key), ORANGE)
+    end
+end
+
+-- 鎖頭圖示掛到 TextBlock（框架沒有 UI.Icons 時不畫）
+function MapRows.lockIcon(ctx, tb, x, y, size, color)
+    tb._icons = ctx.UI.Icons
+    if tb._icons then tb._icon, tb._iconX, tb._iconY, tb._iconS, tb._iconC = "lock", x, y, size, color end
+end
+
+-- 整個分類被伺服器沙盒關掉（設計稿 settings-locked）：橘框＋鎖頭＋原因，下一行說玩家的設定會保留
+function MapRows.lockBox(ctx)
+    local x0, w0, s = ctx.x, ctx.w, ctx.fontH
+    local frame = newTextBlock(x0, ctx.y, w0, 10)
+    frame._frame, frame._skin, frame._theme = ORANGE, ctx.UI.Skin, ctx.win.theme
+    MapRows.lockIcon(ctx, frame, 8, 8, s, ORANGE)
+    put(ctx, frame)
+    ctx.x, ctx.w = x0 + 8, w0 - 16
+    ctx.y = ctx.y + 8
+    addNote(ctx, getText("UI_MinidoracatMiniMap_ServerDisabled"), ORANGE, s + 6)
+    addNote(ctx, getText("UI_MinidoracatMiniMap_StudioLockedKeep"), ctx.colors.text, s + 6)
+    ctx.x, ctx.w = x0, w0
+    frame:setHeight(ctx.y - GAP + 8 - frame.y)
+    ctx.y = frame.y + frame.height + GAP
+end
+
+-- 整頁鎖定：這一頁從 first 起已建的控制項全部停用（文字區塊除外）；之後才加的「重設此分類」照常可按
+function MapRows.lockAll(ctx, first)
+    local els = ctx.win._inspectorEls
+    for i = first, #els do
+        local el = els[i]
+        if getmetatable(el) ~= TextBlock and el.setEnabled and not (el._entry and el._entry.free) then
+            el:setEnabled(false)
+        end
+    end
 end
 
 local function tooltipFor(entry)
@@ -1458,6 +1526,7 @@ function MapRows.onChip(win, btn)
     settingsApply(btn._entry, on)
     btn:setActive(on)
     studioSyncMaster(win, btn._entry)
+    MapRows.shownOnText(win)
 end
 
 local function onModCombo(win, id, dd)
@@ -1483,6 +1552,7 @@ local function onChip(win, btn)
     local on = not btn:isActive()
     btn._chips.set(btn._chip, on, win._playerNum or 0)
     btn:setActive(on)
+    MapRows.chipCount(win)
 end
 local function onChipsAll(win, btn)
     btn._chips.setAll(btn._items, btn._on)
@@ -1587,25 +1657,29 @@ end
 --------------------------------------------------------------------------------
 -- inspector 各段
 --------------------------------------------------------------------------------
+-- 標題列：分類名＋主開關；整個分類被伺服器沙盒關掉（ctx.locked）時開關換成鎖頭，下面接頁首鎖框
 local function addHeader(ctx, sec)
     local mh = getTextManager():getFontHeight(UIFont.Medium)
     local h = math.max(mh, 24)
     local master = sec.master
-    textLine(ctx, ctx.x, ctx.y + math.floor((h - mh) / 2), ctx.w - (master and 48 or 0),
+    ctx.locked = sec.gate ~= nil and not sectionEnabled(sec, ctx.pn)
+    textLine(ctx, ctx.x, ctx.y + math.floor((h - mh) / 2), ctx.w - ((master or ctx.locked) and 48 or 0),
         getText(sec.label), UIFont.Medium, ctx.colors.accent)
-    if master then
+    if ctx.locked then
+        local tb = newTextBlock(ctx.x + ctx.w - 24, ctx.y + math.floor((h - 20) / 2), 20, 20)
+        MapRows.lockIcon(ctx, tb, 0, 0, 20, ctx.colors.textMuted)
+        put(ctx, tb)
+    elseif master then
         local box = ctx.UI.Checkbox.new{ x = ctx.x + ctx.w - 40, y = ctx.y + math.floor((h - 20) / 2),
             width = 40, height = 20, label = "", checked = studioMasterValue(master), target = ctx.win,
             onChange = onMasterBox, tooltip = getText(master.tooltip or master.label), font = ctx.font }
         box._sec = sec
-        box:setEnabled(sectionEnabled(sec, ctx.pn) and (master.members ~= nil or entryEnabled(master, ctx.pn)))
+        box:setEnabled(master.members ~= nil or entryEnabled(master, ctx.pn, sec))
         put(ctx, box)
         ctx.win._headerBox = box
     end
     ctx.y = ctx.y + h + GAP
-    if sec.gate and not sectionEnabled(sec, ctx.pn) then
-        addNote(ctx, getText("UI_MinidoracatMiniMap_ServerDisabled"), ORANGE)
-    end
+    if ctx.locked then MapRows.lockBox(ctx) end
 end
 
 local function addPreview(ctx, sec, draw, h)
@@ -1626,12 +1700,38 @@ local function addTicks(ctx, sec, list)
             local box = addCheckbox(ctx, getTextOrNull(entry.label) or entry.id, checked, onModTick,
                 tooltipFor(entry))
             box._entry, box._findKey = entry, entry.id
-            box:setEnabled(entryEnabled(entry, ctx.pn))
+            local why = MapRows.disabledKey(entry, ctx.pn, sec)
+            box:setEnabled(why == nil)
+            MapRows.reason(ctx, why)
         end
     end
 end
 
-local function addChips(ctx, chips)
+-- 篩選 chip 分組（chips.groups＝{ { label, keys } }）：照組列出；items 裡沒被任何組列到的落在最後一組，
+-- 之後加的類別不會無聲消失。組裡重複列的鍵照列兩次（測試靠這個抓重複）
+function MapRows.chipGroups(groups, items)
+    local byKey, used, out = {}, {}, {}
+    for i = 1, #items do byKey[items[i].key] = items[i] end
+    for g = 1, #groups do
+        local list = {}
+        for k = 1, #groups[g].keys do
+            local it = byKey[groups[g].keys[k]]
+            if it then
+                used[it] = true
+                list[#list + 1] = it
+            end
+        end
+        out[g] = { label = groups[g].label, items = list }
+    end
+    local last = out[#out].items
+    for i = 1, #items do
+        if not used[items[i]] then last[#last + 1] = items[i] end
+    end
+    return out
+end
+
+-- titled＝「全選／全不選」已在段落標題列（MapRows.blockTitle），不再畫在 chip 之後
+local function addChips(ctx, chips, titled)
     local items = chips.items(ctx.pn)
     if #items == 0 then
         if chips.empty then addNote(ctx, getText(chips.empty)) end
@@ -1646,28 +1746,38 @@ local function addChips(ctx, chips)
         return
     end
     local h = ctx.fontH + 8
-    local x, y = ctx.x, ctx.y
     -- 框架 rev 17 buttonIconColor：chip 小圖照地圖染色；較早的 rev 17 build 沒有這個旗標＝原色
     local canTint = ctx.UI.CAPABILITIES.buttonIconColor == true
-    for i = 1, #items do
-        local it = items[i]
-        local tex, tint
-        if chips.icon then tex, tint = chips.icon(it) end
-        local btn = ctx.UI.Button.new{ x = x, y = y, height = h, title = chips.raw and it.label or getText(it.label),
-            icon = tex, iconColor = canTint and tint or nil, style = "chip", active = chips.get(it),
-            target = ctx.win, onClick = onChip, font = ctx.font }
-        btn._chips, btn._chip, btn._findKey = chips, it, chips.opt .. ":" .. it.key
-        put(ctx, btn)
-        -- 換行要在 addChild 之後才移：沒有父元件時原版 setX/setY 會把元件夾在螢幕內
-        -- （ISUIElement.lua:188-220，原版註解 :1768），清單一長，後面幾列就全疊在同一個位置
-        if x > ctx.x and x + btn.width > ctx.x + ctx.w then
-            x, y = ctx.x, y + h + 4
-            btn:setX(x)
-            btn:setY(y)
+    local sets = chips.groups and MapRows.chipGroups(chips.groups, items) or { { items = items } }
+    for s = 1, #sets do
+        local set = sets[s].items
+        if #set > 0 then
+            if sets[s].label then
+                advance(ctx, textLine(ctx, ctx.x, ctx.y, ctx.w, getText(sets[s].label), nil, ctx.colors.textMuted))
+            end
+            local x, y = ctx.x, ctx.y
+            for i = 1, #set do
+                local it = set[i]
+                local tex, tint
+                if chips.icon then tex, tint = chips.icon(it) end
+                local btn = ctx.UI.Button.new{ x = x, y = y, height = h, title = chips.raw and it.label or getText(it.label),
+                    icon = tex, iconColor = canTint and tint or nil, style = "chip", active = chips.get(it),
+                    target = ctx.win, onClick = onChip, font = ctx.font }
+                btn._chips, btn._chip, btn._findKey = chips, it, chips.opt .. ":" .. it.key
+                put(ctx, btn)
+                -- 換行要在 addChild 之後才移：沒有父元件時原版 setX/setY 會把元件夾在螢幕內
+                -- （ISUIElement.lua:188-220，原版註解 :1768），清單一長，後面幾列就全疊在同一個位置
+                if x > ctx.x and x + btn.width > ctx.x + ctx.w then
+                    x, y = ctx.x, y + h + 4
+                    btn:setX(x)
+                    btn:setY(y)
+                end
+                x = x + btn.width + 4
+            end
+            ctx.y = y + h + GAP
         end
-        x = x + btn.width + 4
     end
-    ctx.y = y + h + GAP
+    if titled then return end
     local half = math.floor((ctx.w - 4) / 2)
     local all = addButton(ctx, getText("UI_MinidoracatMiniMap_SelectAll"), onChipsAll, nil, half)
     all._chips, all._items, all._on = chips, items, true
@@ -1676,19 +1786,21 @@ local function addChips(ctx, chips)
     advance(ctx, all)
 end
 
-local function addCombos(ctx, list)
+local function addCombos(ctx, list, sec)
     if not list then return end
     for i = 1, #list do
         local entry = list[i]
         if not (entry.mpOnly and not isClient()) then
             -- 停用時顯示 default（伺服器鎖定資源版本＝「依伺服器設定」）；玩家存的值不動，解除後照舊
-            local enabled = entryEnabled(entry, ctx.pn)
+            local why = MapRows.disabledKey(entry, ctx.pn, sec)
+            local enabled = why == nil
             local selected = enabled and getComboIndex(entry.id, entry.default) or entry.default
             -- 列名可以是翻譯鍵，或已組好的文字（NPC 顏色列「<MOD 名稱> 點顏色」）
             local dd = addDropdown(ctx, getTextOrNull(entry.label) or entry.label, entry.items, selected, onModCombo,
                 entry.tooltip and getText(entry.tooltip) or nil)
             dd._entry, dd._findKey = entry, entry.id
             dd:setEnabled(enabled)
+            MapRows.reason(ctx, why)
         end
     end
 end
@@ -1718,6 +1830,96 @@ local function addSliders(ctx, list)
             onModSlider, cap, tip)
         row._entry, row._findKey = entry, entry.id
     end
+end
+
+-- 分段（sec.blocks）的單段清單：block＝b 的項（沒寫 block＝0，畫在所有小標題之前）
+function MapRows.pick(list, b)
+    local out = {}
+    if list then
+        for i = 1, #list do
+            if (list[i].block or 0) == b then out[#out + 1] = list[i] end
+        end
+    end
+    return out
+end
+
+-- 段落小標題：分隔線＋淡色標題。篩選段（chips）在標題列右側放「全選／全不選」，標題後面帶「已開 / 總數」
+-- （chip 一按就改數字，不重建：MapRows.chipCount）
+function MapRows.blockTitle(ctx, text, chips)
+    addDivider(ctx)
+    local right, h = ctx.x + ctx.w, ctx.fontH + 2
+    local items = chips and chips.items(ctx.pn)
+    if items and (#items == 0 or (chips.limit and #items > chips.limit)) then items = nil end
+    if items then
+        local tm = getTextManager()
+        local ta, tn = getText("UI_MinidoracatMiniMap_SelectAll"), getText("UI_MinidoracatMiniMap_SelectNone")
+        local wa, wn = tm:MeasureStringX(ctx.font, ta) + 24, tm:MeasureStringX(ctx.font, tn) + 24
+        right = right - wn - 4 - wa
+        local all = addButton(ctx, ta, onChipsAll, nil, wa, right)
+        all._chips, all._items, all._on = chips, items, true
+        local none = addButton(ctx, tn, onChipsAll, nil, wn, right + wa + 4)
+        none._chips, none._items, none._on = chips, items, false
+        h = all.height
+    end
+    local tb = textLine(ctx, ctx.x, ctx.y + math.floor((h - ctx.fontH) / 2), right - ctx.x - 8, text, nil,
+        ctx.colors.textMuted)
+    if items then
+        tb._base, tb._chips, tb._items = text, chips, items
+        ctx.win._chipCount = tb
+        MapRows.chipCount(ctx.win)
+    end
+    ctx.y = ctx.y + h + GAP
+end
+function MapRows.chipCount(win)
+    local tb = win._chipCount
+    if not tb then return end
+    local items, on = tb._items, 0
+    for i = 1, #items do
+        if tb._chips.get(items[i]) then on = on + 1 end
+    end
+    tb._lines[1] = tb._base .. " (" .. on .. " / " .. #items .. ")"
+end
+
+-- 分段的分類：沒寫 block 的項先畫，接著每段「小標題 → 下拉 → 說明 → 開關 → 篩選 → 滑條 → 距離」；
+-- 沒有任何項的段不畫標題
+function MapRows.blocks(ctx, sec)
+    for b = 0, #sec.blocks do
+        local combos, ticks = MapRows.pick(sec.combos, b), MapRows.pick(sec.ticks, b)
+        local sliders, dist = MapRows.pick(sec.sliders, b), MapRows.pick(sec.distance, b)
+        local chips = sec.chips and (sec.chips.block or 0) == b and sec.chips or nil
+        if chips or #combos + #ticks + #sliders + #dist > 0 then
+            if b > 0 then MapRows.blockTitle(ctx, getText(sec.blocks[b]), chips) end
+            addCombos(ctx, combos, sec)
+            if sec == SEC_POI then MapRows.poiNotes(ctx, b) end
+            addTicks(ctx, sec, ticks)
+            if chips then addChips(ctx, chips, true) end
+            addSliders(ctx, sliders)
+            addSliders(ctx, dist)
+        end
+    end
+end
+
+-- 分段分類頂端一行「目前顯示在：…」（「顯示在」第一列兩格的現值；chip 一按就改字，不重建）
+function MapRows.shownOn(ctx, sec)
+    local tb = advance(ctx, textLine(ctx, ctx.x, ctx.y, ctx.w, "", nil, ctx.colors.textMuted))
+    tb._cells, tb._fitW = sec.maps[1].cells, ctx.w
+    ctx.win._shownOn = tb
+    MapRows.shownOnText(ctx.win)
+end
+function MapRows.shownOnText(win)
+    local tb = win._shownOn
+    if not tb then return end
+    local c = tb._cells
+    local mini, world = getBoolOption(c[1].id, c[1].default), getBoolOption(c[2].id, c[2].default)
+    local text
+    if mini and world then
+        text = getText("UI_MinidoracatMiniMap_StudioShownOn", getText("UI_MinidoracatMiniMap_StudioShownBoth"))
+    elseif mini or world then
+        text = getText("UI_MinidoracatMiniMap_StudioShownOn", getText(MapRows.CHIPS[mini and 1 or 2]))
+    else
+        text = getText("UI_MinidoracatMiniMap_StudioShownNowhere")
+    end
+    tb._lines[1] = win._UI.Text.fit(text, tb._fitW, tb._font)
 end
 
 local function addResetButton(ctx, sec)
@@ -1755,23 +1957,15 @@ local function addZoneActions(ctx)
     end
 end
 
-local function addNotes(ctx, sec)
-    if sec == SEC_ANIMALS and livestockVisibilityMode(ctx.pn) == 4 then
-        addNote(ctx, getText("UI_MinidoracatMiniMap_LivestockHiddenBySandbox"), ORANGE)
-    elseif sec == SEC_SAFEHOUSE then
-        local rectMode = Core.safehouseDisplayMode and Core.safehouseDisplayMode(ctx.pn) or 3
-        local nameMode = Core.safehouseNameMode and Core.safehouseNameMode(ctx.pn) or 3
-        if rectMode == 1 or nameMode == 1 then
-            addNote(ctx, getText(rectMode == 1 and "UI_MinidoracatMiniMap_SafehouseHiddenBySandbox"
-                or "UI_MinidoracatMiniMap_SafehouseNamesHiddenBySandbox"), ORANGE)
-        end
-    elseif sec == SEC_POI then
+-- 資源點各段的說明行（MapRows.blocks 在下拉之後、開關之前呼叫）
+function MapRows.poiNotes(ctx, b)
+    if b == 1 then
         -- 一行「目前使用：<生效的標示方式>」（「依伺服器設定」解析出的、伺服器鎖定的都算）＋右側說明鈕；
         -- 按下才展開兩種方式的說明（同效能說明的排版：標題列＋縮排說明）與共同依據（兩種都依房名，
-        -- 不是原版地圖色塊）。展開狀態只記在這個視窗；callback 寫成匿名函式（主 chunk local 已近上限）
-        local source, locked = "minimap", false
-        if Core.poiSource then source, locked = Core.poiSource() end
-        if locked then addNote(ctx, getText("UI_MinidoracatMiniMap_PoiSourceLocked"), ORANGE) end
+        -- 不是原版地圖色塊）。展開狀態只記在這個視窗；callback 寫成匿名函式（主 chunk local 已近上限）。
+        -- 伺服器鎖定的原因已由 PoiSource 下拉列下寫過（MapRows.reason）
+        local source = "minimap"
+        if Core.poiSource then source = Core.poiSource() end
         local open = ctx.win._poiHelpOpen == true
         local label = getText(open and "UI_MinidoracatMiniMap_PoiSourceHelpHide" or "UI_MinidoracatMiniMap_PoiSourceHelpShow")
         local btnW = math.min(ctx.w, getTextManager():MeasureStringX(ctx.font, label) + 24)
@@ -1795,20 +1989,24 @@ local function addNotes(ctx, sec)
             end
             addNote(ctx, getText("UI_MinidoracatMiniMap_PoiSourceBasis"))
         end
-        -- 去過／已清空怎麼記、在哪裡手動標；多人時伺服器關了分享要寫出來（勾選本身已停用）；分割畫面第 2～4 位
-        -- 在伺服器沒有身分（MinidoracatMiniMapGroups.principal），_ClearedShare.lua 不替他們同步（不能分享、也收不到）；
-        -- 伺服器那份只讀時（_ClearedShare.lua srvRO）這次登入不上傳
+    elseif b == 3 then
+        -- 去過／已清空怎麼記、在哪裡手動標；多人時伺服器關了分享要寫出來（勾選本身已停用，同一原因列下不再寫）；
+        -- 分割畫面第 2～4 位在伺服器沒有身分（MinidoracatMiniMapGroups.principal），_ClearedShare.lua 不替他們同步
+        -- （不能分享、也收不到）；伺服器那份只讀時（_ClearedShare.lua srvRO）這次登入不上傳
         addNote(ctx, getText("UI_MinidoracatMiniMap_ClearedHow"))
         local problem = isClient() and Core.clearedShareProblem and Core.clearedShareProblem(ctx.pn)
         if isClient() and sandboxGate("AllowClearedShare", true, ctx.pn) == false then
-            addNote(ctx, getText("UI_MinidoracatMiniMap_ClearedShareOff"), ORANGE)
+            MapRows.reason(ctx, "UI_MinidoracatMiniMap_ClearedShareOff")
         elseif isClient() and ctx.pn ~= 0 then
             addNote(ctx, getText("UI_MinidoracatMiniMap_ClearedWhy_identity"), ORANGE)
         elseif problem then
             addNote(ctx, getText(problem), ORANGE)
         end
-        addDivider(ctx)
-    elseif sec == SEC_REMOTE then
+    end
+end
+
+local function addNotes(ctx, sec)
+    if sec == SEC_REMOTE then
         -- 全開放在作者清單上面：作者多時不用捲到清單底
         local text = getText("UI_MinidoracatMiniMap_RemoteShowAll")
         local w = math.min(ctx.w, math.max(120, getTextManager():MeasureStringX(ctx.font, text) + 24))
@@ -1843,8 +2041,7 @@ end
 function MapRows.build(ctx, sec)
     local rows = sec.maps
     if not rows then return end
-    local enabled = sectionEnabled(sec, ctx.pn)
-    local layer, gated = false, false
+    local layer = false
     for i = 1, #rows do
         local row = rows[i]
         if not (row.mpOnly and not isClient()) then
@@ -1852,40 +2049,48 @@ function MapRows.build(ctx, sec)
             local btns = MapRows.add(ctx, getText(row.label),
                 { getBoolOption(cells[1].id, cells[1].default), getBoolOption(cells[2].id, cells[2].default) },
                 MapRows.onChip, { getText(cells[1].label), getText(cells[2].label) })
+            local why
             for j = 1, 2 do
                 local btn = btns[j]
                 btn._entry, btn._findKey = cells[j], cells[j].id
-                btn:setEnabled(enabled and entryEnabled(cells[j], ctx.pn))
+                local key = MapRows.disabledKey(cells[j], ctx.pn, sec)
+                btn:setEnabled(key == nil)
+                why = why or key
             end
+            MapRows.reason(ctx, why)
             layer = layer or cells.layer == true
-            gated = gated or (not sec.gate and cells[1].gate ~= nil
-                and sandboxGate(cells[1].gate, true, ctx.pn) == false)
         end
     end
-    if gated then addNote(ctx, getText("UI_MinidoracatMiniMap_ServerDisabled"), ORANGE) end
     if layer and not getBoolOption("WMLayers", true) then
         addNote(ctx, getText("UI_MinidoracatMiniMap_WMLayersOffNote"))
     end
 end
 
--- 內建分類：標題 → 預覽 →「顯示在」→ 開關 → 篩選 → 樣式 → 大小／透明度 → 名稱 → 顯示距離 → 額外 → 重設
+-- 內建分類：標題 → 預覽 →「顯示在」→ 開關 → 篩選 → 樣式 → 大小／透明度 → 名稱 → 顯示距離 → 額外 → 重設；
+-- 分段的分類（sec.blocks）：標題 →「目前顯示在」→ 預覽 →「顯示在」→ 各段（MapRows.blocks）→ 重設。
+-- 整個分類被伺服器關掉：不畫預覽、控制項全部停用，重設照常可按
 local function buildSection(ctx, sec)
+    local first = #ctx.win._inspectorEls + 1
     addHeader(ctx, sec)
-    if PREVIEWS[sec] then addPreview(ctx, sec, PREVIEWS[sec], sec.tallPreview and ctx.previewH * 2 or nil) end
-    if sec.ticksFirst then addTicks(ctx, sec, sec.ticks) end
-    MapRows.build(ctx, sec)
-    if sec.combosFirst then
-        addCombos(ctx, sec.combos)
-        addNotes(ctx, sec)
+    if sec.blocks and sec.maps then MapRows.shownOn(ctx, sec) end
+    if PREVIEWS[sec] and not ctx.locked then
+        addPreview(ctx, sec, PREVIEWS[sec], sec.tallPreview and ctx.previewH * 2 or nil)
     end
-    if not sec.ticksFirst then addTicks(ctx, sec, sec.ticks) end
-    if not sec.combosFirst then addNotes(ctx, sec) end
-    if sec.chips then addChips(ctx, sec.chips) end
-    if not sec.combosFirst then addCombos(ctx, sec.combos) end
-    addSliders(ctx, sec.sliders)
-    addTicks(ctx, sec, sec.nameTicks)
-    addSliders(ctx, sec.nameSliders)
-    addSliders(ctx, sec.distance)
+    if sec.blocks then
+        MapRows.build(ctx, sec)
+        MapRows.blocks(ctx, sec)
+    else
+        if sec.ticksFirst then addTicks(ctx, sec, sec.ticks) end
+        MapRows.build(ctx, sec)
+        if not sec.ticksFirst then addTicks(ctx, sec, sec.ticks) end
+        addNotes(ctx, sec)
+        if sec.chips then addChips(ctx, sec.chips, nil) end
+        addCombos(ctx, sec.combos, sec)
+        addSliders(ctx, sec.sliders)
+        addTicks(ctx, sec, sec.nameTicks)
+        addSliders(ctx, sec.nameSliders)
+        addSliders(ctx, sec.distance)
+    end
     if sec == SEC_WINDOW then
         local text = getText("UI_MinidoracatMiniMap_ResetSize")
         local btn = addButton(ctx, text, onResetSize, getText("UI_MinidoracatMiniMap_ResetSize_tooltip"))
@@ -1894,6 +2099,7 @@ local function buildSection(ctx, sec)
     elseif sec == SEC_ZONES then
         addZoneActions(ctx)
     end
+    if ctx.locked then MapRows.lockAll(ctx, first) end
     addResetButton(ctx, sec)
 end
 
@@ -1951,44 +2157,51 @@ local function addLayerBlock(ctx, sec, layer)
 end
 
 -- test:addon-settings-builder:start
+-- 圖層區塊在最前；v6 blocks：沒寫 block 的項先畫（開關 → 下拉 → 滑條 → 按鈕），接著每段有項才畫小標題與該段的項
 local function buildAddon(ctx, sec)
     local spec = sec.addon
     addHeader(ctx, sec)
     for i = 1, #spec.layers do addLayerBlock(ctx, sec, spec.layers[i]) end
-    for i = 1, #spec.ticks do
-        local entry = spec.ticks[i]
-        local box = addCheckbox(ctx, getText(entry.label), addonRead(entry.get, entry.default == true) == true,
-            onAddonTick, entry.tooltip and getText(entry.tooltip) or nil)
-        box._entry = entry
-    end
-    for i = 1, #spec.combos do
-        local entry = spec.combos[i]
-        local items = entry.items
-        local default = entry.default or 1
-        local selected = addonRead(entry.get, default)
-        if type(selected) ~= "number" or selected ~= selected or selected < 1 or selected > #items then
-            selected = default
+    local blocks = spec.blocks
+    for b = 0, blocks and #blocks or 0 do
+        local ticks, combos = MapRows.pick(spec.ticks, b), MapRows.pick(spec.combos, b)
+        local sliders, actions = MapRows.pick(spec.sliders, b), MapRows.pick(spec.actions, b)
+        if b > 0 and #ticks + #combos + #sliders + #actions > 0 then MapRows.blockTitle(ctx, getText(blocks[b]), nil) end
+        for i = 1, #ticks do
+            local entry = ticks[i]
+            local box = addCheckbox(ctx, getText(entry.label), addonRead(entry.get, entry.default == true) == true,
+                onAddonTick, entry.tooltip and getText(entry.tooltip) or nil)
+            box._entry = entry
         end
-        local dd = addDropdown(ctx, getText(entry.label), items, selected - selected % 1, onAddonCombo,
-            entry.tooltip and getText(entry.tooltip) or nil)
-        dd._entry = entry
-    end
-    for i = 1, #spec.sliders do
-        local entry = spec.sliders[i]
-        local value = addonRead(entry.get, entry.default)
-        if type(value) ~= "number" or value ~= value then value = entry.default end
-        -- 量化（以 min 為基準）與夾值由框架 Slider 負責；值換格才回呼＝才寫 addon
-        local row = addSliderRow(ctx, getText(entry.label), entry, value,
-            function(v) return addonSliderText(entry, v) end, onAddonSlider,
-            nil, entry.tooltip and getText(entry.tooltip) or nil)
-        row._entry = entry
-    end
-    for i = 1, #spec.actions do
-        local entry = spec.actions[i]
-        local btn = addButton(ctx, getText(entry.label), onAddonAction, getText(entry.tooltip), ctx.w)
-        btn._entry = entry
-        btn:setEnabled(addonActionEnabled(entry, ctx.pn))
-        advance(ctx, btn)
+        for i = 1, #combos do
+            local entry = combos[i]
+            local items = entry.items
+            local default = entry.default or 1
+            local selected = addonRead(entry.get, default)
+            if type(selected) ~= "number" or selected ~= selected or selected < 1 or selected > #items then
+                selected = default
+            end
+            local dd = addDropdown(ctx, getText(entry.label), items, selected - selected % 1, onAddonCombo,
+                entry.tooltip and getText(entry.tooltip) or nil)
+            dd._entry = entry
+        end
+        for i = 1, #sliders do
+            local entry = sliders[i]
+            local value = addonRead(entry.get, entry.default)
+            if type(value) ~= "number" or value ~= value then value = entry.default end
+            -- 量化（以 min 為基準）與夾值由框架 Slider 負責；值換格才回呼＝才寫 addon
+            local row = addSliderRow(ctx, getText(entry.label), entry, value,
+                function(v) return addonSliderText(entry, v) end, onAddonSlider,
+                nil, entry.tooltip and getText(entry.tooltip) or nil)
+            row._entry = entry
+        end
+        for i = 1, #actions do
+            local entry = actions[i]
+            local btn = addButton(ctx, getText(entry.label), onAddonAction, getText(entry.tooltip), ctx.w)
+            btn._entry = entry
+            btn:setEnabled(addonActionEnabled(entry, ctx.pn))
+            advance(ctx, btn)
+        end
     end
     -- 重設只還原 ticks／combos／sliders／圖層（studioResetSection）；只有 actions 的分類（例：地圖錶管理）不放這顆鈕
     if #spec.layers + #spec.ticks + #spec.combos + #spec.sliders > 0 then addResetButton(ctx, sec) end
@@ -2114,11 +2327,12 @@ local function buildResults(ctx, hits)
         local hit = hits[i]
         local text = getText(hit.sec.label) .. " / " .. hit.label
         if hit.kind == "boolean" then
-            local enabled = hit.mode == "addon" or entryEnabled(hit.entry, ctx.pn)
-            if not enabled then text = text .. " - " .. studioSearchDisabledText(hit, ctx.pn) end
+            -- 分類閘也算：被伺服器關掉的分類裡沒帶自己閘的開關同樣停用（addon 項目一律可用）
+            local why = hit.mode ~= "addon" and MapRows.disabledKey(hit.entry, ctx.pn, hit.sec) or nil
+            if why then text = text .. " - " .. getText(why) end
             local box = addCheckbox(ctx, text, studioBoolValue(hit, ctx.pn), onSearchTick)
             box._hit = hit
-            box:setEnabled(enabled)
+            box:setEnabled(why == nil)
         else
             local btn = addButton(ctx, text, onSearchNavigate, nil, ctx.w)
             btn._hit = hit
@@ -2211,6 +2425,8 @@ local function studioNavGroups(win, groups)
             local sec = groups[g].items[i]
             local item = { id = sec.id, label = getText(sec.label), icon = sec.iconTex and getTexture(sec.iconTex) or sec.icon }
             local master = sec.master
+            -- 伺服器沙盒關掉整個分類：列尾畫鎖頭（框架 navListLock；舊框架忽略 lock、照下面的 enabled 停用開關）
+            if not sectionEnabled(sec, win._playerNum or 0) then item.lock = true end
             if master then
                 item.switch = {
                     get = function() return studioMasterValue(master) end,
@@ -2220,7 +2436,7 @@ local function studioNavGroups(win, groups)
                     end,
                     enabled = function()
                         local pn = win._playerNum or 0
-                        return sectionEnabled(sec, pn) and (master.members ~= nil or entryEnabled(master, pn))
+                        return sectionEnabled(sec, pn) and (master.members ~= nil or entryEnabled(master, pn, sec))
                     end,
                 }
             end
@@ -2245,7 +2461,7 @@ local function studioFillInspector(win, sec, hits, showBack)
     local els = win._inspectorEls
     for i = 1, #els do panel:removeChild(els[i]) end
     win._inspectorEls = {}
-    win._headerBox = nil
+    win._headerBox, win._shownOn, win._chipCount = nil, nil, nil
     local font = win._font or UIFont.Small
     local fontH = getTextManager():getFontHeight(font)
     -- 效果預覽照地圖畫（地圖文字倍率），高度不跟視窗字型走
@@ -2253,7 +2469,7 @@ local function studioFillInspector(win, sec, hits, showBack)
     local ctx = { win = win, UI = UI, panel = panel, pn = win._playerNum or 0,
         x = 8, y = 8, w = math.max(1, panel:contentWidth() - 16), labelW = win._labelW,
         font = font, fontH = fontH, lineH = fontH + 2, previewH = math.max(64, mapH * 2 + 40),
-        colors = win.theme.colors }
+        colors = win.theme.colors, noted = {} }
     if showBack then
         advance(ctx, addButton(ctx, getText("UI_MinidoracatMiniMap_StudioBack"), onBack))
     end
@@ -2288,8 +2504,9 @@ local function studioRebuild(win)
     studioFlushLayer(win)
     UI.Dropdown.close(win)
     local groups, list = studioSections(pn)
+    -- 簽章含各分類的鎖定狀態（"!"）：伺服器開關分類時導覽列重建，列尾的鎖頭才跟著換
     local ids = {}
-    for i = 1, #list do ids[i] = list[i].id end
+    for i = 1, #list do ids[i] = list[i].id .. (sectionEnabled(list[i], pn) and "" or "!") end
     local sig = table.concat(ids, ",")
     if sig ~= win._sig then
         win._sig = sig
@@ -2349,8 +2566,9 @@ local function studioRebuild(win)
     local hits = studioQuery(win._index, win._query)
     local showInspector = pane.mode == "wide" or hits ~= nil or win._page == "inspector"
     local showNav = pane.mode == "wide" or not showInspector
-    -- 單頁的分類清單不標選取：點目前分類也要觸發 onSelect（NavList 只在選取改變時回呼）
-    win._nav:setSelected(showInspector and sec.id or nil, true)
+    -- 單頁的分類清單不標選取：點目前分類也要觸發 onSelect（NavList 只在選取改變時回呼）；
+    -- 搜尋結果不屬於任何分類，也不標選取（清掉搜尋字後回到原分類）
+    win._nav:setSelected((showInspector and not hits) and sec.id or nil, true)
     local navScroll, inspector = win._navScroll, win._inspector
     navScroll:setVisible(showNav)
     inspector:setVisible(showInspector)
@@ -2641,6 +2859,8 @@ end
 Core.toggleSettingsWindow = toggleSettingsWindow
 -- 世界地圖 MiniMap 面板（_WorldPanel.lua）判「顯示在」格能不能操作：同設定視窗的伺服器閘門、牲畜與安全屋模式
 Core.settingsEntryEnabled = entryEnabled
+-- 同一份判定的原因翻譯鍵（nil＝可操作）；第 3 參 sec 選用（傳了才算分類閘）
+Core.settingsEntryDisabledKey = MapRows.disabledKey
 -- 外部改動引擎選項後的視窗刷新（小地圖視角鈕等）：視窗開著且屬同玩家才重建——
 -- 關著/他人視窗不動（開窗本就重建、他人視窗讀的是他自己的小地圖）
 Core.refreshSettingsWindow = function(pn)
@@ -2698,8 +2918,26 @@ local function normalizeAddonSettings(ownerModId, spec)
     if order == nil then order = 100
     elseif type(order) ~= "number" or order ~= order or order == math.huge
             or order == -math.huge then return nil end
+    -- v6 blocks：分類內小標題（翻譯鍵，1～8 個）；ticks／combos／sliders／actions 各項選用 block＝1..#blocks 的
+    -- 整數（沒寫＝畫在所有小標題之前）。沒帶 blocks 時任何 block 都拒收；沒帶的 spec 正規化結果同 v5
+    local blocks, blockN = spec.blocks, 0
+    if blocks ~= nil then
+        if type(blocks) ~= "table" then return nil end
+        blockN = #blocks
+        if blockN < 1 or blockN > 8 then return nil end
+        for i = 1, blockN do
+            if type(blocks[i]) ~= "string" or blocks[i] == "" then return nil end
+        end
+    end
+    local function badBlock(b)
+        return b ~= nil and (type(b) ~= "number" or math.floor(b) ~= b or b < 1 or b > blockN)
+    end
     local out = { label = spec.label, ticks = {}, combos = {}, sliders = {}, actions = {},
         layers = {}, visible = spec.visible, icon = icon, group = group, order = order }
+    if blocks then
+        out.blocks = {}
+        for i = 1, blockN do out.blocks[i] = blocks[i] end
+    end
     local ticks = spec.ticks
     if ticks ~= nil and type(ticks) ~= "table" then return nil end
     local tickN = ticks and #ticks or 0
@@ -2709,10 +2947,10 @@ local function normalizeAddonSettings(ownerModId, spec)
         if type(e) ~= "table" or type(e.label) ~= "string" or e.label == ""
                 or type(e.get) ~= "function" or type(e.set) ~= "function"
                 or (e.tooltip ~= nil and type(e.tooltip) ~= "string")
-                or (e.default ~= nil and type(e.default) ~= "boolean") then return nil end
+                or (e.default ~= nil and type(e.default) ~= "boolean") or badBlock(e.block) then return nil end
         -- default 缺＝nil（v5）：「重設此分類」略過，不再把未宣告預設的勾選寫成 false
         out.ticks[i] = { label = e.label, tooltip = e.tooltip,
-            default = e.default, get = e.get, set = e.set }
+            default = e.default, get = e.get, set = e.set, block = e.block }
     end
     local combos = spec.combos
     if combos ~= nil and type(combos) ~= "table" then return nil end
@@ -2727,7 +2965,7 @@ local function normalizeAddonSettings(ownerModId, spec)
                 or type(e.get) ~= "function" or type(e.set) ~= "function"
                 or (e.tooltip ~= nil and type(e.tooltip) ~= "string")
                 or (e.default ~= nil and type(e.default) ~= "number")
-                or itemN < 1 or itemN > 20 then return nil end
+                or itemN < 1 or itemN > 20 or badBlock(e.block) then return nil end
         for j = 1, itemN do
             if type(items[j]) ~= "string" or items[j] == "" then return nil end
         end
@@ -2736,7 +2974,7 @@ local function normalizeAddonSettings(ownerModId, spec)
         local copyItems = {}
         for j = 1, itemN do copyItems[j] = items[j] end
         out.combos[i] = { label = e.label, tooltip = e.tooltip,
-            default = default, get = e.get, set = e.set, items = copyItems }
+            default = default, get = e.get, set = e.set, items = copyItems, block = e.block }
     end
     local sliders = spec.sliders
     if sliders ~= nil and type(sliders) ~= "table" then return nil end
@@ -2754,7 +2992,7 @@ local function normalizeAddonSettings(ownerModId, spec)
                 or type(lo) ~= "number" or lo ~= lo or lo == math.huge or lo == -math.huge
                 or type(hi) ~= "number" or hi ~= hi or hi == math.huge
                 or type(step) ~= "number" or step ~= step
-                or lo >= hi or step <= 0 or step > hi - lo then return nil end
+                or lo >= hi or step <= 0 or step > hi - lo or badBlock(e.block) then return nil end
         local default = e.default
         if default == nil then default = lo end
         if type(default) ~= "number" or default < lo or default > hi then return nil end
@@ -2771,7 +3009,7 @@ local function normalizeAddonSettings(ownerModId, spec)
         if not okLo or not okHi or type(sLo) ~= "string" or type(sHi) ~= "string"
                 or #sLo > 24 or #sHi > 24 then return nil end
         out.sliders[i] = { label = e.label, tooltip = e.tooltip, min = lo, max = hi,
-            step = step, default = default, fmt = fmt, get = e.get, set = e.set }
+            step = step, default = default, fmt = fmt, get = e.get, set = e.set, block = e.block }
     end
     local actions = spec.actions
     if actions ~= nil and type(actions) ~= "table" then return nil end
@@ -2782,9 +3020,9 @@ local function normalizeAddonSettings(ownerModId, spec)
         if type(e) ~= "table" or type(e.label) ~= "string" or e.label == ""
                 or type(e.tooltip) ~= "string" or e.tooltip == ""
                 or type(e.run) ~= "function"
-                or (e.enabled ~= nil and type(e.enabled) ~= "function") then return nil end
+                or (e.enabled ~= nil and type(e.enabled) ~= "function") or badBlock(e.block) then return nil end
         out.actions[i] = { label = e.label, tooltip = e.tooltip,
-            run = e.run, enabled = e.enabled }
+            run = e.run, enabled = e.enabled, block = e.block }
     end
     -- v5 layers：最多 8 層、id 在 spec 內唯一；壞值整個 spec 拒收。owner 不得含 MarkerLayers
     -- 序列化的分隔字元（; = ,），否則存值會被讀錯成別層
@@ -2827,9 +3065,9 @@ local function normalizeAddonSettings(ownerModId, spec)
     return out
 end
 
--- v5：settingsApiVersion 5＝icon／group／order／layers、tick default 缺＝nil；
+-- v6：blocks（分類內小標題）＋各項 block；v5：icon／group／order／layers、tick default 缺＝nil；
 -- v4：sliders；v3：spec.visible(pn)；v2：actions
-MinidoracatMiniMapAPI.settingsApiVersion = 5
+MinidoracatMiniMapAPI.settingsApiVersion = 6
 function MinidoracatMiniMapAPI.registerSettingsSection(ownerModId, spec)
     local normalized = normalizeAddonSettings(ownerModId, spec)
     if not normalized then
