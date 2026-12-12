@@ -25,7 +25,7 @@
 [h2]✨ 主要功能[/h2]
 [list]
 [*] [b]圖片化地圖[/b]：全彩頂視底圖，標出資源點、停車場與加油機
-[*] [b]搜尋[/b]：座標、街名（原名／譯名）、設施類別，結果可跳大地圖或加入行程
+[*] [b]搜尋[/b]：座標、街名、設施，可依類型篩選，按 Enter 直接導航
 [*] [b]導航、行程與回家[/b]：最多 16 個目標沿路導航，偏離自動重算，一鍵回家
 [*] [b]自訂道路[/b]：沒路的地方用世界地圖的道路按鈕畫路或錄路，導航就會走
 [*] [b]世界地圖手繪[/b]：身上有筆就能畫線、寫字，小地圖也看得到
@@ -37,6 +37,7 @@
 
 [h2]🔗 Minidoracat 全系列[/h2]
 其他作品都在[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3809297109]Minidoracat 全系列收藏[/url]，依需求自選訂閱。
+作者的伺服器：[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3855020552]Minidoracat B42 PVE 伺服器 MOD 合集[/url]（台灣主機、純 PVE）。
 
 [h2]💬 回報與交流[/h2]
 [list]

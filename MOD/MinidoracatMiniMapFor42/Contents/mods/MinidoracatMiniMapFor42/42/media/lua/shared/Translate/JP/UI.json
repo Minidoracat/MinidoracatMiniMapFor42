@@ -783,7 +783,7 @@
     "UI_MinidoracatMiniMap_SketchShareWhy_savefailed": "サーバーで保存に失敗しました。次にログインしたときにもう一度送ります。",
     "UI_MinidoracatMiniMap_SketchShareWhy_readonly": "サーバーの手描きファイルを読めないため、共有を止めています。",
     "UI_MinidoracatMiniMap_SketchShareWhy_identity": "画面分割の 2～4 人目は本人確認ができないため、手描きを共有できません。",
-    "UI_MinidoracatMiniMap_WhatsNew": "ガスポンプのレイヤーを追加：両マップにガスポンプを表示し、看板にカーソルを合わせると台数が出ます。",
+    "UI_MinidoracatMiniMap_WhatsNew": "UIを刷新：検索を種類で絞り込め、Enterでナビ開始。ナビ中はミニマップ下に次の地点と距離を表示。",
     "UI_MinidoracatMiniMap_PoiBlockMethod": "表示方法",
     "UI_MinidoracatMiniMap_PoiBlockCats": "カテゴリ",
     "UI_MinidoracatMiniMap_PoiBlockVisited": "訪問済みと漁り済み",

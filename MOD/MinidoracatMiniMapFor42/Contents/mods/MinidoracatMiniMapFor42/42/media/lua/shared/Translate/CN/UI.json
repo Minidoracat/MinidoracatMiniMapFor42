@@ -783,7 +783,7 @@
     "UI_MinidoracatMiniMap_SketchShareWhy_savefailed": "服务器保存失败，下次登录会再发送一次。",
     "UI_MinidoracatMiniMap_SketchShareWhy_readonly": "服务器的手绘文件无法读取，暂时不能分享。",
     "UI_MinidoracatMiniMap_SketchShareWhy_identity": "分屏的第 2～4 位玩家无法确认身份，不能分享手绘。",
-    "UI_MinidoracatMiniMap_WhatsNew": "新增加油泵图层：两张地图都标出加油泵，停在上面看台数。Rosewood 的 Fossoil 改标加油站。",
+    "UI_MinidoracatMiniMap_WhatsNew": "界面重新设计：搜索可按类型筛选，按 Enter 直接导航；导航时小地图底部显示下一站与距离。",
     "UI_MinidoracatMiniMap_PoiBlockMethod": "标示方式",
     "UI_MinidoracatMiniMap_PoiBlockCats": "分类",
     "UI_MinidoracatMiniMap_PoiBlockVisited": "去过与已清空",

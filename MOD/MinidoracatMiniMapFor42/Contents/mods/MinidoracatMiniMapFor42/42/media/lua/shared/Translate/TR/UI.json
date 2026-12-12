@@ -783,7 +783,7 @@
     "UI_MinidoracatMiniMap_SketchShareWhy_savefailed": "Sunucu kaydedemedi; bir sonraki girişinizde yeniden gönderilecek.",
     "UI_MinidoracatMiniMap_SketchShareWhy_readonly": "Sunucunun çizim dosyası okunamıyor; paylaşım duraklatıldı.",
     "UI_MinidoracatMiniMap_SketchShareWhy_identity": "Bölünmüş ekrandaki 2-4. oyuncuların kimliği doğrulanamaz, bu yüzden paylaşamazlar.",
-    "UI_MinidoracatMiniMap_WhatsNew": "Yeni yakıt pompası katmanı: iki harita da pompaları gösterir; sayıyı görmek için tabelanın üzerine gelin.",
+    "UI_MinidoracatMiniMap_WhatsNew": "Yeni arayüz: aramayı türe göre süz, Enter navigasyonu başlatır, mini harita sonraki durağı gösterir.",
     "UI_MinidoracatMiniMap_PoiBlockMethod": "İşaretleme yöntemi",
     "UI_MinidoracatMiniMap_PoiBlockCats": "Kategoriler",
     "UI_MinidoracatMiniMap_PoiBlockVisited": "Ziyaret edildi ve yağmalandı",

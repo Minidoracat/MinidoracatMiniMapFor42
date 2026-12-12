@@ -783,7 +783,7 @@
     "UI_MinidoracatMiniMap_SketchShareWhy_savefailed": "Serwer nie zdołał zapisać; dane zostaną wysłane ponownie przy następnym logowaniu.",
     "UI_MinidoracatMiniMap_SketchShareWhy_readonly": "Nie można odczytać pliku szkiców na serwerze; udostępnianie wstrzymane.",
     "UI_MinidoracatMiniMap_SketchShareWhy_identity": "Graczy 2–4 na podzielonym ekranie nie da się zweryfikować, więc nie mogą udostępniać.",
-    "UI_MinidoracatMiniMap_WhatsNew": "Nowa warstwa „Dystrybutory”: obie mapy je pokazują; najedź na znak, by zobaczyć ich liczbę.",
+    "UI_MinidoracatMiniMap_WhatsNew": "Nowy interfejs: filtr wyszukiwania wg typu, Enter włącza nawigację, minimapa pokazuje następny przystanek.",
     "UI_MinidoracatMiniMap_PoiBlockMethod": "Sposób oznaczania",
     "UI_MinidoracatMiniMap_PoiBlockCats": "Kategorie",
     "UI_MinidoracatMiniMap_PoiBlockVisited": "Odwiedzone i splądrowane",

@@ -783,7 +783,7 @@
     "UI_MinidoracatMiniMap_SketchShareWhy_savefailed": "O servidor não conseguiu salvar; será enviado de novo na próxima vez que você entrar.",
     "UI_MinidoracatMiniMap_SketchShareWhy_readonly": "O arquivo de desenhos do servidor não pode ser lido; o compartilhamento está pausado.",
     "UI_MinidoracatMiniMap_SketchShareWhy_identity": "Os jogadores 2-4 da tela dividida não podem ser verificados, então não podem compartilhar.",
-    "UI_MinidoracatMiniMap_WhatsNew": "Nova camada de bombas de gasolina: os dois mapas mostram as bombas; passe o mouse na placa para ver quantas são.",
+    "UI_MinidoracatMiniMap_WhatsNew": "Nova interface: filtre a busca por tipo, Enter inicia a navegação e o minimapa mostra a próxima parada.",
     "UI_MinidoracatMiniMap_PoiBlockMethod": "Método de marcação",
     "UI_MinidoracatMiniMap_PoiBlockCats": "Categorias",
     "UI_MinidoracatMiniMap_PoiBlockVisited": "Visitados e saqueados",

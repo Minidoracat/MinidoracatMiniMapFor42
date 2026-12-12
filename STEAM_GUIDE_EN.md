@@ -17,7 +17,7 @@ https://steamcommunity.com/sharedfiles/filedetails/?id=3763913359
 [olist]
 [*] Press [b]/[/b] to toggle the mini-map (rebind: Options → Key Bindings → [MinidoracatMiniMap]). Or use the Minimap button in the family toolbar (right edge of the screen, left of the moodles): left-click toggles the mini-map, right-click ghost mode.
 [*] Press [b]M[/b] for the world map.
-[*] Press [b];[/b] for the search / trip window: look up coordinates, street names or facilities, then set one as your navigation target or add it to your trip.
+[*] Press [b];[/b] for the search / trip window: look up coordinates, street names or facilities; press Enter to navigate to the selected result, or add it to your trip.
 [*] Click the gear on the mini-map for Map Display Settings.
 [/olist]
 === 🧰 Map imagery
@@ -65,12 +65,12 @@ Both go by the room names inside buildings, which are also what decides the loot
 [*] [b]Visited[/b]: walk into a resource point building and its icon gets a small white dot at the top left; the hover text says "visited · <days ago>".
 [*] [b]Searched[/b]: a container counts as searched once it shows up in your loot window; the hover text shows "searched N/total".
 [*] [b]Cleared automatically[/b]: once you have searched enough of a building's containers (90% by default), it is marked as cleared: the icon fades and gets a white check. Big malls that aren't fully loaded can't be counted, so they only show how many you searched and are never marked automatically.
-[*] [b]By hand[/b]: right-click the resource point icon on the map, right-click inside the building and open "Minimap", or press "Actions..." on a search result, then under "Resource point: <name>" choose "Mark as cleared", "Unmark cleared" or "Forget this place".
+[*] [b]By hand[/b]: right-click the resource point icon on the map, right-click inside the building and open "Minimap", or press "Actions..." on a search result, then under "Resource point: <name>" choose "Mark as cleared", "Unmark cleared" or "Forget this place". "Unmark cleared" and "Forget this place" ask first and show a message when done.
 [*] [b]Restocked[/b]: when a cleared place is restocked or reset, it turns into a green triangle, "Restocked", until you next walk in. Three cases are detected: you walk back in and find fewer looted containers or more items; the server regenerates that part of the map; or the server's reset tool leaves a list after a reset (marked as soon as the server starts).
 [*] [b]Search[/b]: cleared places are hidden by default, with "N cleared places hidden" at the end of the list; "Actions..." can show them again or show only places you haven't visited.
 [*] [b]Only show visited resource points[/b] (off by default): both maps draw only the resource points you have walked into; useful on servers where the map is not fully known.
 [*] [b]Legend[/b]: the world map legend lists the states on screen (Visited, Cleared, Cleared by a teammate, Restocked).
-[*] [b]Settings[/b]: the "Resource points" category in Map Display Settings (also on the ESC MOD page): "Mark visited resource points", "Mark as cleared automatically", "Auto-clear threshold" (50–100%) and "Share cleared places with teammates".
+[*] [b]Settings[/b]: the "Visited and cleared" section of the "Resource points" category in Map Display Settings (also on the ESC MOD page): "Mark visited resource points", "Mark as cleared automatically", "Auto-clear threshold" (50–100%) and "Share cleared places with teammates".
 [*] [b]Saved[/b]: kept on your PC per account (same rules as favorites), up to 3000 buildings per account; when full, the oldest visited-only places go first.
 [/list]
 [h3]Sharing with your faction and safehouse (MP)[/h3]
@@ -126,8 +126,13 @@ Both go by the room names inside buildings, which are also what decides the loot
 [*] "gas pumps" for the nearest pumps and how many each place has
 [*] a favorite's name (listed first)
 [/list]
-[*] [b]Order[/b]: sorted by distance.
-[*] [b]Results[/b]: show a result on the map, navigate to it or add it to your trip. Right-click results or trip stops for more actions.
+[*] [b]Filter by type[/b]: under the search box, show only "All", "Street", "Place", "Coord" or "Favorite", with how many results were found.
+[*] [b]Order[/b]: favorites first, everything else by distance. Streets with the same name share one row that says how many segments it has; pick a segment under "Actions...".
+[*] [b]Selected result[/b]: shows an extra line with its type, location and distance.
+[*] [b]Results[/b]: a fixed button row at the bottom: "Set navigation target" ("Replace & go" while your trip still has stops to go), "Add to end of trip", "Show on world map" and "Actions..."; right-click results or trip stops for the same actions.
+[*] [b]Enter and double-click[/b]: Enter in the search box navigates to the selected result (if your trip still has stops to go, it asks before replacing it); double-click shows it on the world map.
+[*] [b]Gamepad[/b]: the D-pad picks a result; going past the end of the list moves to the buttons. X changes tab, B closes.
+[*] [b]Longer languages[/b]: in English, German and similar languages the window gets a little wider so the bottom buttons fit on one row.
 [*] [b]"MOD map: name" tag[/b]: a street result with this tag only marks a confirmed data source — not an error, and not an AutoDrive certification.
 [/list]
 {{img:11-search-basement.jpg}}
@@ -137,8 +142,9 @@ Both go by the room names inside buildings, which are also what decides the loot
 {{img:03-nav-menu.jpg}}
 [list]
 [*] [b]Up to 16 targets[/b]: add to the end, insert before a stop or "Go here first".
-[*] [b]Trip page[/b]: reorder, remove/undo, skip and preview the remaining route; right-click the map → "Plan itinerary..." opens it (inside the "Itinerary" submenu while a trip exists).
-[*] [b]Continuing[/b]: new trips continue to the next stop automatically on arrival; switch to step mode, or mark single targets as stopovers, and they wait for you to continue. Existing trips stay step-by-step.
+[*] [b]Trip page[/b]: the top says which stop you are heading to, how far it is and how many stops come after it. With a stop selected, the "Selected stop:" row under the list moves it up or down, skips the current stop or removes it; "Clear itinerary" is at the bottom, and you can preview the remaining route. Right-click the map → "Plan itinerary..." opens it (inside the "Itinerary" submenu while a trip exists).
+[*] [b]Continuing[/b]: under "After arriving" on the trip page choose "Auto-continue" (default) or "Wait at each stop"; the difference is written under the buttons. You can also mark single targets as stopovers, and they wait for you to continue. Existing trips stay step-by-step.
+[*] [b]Navigation bar[/b]: while navigating, a strip at the bottom of the mini-map shows the stop number, its name and the distance.
 [*] [b]In a vehicle[/b]: the trip only continues once you've stopped.
 [*] [b]Arriving[/b]: for a target on the road, stopping in the lane beside it counts as arrived (no need to cross to the other side of the centre line); for an off-road target, reaching the roadside tells you to walk the rest.
 [*] [b]After the last stop[/b]: the numbered stop markers disappear from the maps (the trip page still lists the results); to keep them, turn on "Keep finished trip on map" in the "Players & navigation" category of Map Display Settings.
@@ -182,8 +188,9 @@ Where a mod map has no road data, on roads players built themselves, or on dirt 
 [*] [b]Drawing[/b]: on the world map, left-click adds a point, right-click undoes, Enter finishes; hold Shift to stop snapping.
 [*] [b]Leaving midway[/b]: Esc exits and keeps the line; continue or discard it from the Roads tab.
 [*] [b]Recording[/b]: drive (or walk) along the road you want to keep, then press "Stop recording" to check and trim it on the world map before saving.
-[*] [b]Width and surface[/b]: measured while recording where possible; widths that couldn't be measured are marked as estimated. The save form lets you change the surface (paved, gravel, dirt) and width.
-[*] [b]Joining roads[/b]: ends snap to nearby roads while drawing; the save form lists ends with a road within 30 tiles that aren't connected, and "Connect to road" joins them. Dead ends are fine.
+[*] [b]Width and surface[/b]: measured while recording where possible; widths that couldn't be measured are marked as estimated. The save form has four sections you can change: name, surface (paved, gravel, dirt), width and ends.
+[*] [b]Joining roads[/b]: ends snap to nearby roads while drawing; the "Ends" section of the save form says whether each end is connected, and for an end within 30 tiles of a road it says how far away the road is; "Connect to road" joins it. Dead ends are fine.
+[*] [b]Toolbar[/b]: while drawing or recording, the toolbar at the top is a single row, and the help under it only covers the keyboard or the gamepad, whichever you are using; it wraps when it doesn't fit. Discarding an unsaved road asks first.
 [*] [b]Warnings[/b]: sharp turns and possible buildings in the way are only flagged; they don't block saving.
 [*] [b]Editing the shape[/b]: drag a point to move it, click a small circle to add one, right-click a point for its menu.
 [/list]
@@ -217,7 +224,8 @@ Draw freehand lines, straight lines and notes on the world map with a pen; the m
 [list]
 [*] [b]Start[/b]: press the pen button in the button bar at the bottom right of the world map (its tooltip starts with "Sketch"); the sketch toolbar appears at the top of the map.
 [*] [b]Vanilla symbol rules[/b]: you need a pen or pencil to draw and can only pick the colors of pens you carry (Black pen, Pencil, Red pen, Blue pen, Green pen); you need an eraser for "Eraser" and "Clear all".
-[*] [b]Toolbar[/b]: first row "Pen", "Line", "Eraser", the five pen colors and line width "Thin", "Medium", "Thick"; second row "Undo", "Redo", "Clear all", "Share" (MP) and "Exit"; the controls are listed below. Colors of pens you don't carry are faded.
+[*] [b]Toolbar[/b]: one row with "Pen", "Line", "Eraser", the five pen colors, line width "Thin", "Medium", "Thick", then "Undo", "Redo", "Clear all", "Share" (MP) and "Exit"; pens you don't carry show a lock. The help underneath only covers the keyboard or the gamepad, whichever you are using. When the screen is too narrow the pens turn into color swatches (names in the tooltip), and then the toolbar wraps into two rows.
+[*] [b]Clear all[/b]: afterwards a message reminds you that "Undo" brings everything back.
 [*] [b]Eraser[/b]: erases only the part it touches. To take back the stroke you just drew, press "Undo"; no eraser needed.
 [*] [b]Mouse and keyboard[/b]: left button draws; right-drag pans; right-click or Backspace undoes; Shift+Backspace redoes; hold Shift for a straight line; Esc exits.
 [*] [b]Controller[/b]: A pen down/up, X sketch menu, B exit.
@@ -253,7 +261,7 @@ Draw freehand lines, straight lines and notes on the world map with a pen; the m
 [*] [b]Free look[/b]: drag the map and it stays there; click once to snap back to the player.
 [*] [b]Coordinates[/b]:
 [list]
-[*] x, y, z under both maps.
+[*] The mini-map shows x, y, z in its title bar, or on the map when the title bar is hidden or too narrow; the world map shows them at the bottom.
 [*] The copy icon in the mini-map's button row copies yours.
 [*] Right-click the map → "Copy coordinates" copies the spot you point at.
 [*] You can paste them straight into /teleportto.
@@ -338,7 +346,8 @@ Draw freehand lines, straight lines and notes on the world map with a pen; the m
 {{img:02-settings-addons.jpg}}
 [list]
 [*] [b]Open[/b]: the gear on the mini-map, or the white cat paw button in the world map (M) button row.
-[*] [b]MiniMap button on the world map[/b]: the MiniMap button (colorful stacked-map icon) in the world map button row opens this mod's small panel: map imagery, "Map layers" (hide or bring back everything this mod draws on the world map at once), and world-map toggles for each layer, home and favorites, and the navigation route; in multiplayer also faction-shared targets and "Only faction and safehouse members' symbols". Nothing is added to the vanilla gear options.
+[*] [b]MiniMap button on the world map[/b]: the MiniMap button (colorful stacked-map icon, after a divider and a small "MiniMap" label) in the world map button row opens this mod's small panel in three groups: "Both maps" (map imagery), "World map layers" ("Map layers" hides or brings back everything this mod draws on the world map at once, plus a toggle per layer) and "Not affected by Map layers" (home and favorites, navigation route, custom roads, sketches; in multiplayer also faction-shared targets and "Only faction and safehouse members' symbols"). Items the server has turned off say why under their row; "Full settings..." at the bottom opens Map Display Settings. The panel scrolls when it is too tall. Nothing is added to the vanilla gear options.
+[*] [b]Features the server turned off[/b]: when the server sandbox turns off a whole category, its row in the left list shows a lock, the page header says your settings are kept and take effect again when the server turns it back on, and every option in it is disabled; when only some options are off, the reason is written under that row.
 [*] [b]Saving[/b]: changes apply and save instantly; no need to press ESC.
 [/list]
 [h3]Categories[/h3]
@@ -361,13 +370,14 @@ Draw freehand lines, straight lines and notes on the world map with a pen; the m
 [list]
 [*] [b]Live previews[/b]: at the top of the zombie, animal, vehicle, resource point, safehouse, players & navigation, custom roads and custom zone categories; they show size, color, opacity, style and name changes the way the map draws them, even with nothing nearby.
 [*] [b]Filter chips[/b]: resource point categories, animal species and vehicle categories are clickable chips, with icons colored as on the map.
+[*] [b]Resource points category[/b]: four sections, "Marking method", "Categories", "Visited and cleared" and "Size & distance"; the top says which maps it is currently shown on; the 20 categories are grouped into Supplies, Medical & arms, Tools & materials and Other, with how many are on and "Select all" / "Select none".
 [*] [b]Tooltips[/b]: every toggle has the same help text as the ESC page (hover it).
 [*] [b]Reset this category[/b]: restores this mod's defaults only; vanilla map-engine options stay.
 [*] [b]Reset to default size[/b]: in "Mini-map window", clears edge-drag resizing.
 [/list]
 [h3]Controls and layout[/h3]
 [list]
-[*] [b]Gamepad[/b]: open it from the mini-map gear, then the D-pad moves between search, categories and settings, A toggles, B closes back to the mini-map.
+[*] [b]Gamepad[/b]: open it from the mini-map gear, then the D-pad moves between search, categories and settings, A toggles, B closes back to the mini-map. On the world map, A opens the same menu as a right-click, for the spot under the crosshair in the middle of the screen.
 [*] [b]Keyboard[/b]: Tab and arrow keys; arrows don't move your character while a setting has focus.
 [*] [b]Position[/b]: opened from the mini-map it lines up with it (opening downward when the mini-map is in the top half) and stays clear of the hotbar, scrolling when space is short.
 [*] [b]Large screens[/b] (900 px tall or more, game font not enlarged): bigger text.
