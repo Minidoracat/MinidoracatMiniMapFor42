@@ -15,9 +15,16 @@
                         也不能多於原版呼叫點傳的最少個數（讀遊戲的 media/lua，找不到 PZ_PATH 時這部分 SKIP；
                         Tesla 覆寫 canPlaceMoveableInternal 多一個參數，2026-11-26）。既有的少傳記在
                         scripts/kahlua_args_baseline.txt，只有比它多才 FAIL；沒有 baseline 時 WARN（不擋），
-                        python scripts/verify_mod.py --rebase-args 建一份。檢查本身每次先用內建 fixture 自驗
+                        python scripts/verify_mod.py --rebase-args 建一份。檢查本身每次先用內建 fixture 自驗。
+                        被呼叫的函式有 ... 時 key 的個數後面加 v（4<5v）：vararg 剩下的固定參數一樣不補、更容易收到殘值
+                        （LuaCallFrame.java:96-109；Knox Pass 2026-12-12 把 result 改成 vararg，舊鍵 4<5 的 31 處豁免照套）。
+                        帶 v 的超過 baseline 一律 FAIL，--rebase-args 不收；確定呼叫的不是那個函式才在 baseline 手寫一行並註明
   2. BOM / CRLF          — 有 BOM 或 CRLF 的翻譯檔會被引擎「靜默忽略」
   3. 翻譯鍵集一致          — 缺鍵的語系會顯示原始 key
+ 3b. 翻譯 JSON 沒有重複鍵 — 引擎用 org.json 讀翻譯，同一物件有重複鍵就丟 JSON Error，Translator.loadFiles 整個中斷
+                          （42.22.2 Translator.java:356-373、org/json/JSONObject.java:80-82；JSONParserConfiguration 預設
+                          不覆寫重複鍵）。Python json 默默取後一筆，「可解析」照樣 PASS（VehicleManager 2026-11-30：
+                          新鍵和既有鍵同名，16 語 IG_UI.json 各定義兩次，實機客戶端沒載入完成）
   4. 裸 % 檢查           — 42.20.1 起 formatted() 遇裸 % 崩潰；只允許 %1-%9 與 %%
  4b. 翻譯佔位與 EN 相同   — 各語系同一鍵的 %1-%9（多重集合）與 %% 數量要和 EN 一樣：漏掉的佔位少顯示資料，
                           多出的沒有參數可填（12 語多數是 AI 翻譯，鍵集一致與裸 % 檢查都抓不到）
@@ -28,6 +35,9 @@
                            assert 不在此列：遊戲根目錄 stdlib.lua 以 Lua 定義，Kahlua 可用
   6. table.sort 禁用      — Kahlua 的 sort 是遞迴 quicksort（coroutine 堆疊上限 3000），
                            已排序輸入退化 O(n) 深度、數百筆即溢位；一律用迭代 merge sort
+ 6b. 不寫 X and nil or Y  — `true and nil` 是 nil，再 `or Y` 得 Y：不論 X 真假都回 Y（and false or 同理）。語法合法、
+                          標準 Lua 一樣錯，只有看行為才發現（Knox Pass 2026-12-12：has and nil or tip，帶著螺絲起子
+                          仍顯示「需要螺絲起子。」，實機 E2E 才抓到）。改成 not X and Y or nil
   7. MOD/ 樹雜物          — .omc/.claude/.gitnexus 目錄與 .gitkeep 檔；Workshop 整包上傳不看 .gitignore
  7b. mod.info 多值欄位語法 — require/incompatible/load order 只接受逗號且 key 緊貼 =
  7c. MOD 清單封面與首發預覽 — 主選單 MOD 清單走一般貼圖、只畫 poster= 第一張，APNG 只解出各幀、主貼圖空白
@@ -74,6 +84,14 @@
                          `x:setName(x:getScriptItem():getDisplayName())` 是設回原名、不存不送，不列（Bags bags-names-1030a）；
                          本來就要改名的 repo（翻譯包）寫進 verify_ignore.txt 並註明理由。抓不到原版程式寫進的名字
                          （ISClothingExtraAction:createItemNew 換穿時把帶磨損、染血字樣的 getName() 當成改名，:76-79）
+ 18b. getVehicles() 不用 get(i) — Lua 拿得到的 getVehicles() 只有 IsoCell 的，回傳 Set、沒有 get（IsoCell.java:2732；
+                         回 ArrayList 的 VehicleManager.getVehicles 沒有暴露給 Lua）。有車時丟 Object tried to call nil，
+                         那段選單或事件整個中斷；沒車時迴圈不跑、看不出來（2026-10-12 車輛膠囊、11-18 Tesla Semi、
+                         11-30 AnyCar 翻正三次踩到）。用 iterator()。只抓同一個運算式接著 :get(
+ 18c. server／shared 的 checkPermissions（WARN，不擋）— 只在專用伺服器找得到這個玩家的連線時才查，其他一律回 true
+                         （LuaManager.java:3075-3084）：shared 的程式在客戶端與單人上對誰都是 true；伺服器上玩家斷線時
+                         連線比角色先拿掉，這段空窗內一般玩家被當成有權限（AnyCar 翻正 2026-11-30 審查）。
+                         改看 player:getRole():hasCapability(...)；只在收到玩家指令當下呼叫的寫進 verify_ignore.txt
  19. repo 專屬檢查        — scripts/verify_local.py（選用）：只有單一 MOD 用得到的靜態檢查放那裡，不改本檔
                           （本檔是家族模板的副本，照模板更新時整份覆寫）。它照本檔格式印 PASS／FAIL／SKIP／WARN 行
                           （兩個空白、狀態、兩個空白、標籤），本檔逐行轉印並算進總結；結束碼非零卻沒印 FAIL 行也算 FAIL。
@@ -325,7 +343,8 @@ def short_calls(lua_roots, extra=(), vanilla=None):
     `ISToolTip:f(` 只對 MOD 覆寫在那個表上的 f；其他認不出接收者的 `obj:f(` 照方法名對（同名取最少的；沒有原版 Lua 時
     分不出原版全域表，這一種不看，只會少報），`x.f(` 不看（別人的表或欄位裡的函式：`ArrayList.new()`、`UI.Button.new`）。
     最後一個引數是 ... 的不報；是單獨一個呼叫的（會展開成好幾個值）當一個算、照報，key 的 < 換成 ~、後面接那個
-    呼叫的函式名（換成別的函式就不算 baseline 裡那一筆）。
+    呼叫的函式名（換成別的函式就不算 baseline 裡那一筆）。對到的定義（同名有好幾個時任一個）有 ... 時，key 的要幾個後面加 v
+    （`4<5v`、`4~5v|f`、`原版3<4v`；ARGS_VA 認它）：函式改成 vararg 或改回來，baseline 那一筆就對不上。
     定義只認 `function A.b(…)`、`function A:b(…)`、`local function b(…)`、`A.b = function(…)`（表建構式裡的欄位不算）；
     `pcall(f, …)` 當成呼叫 f。extra＝另外要看的檔（自驗 fixture，放在同一個資料夾）：當成 MOD 的檔掃，key 的檔是相對那個資料夾。
     vanilla＝遊戲的 media/lua：MOD 覆寫原版表上的函式（表不是 MOD 自己的，原版有同一個函式）時，固定參數個數不能多於
@@ -381,7 +400,7 @@ def short_calls(lua_roots, extra=(), vanilla=None):
         text = texts[path]
         defs.setdefault(name, []).append({
             "path": path, "line": text.count("\n", 0, pos) + 1, "pos": pos, "table": table, "form": form,
-            "need": fixed(params), "local": local, "end": scope_end(text, pos) if local else len(text)})
+            "need": fixed(params), "va": "..." in params, "local": local, "end": scope_end(text, pos) if local else len(text)})
 
     files = [(f, root) for root in lua_roots for f in iter_files(root, {".lua"})] + [(f, os.path.dirname(f)) for f in extra]
     for path, root in files:
@@ -522,6 +541,7 @@ def short_calls(lua_roots, extra=(), vanilla=None):
                        for d in cands)
             if count < need:
                 d = min(cands, key=lambda d: d["need"])
+                vd = next((c for c in cands if c["va"]), None)   # 每個候選都少傳才會到這裡，任一個是 vararg 就算
                 line = text.count("\n", 0, m.start()) + 1
                 tail = expands(last)
                 callee = "?"   # f(x):g() 展開的是 g 的值：具名呼叫的右括號在引數最後面才記它的名字
@@ -532,9 +552,10 @@ def short_calls(lua_roots, extra=(), vanilla=None):
                     if depth == 0:
                         callee = cm.group(1) if i == len(last.strip()) - 1 else "?"
                         break
-                hits.append((f"{rel}|{name}|{count}{'~' if tail else '<'}{need}" + (f"|{callee}" if tail else ""),
+                hits.append((f"{rel}|{name}|{count}{'~' if tail else '<'}{need}{'v' if vd else ''}" + (f"|{callee}" if tail else ""),
                              f"{rel}:{line}  {name} 傳 {count} 個{'（最後一個是呼叫，它回幾個值要自己看）' if tail else ''}、"
-                             f"定義 {need} 個（{os.path.basename(d['path'])}:{d['line']}）"))
+                             f"定義 {need} 個（{os.path.basename(d['path'])}:{d['line']}）"
+                             + (f"；定義有 ...（{os.path.basename(vd['path'])}:{vd['line']}）" if vd else "")))
                 if name == "new" and d["form"] == "colon":
                     a = alias_of(d["path"], d["table"], d["pos"])
                     t = (single(a[3]) if a else None) or d["table"]
@@ -602,16 +623,20 @@ def short_calls(lua_roots, extra=(), vanilla=None):
             if d["need"] + colon > low[4]:
                 rel = os.path.relpath(d["path"], base_of[d["path"]]).replace(os.sep, "/")
                 fn = f"{t}{':' if colon else '.'}{name}"
-                hits.append((f"{rel}|{fn}|原版{low[4] - colon}<{d['need']}",
+                hits.append((f"{rel}|{fn}|原版{low[4] - colon}<{d['need']}{'v' if d['va'] else ''}",
                              f"{rel}:{d['line']}  覆寫 {fn} 固定 {d['need']} 個參數，原版呼叫最少只傳 {low[4] - colon} 個"
-                             f"（{os.path.relpath(low[2], vanilla).replace(os.sep, '/')}:{low[3]}）"))
+                             f"（{os.path.relpath(low[2], vanilla).replace(os.sep, '/')}:{low[3]}）"
+                             + ("；定義有 ..." if d["va"] else "")))
                 if name == "new" and colon:
                     timed_new.append((len(hits) - 1, t))
     return annotate()
 
 
-# 1c 的自驗 fixture：行尾 --! 的行要被報成少傳，其他行不能報；驚嘆號後面接的字是尾端呼叫那一筆 key 最後記的函式名，
-# 覆寫原版函式那一筆是 key 最後的「原版幾個<要幾個」（ARGS_FIXTURE_VANILLA 當成遊戲的 media/lua）。
+ARGS_VA = re.compile(r"(?<=[<~])(\d+)v(?=\||$)")   # 1c 的 key 裡「被呼叫的函式有 ...」的標記
+
+
+# 1c 的自驗 fixture：行尾 --! 的行要被報成少傳，其他行不能報；驚嘆號後面接的字：key 帶 v 時先寫 v，尾端呼叫再接 key 最後記的
+# 函式名；覆寫原版函式那一筆是 key 最後的「原版幾個<要幾個」（ARGS_FIXTURE_VANILLA 當成遊戲的 media/lua）。
 ARGS_FIXTURE_DEFS = """FixRoot = FixRoot or {}
 local Queue = {}
 FixRoot.Queue = Queue
@@ -620,6 +645,7 @@ local Lib = {}
 FixRoot.PlanLibrary = Lib
 function Lib.saveFirst(pn, go) end
 function Lib.opt(pn, ...) end
+function Lib.optv(pn, go, ...) end
 local Check = {}
 FixRoot.Check = Check
 function Check.item(p, name, d, anchor) end
@@ -631,6 +657,8 @@ local Mode = {}
 FixRoot.PlanMode = Mode
 function Mode.selectRect(a, b, c, d, e) end
 function Mode:pick(a, b) end
+function Mode:mix(a, b) end
+function Check:mix(a, b, c, ...) end
 function FixRoot.request(p, cmd, args) end
 FixRoot.Sentry = FixRoot.Sentry or {}
 local S = FixRoot.Sentry
@@ -653,7 +681,14 @@ Q.push(p, name, anchors)
 L.saveFirst(pn) --!
 L.saveFirst(pn, go)
 L.opt(pn)
-L.opt() --!
+L.opt() --!v
+L.optv(pn) --!v
+L.optv(pn, go)
+L.optv(pn, ...)
+L.optv(one()) --!vone
+pcall(L.optv, pn) --!v
+obj:mix(1) --!v 同名的固定參數那個 need 較小，另一個是 vararg 也算
+obj:mix(1, 2)
 B.Queue.push(p, one()) --!one
 B.Queue.push(p, one():rep(2)) --!?
 B.Queue.push(p, ...)
@@ -702,6 +737,7 @@ function FixVan:other(a, ...) end
 FixVan.go = function(self, ch, sq, item) end
 local P = FixVan
 P.other2 = function(self, a, b) end --!原版2<3
+function FixVan:place(ch, sq, item, force, ...) end --!原版3<4v
 function FixVan:mine(a, b, c, d) end
 local Own = {}
 function Own:place(a, b, c, d, e) end
@@ -757,7 +793,9 @@ def self_test_args():
             if not key.startswith("calls.lua|"):
                 return f"fixture 的定義檔被報：{where}"
             line = int(where.split("  ")[0].rsplit(":", 1)[1])
-            seen[line] = key.rsplit("|", 1)[1] if "~" in key or "|原版" in key else ""
+            kind = key.split("|", 2)[2]
+            seen[line] = kind if kind.startswith("原版") else \
+                ("v" if ARGS_VA.search(key) else "") + (kind.split("|", 1)[1] if "~" in kind else "")
             if "計時動作的 new" in where:
                 seen_timed.add(line)
         # 沒有原版 Lua 的機器報的要是有原版時的子集，否則拿有原版時建的 baseline 去比會多出 FAIL
@@ -821,38 +859,53 @@ else:
                                     vanilla=_vanilla):
         _now.setdefault(_key, []).append(_where)
     _total = sum(len(v) for v in _now.values())
+    _base = {}
+    if os.path.isfile(_base_path):
+        with open(_base_path, encoding="utf-8") as fh:
+            for _line in fh:
+                if _line.strip() and not _line.startswith("#"):
+                    _n, _key = _line.rstrip("\n").split("\t", 1)
+                    _base[_key] = int(_n)
+    # 被呼叫的函式有 ...（key 帶 v）：只認 baseline 裡手寫的行，--rebase-args 與還沒有 baseline 都不放行
+    _vbad = [w for k in sorted(_now) if ARGS_VA.search(k) and len(_now[k]) > _base.get(k, 0) for w in _now[k]]
+    _vhint = ("key 帶 v（被呼叫的函式有 ...）：vararg 函式剩下的固定參數一樣不補 nil，而且更容易收到殘值（LuaCallFrame.java:96-109；"
+              "pitfalls.md「vararg 函式自己剩下的固定參數一樣不補」實測收到 103）。從第一個有人省略的參數起全部移進 ...，"
+              "函式第一行 local a, b = ...。這種 --rebase-args 不收：確定呼叫的不是那個函式（照方法名對錯）才在 baseline 手寫一行，"
+              "上面用 # 註明查證依據")
     if "--rebase-args" in sys.argv and not _vanilla:
         fail(_t, ["--rebase-args 要讀原版 Lua（設定 PZ_PATH）：沒有原版時報得比較少，建出來的 baseline 到有遊戲的機器會 FAIL"])
+    elif _vbad and ("--rebase-args" in sys.argv or not os.path.isfile(_base_path)):
+        fail(_t, _vbad + [_vhint])
     elif "--rebase-args" in sys.argv:
+        # 既有 4 行只能追加、不能改字：下面用 l not in _head 分出 repo 自己的說明，改了舊檔頭會被當成說明留下
         _head = ["# 既有的「固定參數少傳」呼叫（scripts/verify_mod.py 第 1c 項）。只會變少：改掉一處就重跑\n",
                  "# python scripts/verify_mod.py --rebase-args。不要為了讓新的呼叫通過而重跑：少的補 nil 傳齊，\n",
                  "# 或把選用參數改成 ... 接。只有確定呼叫的是 Java 方法，或最後一個引數的呼叫確定每條路都回夠多個值\n",
-                 "# （key 裡是 ~，後面是那個呼叫的函式名）才加進來。\n"]
+                 "# （key 裡是 ~，後面是那個呼叫的函式名）才加進來。\n",
+                 "# key 的個數後面有 v＝被呼叫的函式有 ...：--rebase-args 不會加這種行，只保留手寫的（確定呼叫的不是\n",
+                 "# 那個函式才寫，上面用 # 註明查證依據）。\n"]
         _notes = []   # repo 自己寫的 # 說明（例：為什麼某幾筆留著）重寫時保留
         if os.path.isfile(_base_path):
             with open(_base_path, encoding="utf-8") as fh:
                 _notes = [l if l.endswith("\n") else l + "\n" for l in fh if l.startswith("#") and l not in _head]
         with open(_base_path, "w", encoding="utf-8", newline="\n") as fh:
             fh.write("".join(_head + _notes))
-            for _key in sorted(_now):
+            for _key in sorted(_now):   # 走到這裡的 v 鍵都沒超過手寫的那一筆
                 fh.write(f"{len(_now[_key])}\t{_key}\n")
         ok(f"{_t}（baseline 重寫，{_total} 處）")
     elif not os.path.isfile(_base_path):
         warn(f"{_t}：沒有 scripts/kahlua_args_baseline.txt（先 --rebase-args 建一份才會擋新增的）",
              [w for k in sorted(_now) for w in _now[k]]) if _now else ok(_t)
     else:
-        _base = {}
-        with open(_base_path, encoding="utf-8") as fh:
-            for _line in fh:
-                if _line.strip() and not _line.startswith("#"):
-                    _n, _key = _line.rstrip("\n").split("\t", 1)
-                    _base[_key] = int(_n)
-        _bad = [w + (f"（這個檔同樣的呼叫 baseline 只有 {_base[k]} 處）" if k in _base else "")
+        def _plain(k):
+            return ARGS_VA.sub(r"\1", k)
+        _bad = [w + (f"（這個檔同樣的呼叫 baseline 只有 {_base[k]} 處）" if k in _base else
+                     f"（baseline 有不帶 v 的同一筆 {_base[_plain(k)]} 處，不沿用）" if _plain(k) != k and _plain(k) in _base else "")
                 for k in sorted(_now) if len(_now[k]) > _base.get(k, 0) for w in _now[k]]
         if _bad:
             fail(_t, _bad + ["少的補 nil 傳齊，或把選用參數改成 ... 接（local a, b = ...）；覆寫原版函式時，原版有人"
                              "不傳的參數改成 ... 接、原樣轉給原版；計時動作的 new 例外（多人只送固定參數，見該行說明）；"
-                             "確定呼叫的是 Java 方法才 python scripts/verify_mod.py --rebase-args"])
+                             "確定呼叫的是 Java 方法才 python scripts/verify_mod.py --rebase-args"] + ([_vhint] if _vbad else []))
         else:
             # 沒有原版 Lua 時少報的是沒檢查，不是改掉了
             _stale = sum(max(0, n - len(_now.get(k, ()))) for k, n in _base.items()) if _vanilla else 0
@@ -872,7 +925,7 @@ for m in MEDIA_DIRS:
             bad.append(f"CRLF: {rel}")
 fail("BOM / CRLF（42/media 下）", bad) if bad else ok("BOM / CRLF（42/media 下）")
 
-# ---- 3+4. 翻譯鍵集一致 / 裸 % ----
+# ---- 3+4. 翻譯鍵集一致 / 重複鍵 / 裸 % ----
 # 裸 % 的判定分兩種模式：
 #   嚴格（家族自製 MOD，語系含 EN 等四語）：只認引擎 Translator.formatted() 的 %1-%9 與 %%
 #   寬容（翻譯包，語系 ⊆ {CH,CN}）：另接受 printf 指令（%s/%d/%.1f…）——第三方 MOD 常用
@@ -904,6 +957,14 @@ def find_bare_pct(value, tolerant):
     return False
 
 
+def dup_key_hook(found):
+    """json object_pairs_hook：同一物件裡出現兩次以上的鍵記進 found（json 自己會默默取後一筆）。"""
+    def hook(pairs):
+        found.extend(k for k, c in Counter(k for k, _ in pairs).items() if c > 1)
+        return dict(pairs)
+    return hook
+
+
 for m in MEDIA_DIRS:
     troot = os.path.join(m, "lua", "shared", "Translate")
     if not os.path.isdir(troot):
@@ -911,7 +972,7 @@ for m in MEDIA_DIRS:
     langs = sorted(d for d in os.listdir(troot) if os.path.isdir(os.path.join(troot, d)))
     tolerant = set(langs) <= {"CH", "CN"}   # 翻譯包偵測
     names = sorted({n for l in langs for n in os.listdir(os.path.join(troot, l)) if n.endswith(".json")})
-    mismatch, badpct, broken, pctdiff = [], [], [], []
+    mismatch, badpct, broken, pctdiff, dupkeys = [], [], [], [], []
     for n in names:
         keysets, datas = {}, {}
         for l in langs:
@@ -919,12 +980,14 @@ for m in MEDIA_DIRS:
             if not os.path.isfile(p):
                 mismatch.append(f"{n}: {l} 缺檔")
                 continue
+            found = []
             try:
                 with open(p, encoding="utf-8") as fh:
-                    data = json.load(fh)
+                    data = json.load(fh, object_pairs_hook=dup_key_hook(found))
             except Exception as e:
                 broken.append(f"{l}/{n}: {e}")
                 continue
+            dupkeys += [f"{l}/{n}: {k}" for k in found]
             keysets[l] = set(data)
             datas[l] = data
             for k, v in data.items():
@@ -947,6 +1010,7 @@ for m in MEDIA_DIRS:
         fail("翻譯 JSON 可解析", broken)
     else:
         ok("翻譯 JSON 可解析")
+    fail("翻譯 JSON 沒有重複鍵", dupkeys) if dupkeys else ok("翻譯 JSON 沒有重複鍵")
     fail("翻譯鍵集一致", mismatch) if mismatch else ok(f"翻譯鍵集一致（{'/'.join(langs)}）")
     pct_label = "翻譯值無裸 %（翻譯包模式：另接受 printf 指令）" if tolerant else "翻譯值無裸 %（僅 %1-%9 與 %%）"
     fail(pct_label, sorted(set(badpct))) if badpct else ok(pct_label)
@@ -1002,6 +1066,26 @@ fail("Kahlua 禁用全域（next/xpcall/os.clock）", hits_forbidden) if hits_fo
     else ok("Kahlua 禁用全域（next/xpcall/os.clock）")
 fail("無 table.sort（用迭代 sortSafe，見 AGENTS.md）", hits_sort) if hits_sort \
     else ok("無 table.sort")
+
+# ---- 6b. 不寫 X and nil or Y ----
+# true and nil 是 nil、再 or Y 得 Y，所以不論 X 真假都回 Y（and false or 同理）。Knox Pass 2026-12-12 的
+# setTooltip(has and nil or tip) 帶著螺絲起子仍顯示「需要螺絲起子。」，實機 E2E 才抓到。對 lua_clean 後的整檔掃
+# （註解、字串不算，跨行也抓）；中間多一層括號 and (nil) or 一樣。不抓 (X and nil) or Y 與中間是變數的 X and y or z。
+AND_NIL_OR = re.compile(r"\band\b\s*(?:(?:nil|false)\b|\(\s*(?:nil|false)\s*\))\s*\bor\b")
+for _s in ("a and nil or b", "a and false\n or b", "a and(nil)or b", "a and nil --[[c]] or b", "a and ( false ) or b",
+           "a and nil\n\tor b"):
+    assert AND_NIL_OR.search(lua_clean(_s)), _s
+for _s in ("-- a and nil or b", "x = 'a and nil or b'", "x = [[a and nil or b]]", "a and (nil or b)", "a and nilx or b",
+           "a and b or nil", "a and nil", "a and not nil or b", "band nil or b", "a and nil orx"):
+    assert not AND_NIL_OR.search(lua_clean(_s)), _s
+hits_and_nil = []
+for f in LUA_FILES:
+    with open(f, encoding="utf-8", errors="replace") as fh:
+        _src = lua_clean(fh.read())
+    hits_and_nil += [f"and-nil-or in {os.path.relpath(f, REPO)}:{_src.count(chr(10), 0, mm.start()) + 1}"
+                     for mm in AND_NIL_OR.finditer(_src)]
+fail("不寫 X and nil or Y（恆得 Y；改成 not X and Y or nil）", hits_and_nil) if hits_and_nil \
+    else ok("不寫 X and nil or Y")
 
 # ---- 7. MOD/ 樹雜物 ----
 # .gitkeep 也算雜物：引擎會把 MOD 樹內任何檔案列舉成 mod 資源（console 出現
@@ -1731,6 +1815,46 @@ for f in LUA_FILES:
         if _DISPLAY_NAME.search(arg):
             server_names.append(f"setName in {lua_rel}:{code.count(chr(10), 0, mm.end()) + 1}")
 warn("server／shared 不用顯示名稱 setName（名稱存檔並照原樣送給所有客戶端）", server_names)
+
+# ---- 18b. getVehicles() 不用 get(i) ----
+# Lua 拿得到的 getVehicles() 只有 IsoCell 的，回傳 Set<BaseVehicle>，沒有 get（IsoCell.java:2732）；回 ArrayList 的
+# VehicleManager.getVehicles（VehicleManager.java:87）沒有暴露給 Lua。有車時丟「Object tried to call nil」，那次選單或
+# 事件整段中斷；沒車時迴圈不跑，離線假 cell 又多半回可以用索引的清單，所以一直漏（家族 pitfalls.md「世界物件與載具」，
+# 2026-11-30 AnyCar 翻正 acup-mp-1130a：多人時右鍵選單出錯）。做法：
+# `local it = getCell():getVehicles():iterator()`，`while it:hasNext() do local v = it:next() … end`。
+# 只抓同一個運算式接著 :get(；先存進變數再 get 的抓不到。
+_VEH_GET = re.compile(r"getVehicles\s*\(\s*\)\s*:\s*get\s*\(")
+veh_gets = []
+for f in LUA_FILES:
+    lua_rel = os.path.relpath(f, REPO).replace(os.sep, "/").split("/lua/", 1)[-1]
+    with open(f, encoding="utf-8", errors="replace") as fh:
+        src = _LONG_COMMENT.sub(lambda mm: "\n" * mm.group().count("\n"), fh.read())
+    for lineno, line in enumerate(src.split("\n"), 1):
+        if _VEH_GET.search(line.split("--", 1)[0]):
+            veh_gets.append(f"getVehicles():get in {lua_rel}:{lineno}")
+_t = "getVehicles() 不用 get(i)（回傳 Set，用 iterator()）"
+fail(_t, veh_gets) if veh_gets else ok(_t)
+
+# ---- 18c. server／shared 的 checkPermissions（警告）----
+# checkPermissions 只在專用伺服器、找得到這個玩家的連線時才查，其他情況一律回 true（LuaManager.java:3075-3084）：
+# shared 的程式在客戶端與單人上跑時對誰都是 true；伺服器上玩家斷線時連線比角色先拿掉（UdpEngine.java:318-342、
+# GameServer.java:931-932,2666-2669），這段空窗內一般玩家被當成有權限（2026-11-30 AnyCar 翻正審查第 2 輪）。
+# 做法：看角色本身 `player:getRole() and player:getRole():hasCapability(Capability.X)`，伺服器上角色和連線的權限
+# 一起更新（GameServer.java:2869,3681-3683、RolesPacket.java:122-127）；單機的 getRole() 是 nil（pitfalls.md「多人
+# （MP）權限與同步」）。只在收到玩家指令當下呼叫（那時連線一定在）的用法：把 finding 寫進 scripts/verify_ignore.txt
+# （例 `checkPermissions in server/Foo.lua:`），上一行用 # 註明為什麼連線一定在。
+_CHECK_PERM = re.compile(r"(?<![\w.:])checkPermissions\s*\(")
+perm_calls = []
+for f in LUA_FILES:
+    lua_rel = os.path.relpath(f, REPO).replace(os.sep, "/").split("/lua/", 1)[-1]
+    if not lua_rel.startswith(("server/", "shared/")):
+        continue
+    with open(f, encoding="utf-8", errors="replace") as fh:
+        src = _LONG_COMMENT.sub(lambda mm: "\n" * mm.group().count("\n"), fh.read())
+    for lineno, line in enumerate(src.split("\n"), 1):
+        if _CHECK_PERM.search(line.split("--", 1)[0]):
+            perm_calls.append(f"checkPermissions in {lua_rel}:{lineno}")
+warn("server／shared 不用 checkPermissions（找不到連線時回 true）", perm_calls)
 
 # ---- 19. repo 專屬檢查（scripts/verify_local.py，選用）----
 # 只有單一 MOD 用得到的檢查放那個檔，本檔照模板整份更新時才不會蓋掉它（Builder 2026-11-01：管理面板規則頁的標籤寬）。
