@@ -2,7 +2,7 @@
 -- 玩家自己的標記以他電腦上的帳號檔為準；客戶端把「會存」的標記（C.relevant：已清空、已刷新、有翻過進度而且拿過東西）
 -- 同步一份到這裡，伺服器只回寫「已刷新」。只有去過、只翻過沒拿的不上傳、不分享，clrPut 收到就整包拒收。
 --
--- 檔案（格式在 shared/MinidoracatMiniMap_ClearedCodec.lua）：Lua/MinidoracatMiniMap/cleared/<世界>/
+-- 檔案（格式在 shared/MinidoracatMiniMap_ClearedCodec.lua）：MinidoracatMiniMap/cleared/<世界>/
 --   <帳號十六進位>.txt  每位作者一個檔（帳號可能含檔名不允許的字元，所以用十六進位；不用 fileKey）
 --   index.txt          作者清單（筆數、分享）；Lua 列不出資料夾，所以要索引
 -- chunk → 作者（B2／B3 查表）只在記憶體：開服時逐一讀索引列的作者檔重建（讀完就丟），之後增量維護、不存檔。
@@ -43,7 +43,7 @@
 --   B2：LoadChunk（ServerMap.java:953 → IsoChunk.java:3969）時 chunk:isNewChunk()（IsoChunk.java:5170：存檔不存在
 --     而重新生成才為真，被重置工具移走的 chunk 就是這種）。只對 chunk 表裡有標記的 chunk 排進佇列，下一個 tick 才載入作者、
 --     改「已刷新」；只通知標記的主人與他看得到的隊友，不廣播（重新生成本身透露「最近有人走到那裡」）。
---   B3：外部重置工具寫的 Lua/MinidoracatMiniMap/chunk_resets_<存檔名>.txt（存檔名取法同 players_<存檔名>.json，
+--   B3：外部重置工具寫的 MinidoracatMiniMap/chunk_resets_<存檔名>.txt（存檔名取法同 players_<存檔名>.json，
 --     MinidoracatMiniMapPlayerExport.lua buildExportPath）。開服讀一次，之後每 RESETS_CHECK_MS 只讀第一行，
 --     第一行變了才整份解析（解析、套用成功才記下這一行；失敗下一輪重試）；壞行或 RUN 的毫秒不是由新到舊遞減就整份拒收。
 --     只套用比水位晚的 RUN（水位＝max(索引建立時間, 已套用的最新 RUN 毫秒)：索引遺失重建時不把舊的重置套到新標記上，
@@ -134,7 +134,8 @@ function CS.load(path, decode)
         return nil, "unreadable"
     end
     if err then
-        CS.warn("load:" .. path, path .. ": " .. err .. (data and ", showing backup" or "") .. ", read-only")
+        CS.warn("load:" .. path, path .. ": " .. err .. ", read-only")
+        return nil, err -- 缺少權威主檔，不用舊備份的分享權限或 chunk 建索引。
     elseif recovered then
         CS.warn("load:" .. path, path .. ": " .. recovered .. ", read backup")
     end
@@ -235,6 +236,11 @@ function CS.author(hex, name)
         local st = entry.store
         for i = 1, st.count do CS.track(entry, st.marks[i], 1) end
         if not err then
+            if CS.missing[hex] and CS.runPending then
+                -- 之前沒他的 chunk；從已提交水位重播，保留仍待落盤的作者集合。
+                CS.runPending.run, CS.runPending.ms = nil, 0
+                CS.resetsHead, CS.resetsAt = nil, 0
+            end
             CS.missing[hex] = nil
             CS.summary(entry)
         end
@@ -305,7 +311,7 @@ end
 -- 開服時有作者檔讀不到（CS.missing）也不提交：不知道他的 chunk，不知道這次 RUN 有沒有碰到他
 function CS.commitRun()
     local p = CS.runPending
-    if not p then return end
+    if not p or not p.run then return end
     if not CS.empty(CS.missing) then return end
     for hex in pairs(p.hexes) do
         local e = CS.authors[hex]
@@ -1049,34 +1055,57 @@ function CS.parseResets(lines, n)
     return runs
 end
 
--- 第一行（只看最新 run id）
-function CS.resetsHeadLine(path)
-    local reader = getFileReader(path, false)
-    if not reader then return nil end
-    local ok, line = pcall(function() return reader:readLine() end)
-    pcall(function() reader:close() end)
-    return ok and line or nil
+-- 同一個 reader 看檔頭與內容，避免重置工具在兩次開檔間換檔或還原最後一筆。
+function CS.readResets(reader, pending)
+    local checkedLine = MinidoracatMiniMapRoadCodec.checkedLine
+    local head = checkedLine(reader:readLine())
+    if not head then return nil, "empty" end
+    if head == CS.resetsHead then return nil end
+    local latest = head:match("^MMRESETS\t1\t(.+)$")
+    if latest and latest == (pending and pending.run or CS.index.run) then
+        CS.resetsHead = head
+        return nil
+    end
+    local lines, n = { head }, 1
+    while true do
+        local line = checkedLine(reader:readLine())
+        if not line then break end
+        n = n + 1
+        lines[n] = line
+    end
+    return lines, n
 end
 
 function CS.checkResets()
     local idx = CS.ensureIndex()
     if CS.indexReadOnly then return end
     local path = CS.resetsPath()
-    if not cacheFileExists(path) then return end
-    local head = CS.resetsHeadLine(path)
-    if not head or head == CS.resetsHead then return end
-    local pending = CS.runPending
-    local latest = head:match("^MMRESETS\t1\t(.+)$")
-    if latest and latest == (pending and pending.run or idx.run) then
-        CS.resetsHead = head
-        return
-    end
     local _, Codec = CS.codecs()
-    local lines, n = Codec.readLines(path)
-    if not lines then
-        CS.warn("resets:" .. head .. ":unreadable", "resets: cannot read " .. path)
+    local exists = Codec.currentFileExists(path)
+    if exists ~= true then
+        if exists ~= false or cacheFileExists(path) ~= false then
+            CS.warn("resetsRoot", "resets: no verified file in current storage; check CHUNK_RESETS_PATH before resetting: " .. path)
+        end
         return
     end
+    local pending = CS.runPending
+    local reader = getFileReader(path, false)
+    if not reader then
+        CS.warn("resetsOpen", "resets: cannot read " .. path)
+        return
+    end
+    local ok, lines, n = pcall(CS.readResets, reader, pending)
+    reader:close()
+    if not ok or (not lines and n) then
+        CS.warn("resetsRead", "resets: empty or unreadable " .. path)
+        return
+    end
+    if not lines then return end
+    if Codec.currentFileExists(path) ~= true then
+        CS.warn("resetsGone", "resets: file disappeared while reading " .. path)
+        return
+    end
+    local head = lines[1]
     local runs, why = CS.parseResets(lines, n)
     if not runs then
         CS.warn("resets:" .. head .. ":" .. tostring(why), "resets: rejected " .. path .. ": " .. tostring(why))

@@ -108,7 +108,7 @@ Events.OnMainMenuEnter.Add(forceImageryOnOnce) -- 同 slider 遷移時機：load
 -- 任何選項就把沒碰過的 false 一併落檔、load 時存值優先於預設，只改註冊預設救不了
 -- 既有安裝。存檔裡的 false 幾乎全是「沒動過」而非刻意選擇（選項上線僅一天），
 -- 比照 MapImagery 前例一次性翻成新預設＋寫 marker；之後玩家再關掉即是刻意選擇，
--- 不再干預。marker 自本次起集中放 MOD 子資料夾（Lua/MinidoracatMiniMap/，與
+-- 不再干預。marker 自本次起集中放 MOD 子資料夾（MinidoracatMiniMap/，與
 -- poi_blocks.json 同處；getFileWriter 相對子路徑自動建目錄——POIExport 實機
 -- 驗證）；既有兩個根目錄 marker 屬歷史產物、原地不動（搬遷需雙路徑相容碼，
 -- 不值得為一次性檔案做）。

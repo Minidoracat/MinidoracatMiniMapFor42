@@ -76,7 +76,7 @@
     "Sandbox_MinidoracatMiniMapAllowMapBounds": "MODマップの枠線を許可",
     "Sandbox_MinidoracatMiniMapAllowMapBounds_tooltip": "オンにすると、プレイヤーはミニマップとワールドマップで有効なマップMODの範囲の枠線と名前を表示できます（マップパックが必要）。デフォルトはオン。オフにすると誰にも表示されず、プレイヤー側のスイッチはグレー表示になります（管理者の変更は即時反映）。",
     "Sandbox_MinidoracatMiniMapExportPlayerPositions": "プレイヤー座標ファイルを出力（外部ツール用）",
-    "Sandbox_MinidoracatMiniMapExportPlayerPositions_tooltip": "プレイヤー座標を JSON ファイルに書き出し、外部ツールから読めるようにします（デフォルトは無効）。\n出力先は Zomboid/Lua/MinidoracatMiniMap/ の players_セーブ名.json（マルチ＝サーバー名、シングル＝セーブフォルダ名）。poi_blocks.json と同じ場所です。\n用途：マップリセットツールが領域を消す前にそこにプレイヤーがいるかを判定し、必要ならまず切断させるため。\n内容：プレイヤー名、ワールド座標、階層、オンライン状態、観測時刻。\n注意：プレイヤー座標がファイルとして保存されます。外部ツールと併用する場合のみ有効にしてください。\n管理者が「適用」を押すと即時反映されます。",
+    "Sandbox_MinidoracatMiniMapExportPlayerPositions_tooltip": "プレイヤー座標を JSON ファイルに書き出し、外部ツールから読めるようにします（デフォルトは無効）。\n42.22.2: Zomboid/Lua/MinidoracatMiniMap/\n42.23: Zomboid/mod_storage/minidoracatminimapfor42/MinidoracatMiniMap/\nplayers_セーブ名.json（マルチ＝サーバー名、シングル＝セーブフォルダ名）。poi_blocks.json と同じ場所です。\n用途：マップリセットツールが領域を消す前にそこにプレイヤーがいるかを判定し、必要ならまず切断させるため。\n内容：プレイヤー名、ワールド座標、階層、オンライン状態、観測時刻。\n注意：プレイヤー座標がファイルとして保存されます。外部ツールと併用する場合のみ有効にしてください。\n管理者が「適用」を押すと即時反映されます。",
     "Sandbox_MinidoracatMiniMapPlayerExportInterval": "プレイヤー座標の出力間隔（秒）",
     "Sandbox_MinidoracatMiniMapPlayerExportInterval_tooltip": "プレイヤー座標ファイルを何秒ごとに書き直すか（デフォルト 5 秒）。\n「プレイヤー座標ファイルを出力」が有効なときのみ機能します。\n書き込み量は小さく、5 秒でもサーバー負荷は無視できる程度です。\n値を大きくすると I/O は減りますが、外部ツールが読む座標は古くなります——リセットツールはファイル内のタイムスタンプで鮮度を判定し、古すぎれば動作を拒否します。\n管理者が「適用」を押すと即時反映されます。",
     "Sandbox_MinidoracatMiniMapExportOfflinePlayers": "オフラインプレイヤーの最終座標も出力",

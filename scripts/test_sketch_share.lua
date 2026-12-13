@@ -422,6 +422,16 @@ do
     check(SS.authors.ivan.ro == true and sentTo("ivan", "skFail", mark)[1].args.reason == "readonly"
         and H.files[pIvan] == "garbage" and H.files[(pIvan:gsub("%.txt$", ".bak.txt"))] == newer,
         "R1 作者主檔壞＋備份較新：只讀，兩份不動")
+    local backup = C.encodeAuthor(0, {})
+    H.files[(pIvan:gsub("%.txt$", ".bak.txt"))] = backup
+    H.unreadable[pIvan] = true
+    SS.dir = nil
+    SS.ensure()
+    mark = #toClient
+    push(ivan, { adds = { wire("abcdef88", 1, 2) } })
+    check(sentTo("ivan", "skFail", mark)[1].args.reason == "readonly" and H.files[pIvan] == "garbage"
+        and H.files[(pIvan:gsub("%.txt$", ".bak.txt"))] == backup, "R1b 可讀備份不能解開作者主檔的只讀鎖")
+    H.unreadable[pIvan] = nil
     H.files[idx] = "garbage"
     H.files[(idx:gsub("%.txt$", ".bak.txt"))] = "garbage"
     SS.dir = nil
@@ -431,10 +441,12 @@ do
     push(jack, { adds = { wire("abcdef89", 1, 2) } })
     check(SS.indexRo == true and sentTo("jack", "skFail", mark)[1].args.reason == "readonly" and H.files[idx] == "garbage"
         and H.files[DIR .. C.hexName("jack") .. ".txt"] == nil, "R2 索引壞：只讀，不會重寫成只剩新作者")
-    H.files[idx] = keepIdx
     H.files[(idx:gsub("%.txt$", ".bak.txt"))] = keepIdx
+    H.files[idx] = nil
     SS.dir = nil
     SS.ensure()
+    check(SS.authors.alice and SS.nNames == #names - 1, "R2b 唯一備份仍能還原作者名單")
+    H.files[idx] = keepIdx
     local pKate = DIR .. C.hexName("kate") .. ".txt"
     local orphan = C.encodeAuthor(1, { { id = "abcdef90:1", c = "1", w = "1", z = "17", p = "4,4" } })
     H.files[pKate] = orphan

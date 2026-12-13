@@ -95,7 +95,7 @@ Project Zomboid Build 42 遊戲內世界地圖圖片化 MOD。
   待前往點時先確認；單站自駕中直接改開回家。搜尋視窗的「收藏」頁（雙地圖右鍵「收藏」子選單最後的「管理收藏…」直接開到這頁）
   列出家與全部收藏，搜尋框空白時搜尋頁也照舊列出；在收藏列按右鍵（或「動作…」）直接改名、移除或設為家；
   家與收藏畫在地圖上，依帳號存在玩家自己的電腦（多人每個伺服器帳號一份、單機每個存檔一份，分割畫面各自一份），
-  角色死亡後新角色照樣看得到；檔案在 `Zomboid/Lua/MinidoracatMiniMap/places/`，換電腦要自己複製這個資料夾。
+  角色死亡後新角色照樣看得到。換電腦時請依[資料夾與換機](#資料夾與換機)複製 `places/`。
 - **自訂道路**：很多 MOD 地圖沒有道路資料，玩家自己鋪的路與沒有資料的泥土路也不在路網裡；這些路可以自己加進導航。
   世界地圖按鈕列的道路鈕直接開搜尋視窗的「道路」分頁（停在道路分頁時再按一次關窗），分頁裡有「畫新道路」與「錄製道路」：畫線在世界地圖上點出折線（世界地圖開著時從目前畫面開始畫；兩端靠近道路時自動接上，按住 Shift 不接；
   手把用準星與 A／B），錄製則是邊開車邊錄，停止後在世界地圖上確認、修剪，路寬與路面盡量自動量好、量不到的標「推定」。
@@ -103,7 +103,7 @@ Project Zomboid Build 42 遊戲內世界地圖圖片化 MOD。
   存好的路在背景加進路網，導航把它當一般道路選（要強制經過就加中途站）；AutoDrive 照路寬與路面開、照常避障，窄路靠中間開。
   原本的道路只在自訂道路要接的端點、交叉處、原本死巷貼著自訂道路時接上，不會自動往外延長。
   兩張地圖都畫成深色底邊的淺色虛線（不用於導航的較淡），右鍵點在道路上時「收藏」那格換成這條路的子選單（編輯形狀、改名、分享、不用於導航、刪除）。
-  道路依帳號存在玩家自己的電腦（`Zomboid/Lua/MinidoracatMiniMap/roads/`）；多人遊戲可以分享給同陣營或同安全屋的人，由伺服器保存，
+  道路依帳號存在玩家自己的電腦（`roads/`，見[資料夾與換機](#資料夾與換機)）；多人遊戲可以分享給同陣營或同安全屋的人，由伺服器保存，
   成員的導航直接使用、可逐條停用，作者改路會同步、刪路會一起收回。
 - **世界地圖手繪線**：世界地圖按鈕列的筆鈕開手繪工具，自由畫線、畫直線、寫字，小地圖也看得到。照原版放標記的規則：
   身上要有筆或鉛筆才能畫、只能選身上有的筆的顏色，要有橡皮擦才能擦（剛畫錯的那筆按「復原」就好）；拉遠超過設定的級數就不畫。
@@ -360,34 +360,65 @@ modData、不同步伺服器；建立玩家、離線或重連時回到關閉（f
 - 遊戲內「主持」開的 Steam 合作伺服器，登入名就是 Steam 顯示名稱，不同玩家可能同名，分享會送到同名的人。
 - 伺服器可以設 `AllowCoop=false` 關掉分割畫面加入；不想開放的分享，用沙盒的「允許陣營目標分享」「允許分享自訂道路」「允許分享已清空的資源點」「允許分享手繪」個別關閉。
 
+## 資料夾與換機
+
+以下從各自的遊戲或伺服器資料夾算起（預設 `Zomboid/`，有 `-cachedir` 時以它為準）。
+
+| 遊戲版本 | 小地圖資料夾 | Zones 區域檔（另裝時） |
+| --- | --- | --- |
+| 42.22.2 | `Lua/MinidoracatMiniMap/` | `Lua/MinidoracatMiniMapZones/zones.json` |
+| 42.23 | `mod_storage/minidoracatminimapfor42/MinidoracatMiniMap/` | `mod_storage/minidoracatminimapzonesfor42/MinidoracatMiniMapZones/zones.json` |
+
+換電腦先退出遊戲，備份後把收藏 `places/`、道路 `roads/`、手繪 `sketch/`、去過與已清空 `cleared/` 連同備份檔複製到對應位置。
+升級過的電腦可能兩邊都有資料：42.23 逐檔優先讀新位置，缺檔才找舊位置，讀過不等於搬過。兩邊都要保留，勿合併覆蓋同名檔。
+原版偏好與版面仍在 `Lua/ModOptions.ini`、`Lua/layout.ini`。
+
 ## 外部工具介接
+
+伺服器端以表中的小地圖資料夾交換 POI、玩家座標和重置通知。請依**實際執行的遊戲版本**指定路徑，不靠檔案存在、版本字串或修改時間猜測。
+例如 pz-rewild 連接 42.23.0-RC4、世界 `survival`，以下將 `/srv/Zomboid` 換成實際資料夾。`PZ_VERSION` 填專服完整版本；42.22.2 要改填 `42.22.2` 並改用上表的舊位置：
+
+```ini
+PZ_VERSION=42.23.0-RC4
+SAVE_PATH=/srv/Zomboid/Saves/Multiplayer/survival
+BACKUP_PATH=/srv/backups/rewild/survival
+MINIMAP_MOD_INFO_PATH=/srv/workshop/content/108600/3763913359/mods/MinidoracatMiniMapFor42/42/mod.info
+POI_BLOCKS_PATH=/srv/Zomboid/mod_storage/minidoracatminimapfor42/MinidoracatMiniMap/poi_blocks.json
+PLAYER_POSITIONS_PATH=/srv/Zomboid/mod_storage/minidoracatminimapfor42/MinidoracatMiniMap/players_survival.json
+CHUNK_RESETS_PATH=/srv/Zomboid/mod_storage/minidoracatminimapfor42/MinidoracatMiniMap/chunk_resets_survival.txt
+ZONES_PATH=/srv/Zomboid/mod_storage/minidoracatminimapzonesfor42/MinidoracatMiniMapZones/zones.json
+```
+
+**升級與回滾**：停服並停用外部工具，一起備份世界、兩個資料夾與工具狀態，逐檔比對玩家歷史、作者檔、索引及未處理的重置紀錄。
+重置工具把 `chunk_resets_<存檔名>.txt`（`MMRESETS` v1）寫回當前版本的小地圖資料夾；42.23 不處理只留在舊位置的清單。
+切換前須將待處理紀錄完整保存在目標位置、讀回核對，再封存舊清單。無法確認時不要重置。
+回退時也要先對帳，不要雙寫或直接刪新檔讓舊資料重新生效。先啟動伺服器，確認本次匯出成功、世界與啟用地圖正確、外部工具讀到的座標相符，再恢復重置。
 
 ### poi_blocks.json（資源點區塊，啟動時寫一次）
 
-啟動時（單機進世界／伺服器啟動）自動把內建資源點資料匯出成
-`Zomboid/Lua/MinidoracatMiniMap/poi_blocks.json`（需遊戲 42.20.1+，`.json` 寫入白名單
-解禁版本；`versionMin` 已同步），供外部程式（如建築重置工具）讀取
-「地圖上實際顯示的資源點區塊」——與 Zones addon 的
-`Zomboid/Lua/MinidoracatMiniMapZones/zones.json` 同根，工具端一個根目錄讀兩份。
+單機進世界或伺服器啟動時，自動把實際顯示的資源點匯出成 `poi_blocks.json`。
+若開服時無法確認地圖清單與優先序，會寫入空清單，不會記錄匯出成功。請停用重置工具，查明地圖載入問題，重新開服並核對這次的成功紀錄後再使用。
 
 格式 v1：`{"v":1,"modversion":"…","count":N,"categories":{"<分類>":[{"b":[x,y,w,h],"u":1,"r":[[x,y,w,h],…]},…]}}`
 ——世界 square 座標（x/y 左上、w/h 尺寸，涵蓋 tiles `[x, x+w-1]`）；`b`＝整棟建築外框、
 `u`＝1 時為地下條目（B42 basement，主分類房的主樓層在地下；選配欄、僅地下時輸出，
 additive 擴充——工具端忽略未知鍵即可）、`r`＝該分類觸發房矩形（面積大→小，`r[1]` 為
-圖標錨點）；`modversion`＝寫檔當下的 MOD 版本（新鮮度標記）。每次啟動整檔覆寫，
-內容隨 MOD 版本自動同步；MP 純客戶端不寫。
+圖標錨點）；`modversion`＝寫檔當下的 MOD 版本。每次啟動整檔覆寫，MP 純客戶端不寫。
+選用的 `maps` 陣列按地圖優先序排列，每項有 `mapMod`、`mapDir`、`count`、`categories`。
 
 **工具端義務**（座標會被拿去刪存檔 chunk，讀壞資料＝刪錯區域）：整檔嚴格 JSON 解析
-（失敗＝視同不存在，勿逐行流式取用）；各分類條目總數須等於 `count`；破壞性操作前驗
-`modversion` 等於實際安裝版本（寫檔失敗時舊檔會殘留）；容忍檔案不存在。完整契約見
+（失敗＝中止，勿逐行流式取用）；根層與每個 `maps` 項目分別驗證各分類條目總數等於 `count`。
+破壞性操作前驗 `modversion` 等於實際安裝版本、檔案是本次開服成功產生的；同版本不同地圖也會有不同座標。缺檔時停用重置。完整契約見
 `shared/MinidoracatMiniMapPOIExport.lua` 檔頭，離線測試 `scripts/test_poi_export.lua`。
 
 ### `players_<存檔名>.json`（玩家座標，沙盒開啟才寫）
 
 沙盒「匯出玩家座標檔」開啟後，伺服器（含單機）每 N 秒（預設 5）覆寫
-`Zomboid/Lua/MinidoracatMiniMap/players_<存檔名>.json`（存檔名＝多人的伺服器名／
-單機的存檔資料夾名——`Zomboid/Lua` 是全域目錄不隨存檔，檔名綁存檔名才不會兩個
-世界互相覆寫）。用途：地圖區塊重置工具在清除一塊地之前判斷「那裡現在有沒有人、
+`players_<存檔名>.json`。它與重置清單使用同一套檔名規則：多人取伺服器名，單機取存檔資料夾名；
+保留有大小寫的字母、數字、`-`、`_`，其他換成 `_`，取前 48 個 UTF-16 碼元。
+只剩底線或沒有名稱時用 `players.json`、`chunk_resets.txt`。不同世界可能同名，務必比對玩家檔的 `save` 原名，勿共用有衝突的資料夾。
+若已有無世界名稱的座標檔，必須先查清來源，不會自動繼承。匯出器在覆寫前保存上次驗證過的完整歷史到旁邊的 `players_<存檔名>.json.bak.txt`，後續約每五分鐘更新一次。副本也含玩家資料，請一併限制讀取。若主檔損毀或僅餘副本，先停服、停用重置工具、備份兩根，核對副本的世界、時間及離線設定後，手動還原當前根的主檔並重啟。副本不能當成當前在線清單。
+用途：地圖區塊重置工具在清除一塊地之前判斷「那裡現在有沒有人、
 有沒有人在裡面登出」，必要時先把人踢下線。
 
 **兩份清單的證明力完全不同**，這是本檔最重要的契約：
@@ -440,7 +471,8 @@ username／SteamID＋world＋playerIndex），玩家改名或別人重用同一 
 離線觀測值張冠李戴——這由「離線只作正向證據」的契約承接。死亡玩家不列入。
 `offlineAuthority` 固定 `"observed-subset"`（schema 層面宣告離線清單沒有反證力，
 讀到未知值＝語意版本不同，請中止）。`offlineSince`＝離線歷史起點（早於此時刻登出
-的角色不在清單中；跨重啟繼承，讀回失敗或該檔本身沒有離線筆時重設為當下）。
+的角色不在清單中；跨重啟繼承，首次建立、舊檔關閉離線匯出或停用後重新觀測時重設）。
+若舊檔讀不到、損毀或 `save` 不符，這次啟動停止匯出並保留原檔；先停止外部重置，備份、修復並重啟後再核對。即使舊檔時間還很新也不能沿用。
 排序：`name` 升序、同名再 `idx` 升序，同輸入輸出逐 byte 相同。
 
 **工具端義務**（這份資料決定「能不能刪這塊地」，比 poi_blocks 更嚴）：整檔嚴格
@@ -454,9 +486,9 @@ JSON 解析（失敗＝視同不存在）；`players` 筆數須等於 `count`、
 離線清單不可反證（見上）；容忍檔案不存在。沙盒關閉後檔案原地凍結、**不寫空文件**
 ——空清單會讓工具誤判「到處都沒人」而放行刪除，比陳舊檔案更危險。完整契約見
 `server/MinidoracatMiniMapPlayerExport.lua` 檔頭，離線測試
-`scripts/test_player_export.lua`（198 檢查）。
+`scripts/test_player_export.lua`。
 
-MOD 也會在同一個目錄放 `_README_CH.txt` / `_README_EN.txt`（只在檔案不存在時產生，
+MOD 也會在同一個目錄放 `_README_CH.txt` / `_README_EN.txt` / `_README_JP.txt`（只在檔案不存在時產生，
 之後不覆寫，可以在上面加自己的註記），內容是上述欄位與義務的摘要——這樣看到那堆
 JSON 的人不必翻 MOD 原始碼。
 

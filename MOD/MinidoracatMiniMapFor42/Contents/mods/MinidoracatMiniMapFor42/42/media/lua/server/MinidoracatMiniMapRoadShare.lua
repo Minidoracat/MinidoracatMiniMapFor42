@@ -49,8 +49,9 @@ function RS.ensure(Codec)
     local ok, st, err, recovered = pcall(Codec.readStoreSafe, path, Codec.SERVER_TAG)
     if not ok then st, err = nil, "unreadable" end
     if err then RS.warn("load", err) elseif recovered then RS.warn("load", recovered .. ", read backup") end
-    RS.loadedPath, RS.store = path, st or Codec.emptyStore()
     RS.readOnly = err == "unreadable" or err == "unsupported"
+    if RS.readOnly then st = nil end -- 備份中的舊權限不能當成本次分享依據。
+    RS.loadedPath, RS.store = path, st or Codec.emptyStore()
 end
 
 function RS.indexBySid(sid)
@@ -114,7 +115,6 @@ end
 
 -- draft 寫檔（先備份再主檔）讀回成功才換上
 function RS.commit(Codec, draft)
-    if RS.readOnly then return "readonly" end
     local ok, saved = pcall(Codec.writeSafe, RS.loadedPath, Codec.encodeStore(draft, Codec.SERVER_TAG))
     if not (ok and saved) then
         RS.warn("save", ok and "read-back mismatch" or saved)
@@ -134,6 +134,7 @@ function Commands.roadPut(player, args, author)
     local Codec = MinidoracatMiniMapRoadCodec
     if not (RS.allowed() and Codec) then return fail("disabled") end
     RS.ensure(Codec)
+    if RS.readOnly then return fail("readonly") end
     -- rev 一樣＝重送（回覆遺失）：回同一個結果，不算頻率
     local cur = type(lid) == "string" and RS.indexByLid(author, lid)
     local old = cur and RS.store.roads[cur]
@@ -188,6 +189,7 @@ function Commands.roadDrop(player, args, author)
     local Codec = MinidoracatMiniMapRoadCodec
     if type(sid) ~= "string" or not Codec then return end
     RS.ensure(Codec)
+    if RS.readOnly then return reply("roadDropFail", "readonly") end
     local at = RS.indexBySid(sid)
     if not at then return reply("roadDropped") end
     if RS.store.roads[at].author ~= author then return reply("roadDropFail", "notowner") end

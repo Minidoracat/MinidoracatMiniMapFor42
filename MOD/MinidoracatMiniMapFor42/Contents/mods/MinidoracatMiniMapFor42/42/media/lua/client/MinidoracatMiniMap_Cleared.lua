@@ -1,5 +1,5 @@
 -- MinidoracatMiniMap_Cleared.lua — 資源點「去過／已清空」的資料與偵測（客戶端；2026-11-08 設計稿 cleared 作答）
--- 帳號檔 Lua/MinidoracatMiniMap/cleared/<模式>/<世界>_p<pn>.txt（路徑規則同收藏檔 _Places.lua placesPath；
+-- 帳號檔 MinidoracatMiniMap/cleared/<模式>/<世界>_p<pn>.txt（路徑規則同收藏檔 _Places.lua placesPath；
 -- 格式在 shared/MinidoracatMiniMap_ClearedCodec.lua）。先寫 .bak.txt 再寫主檔（RoadCodec.writeSafe），讀檔規則見 C.readSafe。
 --
 -- 去過：OnTick 每 CHECK_TICKS 查一次 player:getCurrentBuildingDef()（IsoGameCharacter.java:4123，站在室內格才有），

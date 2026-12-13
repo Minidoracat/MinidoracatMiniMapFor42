@@ -443,7 +443,12 @@ end
 printed = {}
 print = function(s) printed[#printed + 1] = tostring(s) end
 newWorld({ "Frogtown", "Muldraugh, KY" }, { "Frogtown" })
+local availableMods = getActivatedMods
+getActivatedMods = nil
+check(select(3, Res.minimapSpans()) == false, "M3 啟用清單缺席不供重置使用")
+getActivatedMods = availableMods
 local xsM3 = entryXs()
+check(select(3, Res.minimapSpans()) == true, "M3 同世界補齊清單後重算優先序")
 print = realPrint
 eq(xsM3, "350,1000,100,710", "M3 Frogtown 排前面：它擁有的 (1,0) 藏掉原版那筆；沒人擁有的格子兩邊都留")
 eq(parkingXs(), "380,1080,150,750", "M3 停車場同一套地圖優先序：Frogtown 的 (1,0) 藏掉原版那區")
@@ -538,6 +543,7 @@ local xsM7 = entryXs()
 entryXs()
 print = realPrint
 eq(xsM7, "100,400,710", "M7 同一個目錄有兩個啟用中的註冊：兩個都不用")
+check(select(3, Res.minimapSpans()) == false, "M7 地圖優先序有歧義不供重置使用")
 local dupLines = 0
 for i = 1, #printed do if printed[i]:find("more than one active registration", 1, true) then dupLines = dupLines + 1 end end
 eq(dupLines, 1, "M7 重複註冊只警告一次")
@@ -545,6 +551,7 @@ getLotDirectories = nil
 newWorld({}, { "Frogtown" })
 getLotDirectories = nil
 eq(entryXs(), "100,400,710", "M8 拿不到地圖目錄：照舊只有原版、全部保留")
+check(select(3, Res.minimapSpans()) == false, "M8 地圖目錄缺席不供重置使用")
 eq(parkingXs(), "150,450,750", "M8 拿不到地圖目錄：原版停車場全部保留")
 eq(pumpXs(), "160,460,760", "M8 拿不到地圖目錄：原版加油機全部保留")
 do

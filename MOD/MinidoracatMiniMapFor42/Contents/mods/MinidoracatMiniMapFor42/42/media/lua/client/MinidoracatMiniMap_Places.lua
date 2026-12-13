@@ -94,7 +94,7 @@ local function validate(value)
 end
 
 -- 帳號檔（2026-10-14 設計稿 minimap-account-places-1014 作答：存在玩家電腦、只存家與收藏、
--- 單機每個存檔一份）：Zomboid/Lua/MinidoracatMiniMap/places/<模式>/<世界>_p<pn>.txt。
+-- 單機每個存檔一份）：MinidoracatMiniMap/places/<模式>/<世界>_p<pn>.txt。
 -- <模式>/<世界> 就是存檔資料夾 Saves/<模式>/<世界>（ZomboidFileSystem.getCurrentSaveDir）；MP 客戶端
 -- 的世界名是 <IP>_<埠>_<帳號 MD5>（GameClient.doConnect，ConnectToServerState 經 createWorld 消毒），
 -- 所以多人每個伺服器帳號一份，同原版私人地圖標記 map_symbols.bin；死亡重生的新角色讀同一檔。
@@ -148,7 +148,9 @@ end
 -- 回 state／nil（沒有檔）／nil, reason：invalid、unsupported，或 unreadable（檔在卻打不開：
 -- 不能當成沒有檔，否則下一次寫入會蓋掉它；cacheFileExists 只看 File.exists）
 local function readFile(path)
-    if not cacheFileExists(path) then return nil end
+    local exists = cacheFileExists(path)
+    if exists == false then return nil end
+    if exists ~= true then return nil, "unreadable" end
     local lines, n = readLines(path)
     if not lines then return nil, "unreadable" end
     local value = decodeLines(lines, n)

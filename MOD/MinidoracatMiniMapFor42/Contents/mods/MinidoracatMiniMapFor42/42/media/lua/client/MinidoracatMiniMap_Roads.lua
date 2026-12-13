@@ -1,5 +1,5 @@
 -- MinidoracatMiniMap_Roads.lua — 自訂道路資料層（每位本機玩家一份）
--- 自己的道路存在玩家電腦的帳號檔 Lua/MinidoracatMiniMap/roads/<模式>/<世界>_p<pn>.txt（路徑規則、只讀規則
+-- 自己的道路存在玩家電腦的帳號檔 MinidoracatMiniMap/roads/<模式>/<世界>_p<pn>.txt（路徑規則、只讀規則
 -- 同 _Places.lua 收藏檔：2026-10-14 裁定存玩家電腦；檔在卻打不開或版本較新＝只讀，壞檔當空清單可覆寫）。
 -- 收到的分享道路只在記憶體（RoadShare 從伺服器同步）；自己對它們的停用存成本機檔的 OFF 行。草稿只在記憶體。
 -- 寫檔先寫備份（Codec.writeSafe），主檔壞了讀備份；檔頭存這個檔固定的來源碼（分享時 lid＝來源碼:r編號）；
@@ -390,7 +390,7 @@ Core.roadsDelete = function(pn, id)
 end
 Core.roadsPendingDrops = function(pn)
     local slot = M.ensure(pn)
-    if not slot then return {} end
+    if not slot or slot.error then return {} end
     return M.copyList(slot.store.drops, slot.store.dropCount)
 end
 -- 不在清單＝已清（不寫檔）

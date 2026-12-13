@@ -27,33 +27,58 @@ local KEY_ESC = { ["%"] = "%25", ["/"] = "%2f", ["\\"] = "%5c" }
 function Codec.fileKey(s)
     return (tostring(s):gsub("[%%/\\]", KEY_ESC):gsub("%.%.", ".%%2e"))
 end
--- 逐行讀回（getFileReader 對「不存在」與 IOException 都回 nil；readLine 剝行尾，同 POIExport
--- readBackMatches）；pcall 確保讀到一半拋錯也會 close
-function Codec.readLines(path)
-    local reader = getFileReader(path, false)
-    if not reader then return nil end
+-- 只供本 MOD 的交換檔判斷實體落點；個人檔與歷史繼承必須保留逐檔回讀。
+-- ModStorage.exists 也會找到舊 Lua 檔，不能拿來證明這次啟動的輸出存在。
+function Codec.currentFileExists(path)
+    if getModStorage ~= nil then
+        return fileExists(getMyDocumentFolder() .. "/mod_storage/minidoracatminimapfor42/" .. path)
+    end
+    -- compat-4222: 穩定後刪舊根存在檢查，保留上方本 ID 的實體路徑檢查。
+    return cacheFileExists(path)
+end
+
+-- Kahlua：正常 EOF 是一個 nil，Java 讀取失敗卻是零個值；賦值後才檢查就分不出來。
+function Codec.checkedLine(...)
+    if select("#", ...) ~= 1 then error("Interrupted file read") end
+    return (...)
+end
+
+function Codec.readAll(reader)
     local lines, n = {}, 0
     local ok = pcall(function()
-        local line = reader:readLine()
-        while line ~= nil do
+        while true do
+            local line = Codec.checkedLine(reader:readLine())
+            if line == nil then break end
             n = n + 1
             lines[n] = line
-            line = reader:readLine()
         end
     end)
     reader:close()
     if ok then return lines, n end
     return nil
 end
+
+function Codec.readLines(path)
+    local reader = getFileReader(path, false)
+    if not reader then return nil end
+    return Codec.readAll(reader)
+end
+
+-- 匯出不能只比內容：本次沒寫成時，舊根仍可能有完全相同的資料。
+function Codec.matchesCurrent(path, text)
+    local lines, n = Codec.readLines(path)
+    return lines and Codec.currentFileExists(path) == true and table.concat(lines, "\n", 1, n) == text
+end
+
 -- 讀回全等才算寫成：LuaFileWriter 走 PrintWriter，磁碟錯誤不拋例外（同 POIExport）
 function Codec.writeVerified(path, text)
     local writer = getFileWriter(path, true, false)
     if not writer then return false end
     if not pcall(function() writer:write(text); writer:close() end) then
         pcall(function() writer:close() end)
+        return false
     end
-    local lines, n = Codec.readLines(path)
-    return lines ~= nil and table.concat(lines, "\n", 1, n) == text
+    return Codec.matchesCurrent(path, text) == true
 end
 -- 先寫備份、成功才寫主檔：主檔寫到一半壞掉時 readStoreSafe 改讀備份；備份寫不成＝主檔不動。
 -- 備份叫 .bak.txt 不叫 .txt.bak：getFileWriter 只收 ini/cfg/txt/log/json（LuaManager.java:1035、6728）
@@ -337,18 +362,22 @@ end
 -- 回 store／nil（沒有檔）／nil, reason：invalid、unsupported，或 unreadable（檔在卻打不開：
 -- 不能當成沒有檔，否則下一次寫入會蓋掉它；cacheFileExists 只看 File.exists）
 function Codec.readStore(path, tag)
-    if not cacheFileExists(path) then return nil end
+    local exists = cacheFileExists(path)
+    if exists == false then return nil end
+    if exists ~= true then return nil, "unreadable" end
     local lines, n = Codec.readLines(path)
     if not lines then return nil, "unreadable" end
     return Codec.decodeStore(lines, n, tag)
 end
 -- 同 readStore；主檔 invalid／unreadable 時改讀備份（unsupported 不退回：較新的檔照舊只讀）。
--- 讀到備份回 store, nil, 主檔的原因（給呼叫端記 log）
+-- 主檔讀取不完整時，備份只供顯示；它可能是另一個儲存根的舊版本。
 function Codec.readStoreSafe(path, tag)
     local store, err = Codec.readStore(path, tag)
-    if err ~= "invalid" and err ~= "unreadable" then return store, err end
-    local backup = Codec.readStore(Codec.backupPath(path), tag)
-    if backup then return backup, nil, err end
+    if store or err == "unsupported" then return store, err end
+    local backup, backupErr = Codec.readStore(Codec.backupPath(path), tag)
+    if err == "unreadable" then return backup, err end
+    if backup then return backup, nil, err or "missing" end
+    if backupErr then return nil, backupErr end
     return store, err
 end
 

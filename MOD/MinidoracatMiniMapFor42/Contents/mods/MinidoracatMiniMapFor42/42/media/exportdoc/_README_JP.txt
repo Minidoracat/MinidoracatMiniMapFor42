@@ -1,34 +1,32 @@
-Minidoracat MiniMap - Zomboid/Lua/MinidoracatMiniMap ディレクトリ説明（format v1）
+Minidoracat MiniMap - 出力先の説明（format v1）
 
-本ファイルは存在しないときだけ MOD が自動生成し、その後は一切上書きしません
-（自由にメモを追記できます）。削除しても MOD の動作に影響はなく、次回起動時に
-再生成されます。
-繁体字中国語版と英語版が同じディレクトリにあります：_README_CH.txt、_README_EN.txt。
-完全な契約（全エッジケース含む）は MOD ソースのファイルヘッダにあります：
-  42/media/lua/server/MinidoracatMiniMapPlayerExport.lua
-  42/media/lua/shared/MinidoracatMiniMapPOIExport.lua
+以下は起動中のサーバーまたはシングルのデータフォルダ（既定は Zomboid、-cachedir で変更可）からの相対パスです。
+42.22.2  Lua/MinidoracatMiniMap/
+42.23    mod_storage/minidoracatminimapfor42/MinidoracatMiniMap/
+_README_CH.txt、_README_EN.txt、_README_JP.txt は存在しない場合のみ生成され、メモは上書きされません。
 
-== このディレクトリにあるもの ==
+  poi_blocks.json           起動時に現在のワールドと有効なマップの資源ポイントを出力します。
+  players_セーブ名.json     サンドボックスでプレイヤー座標の出力を有効にすると N 秒ごとに更新（既定 5 秒）。
+  chunk_resets_セーブ名.txt 外部ツールが同じフォルダに書き込み、リセットしたチャンクをサーバーに通知します。
 
-  poi_blocks.json           内蔵資源ポイント（POI）ブロック。起動ごとに 1 回書き
-                            出し、内容は MOD バージョンに紐づき、セーブとは無関係。
-                            フィールドの説明は次のセクションを参照。
-  players_セーブ名.json     プレイヤー座標。サンドボックスで「プレイヤー座標
-                            ファイルの出力」を有効にしたときだけ生成され、以後
-                            N 秒ごと（サンドボックスで調整可、既定 5）に全体を
-                            書き直します。セーブ名＝マルチのサーバー名／シングル
-                            のセーブフォルダ名。
-  _README_CH.txt            本ファイル（繁体字中国語）。
-  _README_EN.txt            本ファイル（English）。
-  _README_JP.txt            本ファイル（日本語）。
+セーブ名はサーバー名またはシングルのセーブフォルダ名です。特殊文字を置換し、48 コード単位に制限します。
+下線だけなら players.json と chunk_resets.txt です。ファイル名だけで判断せず、プレイヤー座標ファイルの
+save にある元の名前と照合してください。Zones は別の MOD です。主 MOD の出力先から推測しないでください。
+42.22.2  Lua/MinidoracatMiniMapZones/zones.json
+42.23    mod_storage/minidoracatminimapzonesfor42/MinidoracatMiniMapZones/zones.json
 
-  なお Zones addon は隣のディレクトリ MinidoracatMiniMapZones/ に zones.json
-  （サーバー定義ゾーン）を書きます。あれは別 MOD の出力です。
+移行・復旧時にはサーバーとツールを停止し、両方のフォルダをバックアップして履歴と未処理の通知を照合します。
+二重書き込みや新ファイルの単純な削除は避けてください。リセット前に実際のパス、ワールド、マップ構成、
+今回の起動での出力成功と更新日時を確認してください。同じバージョンでも座標は異なる場合があります。
+プレイヤー座標ファイルを読めない、壊れている、ワールドが違う場合は出力を停止します。バックアップ後に修復して再起動してください。
+マップの優先順位を確認できないときは、空の POI 一覧が出力されます。リセットを中止し、読み込みの問題を解消して再起動してください。
+.json.bak.txt にもプレイヤー情報が含まれるため、アクセスを制限してください。本体の破損・紛失時はサーバーとツールを停止し、
+ワールド、日時、オフライン設定を照合してから手動で復元します。現在のオンライン判定には使わないでください。
 
 == poi_blocks.json のフィールド ==
 
-1 エントリ 1 行、エントリ間のカンマは行頭（diff しやすい形式）。同一 MOD バージョン内の
-出力は byte 単位で同一、MOD 更新時のみ変わります。
+1 行に 1 件で、区切りのカンマは行頭です。ルートの count は直下のカテゴリの合計です。
+任意の maps 配列はマップの優先順で、各項目の mapMod、mapDir、count、categories を確認し、件数を個別に照合します。
 
   v            フォーマットバージョン。現在は 1。他の値を読んだら中止して
                ください。
@@ -72,10 +70,9 @@ Minidoracat MiniMap - Zomboid/Lua/MinidoracatMiniMap ディレクトリ説明（
   offlineIncluded   サンドボックスがオフライン行の出力を要求しているか。
                     false＝オフライン行ゼロ。「オフラインキャラがいない」という
                     意味ではありません。
-  offlineSince      オフライン履歴の起点（epoch ミリ秒）。これより前にログアウト
-                    したキャラはリストにいません。再起動をまたいで継続；読み戻し
-                    失敗、出力を無効化→再有効化、またはファイルにオフライン行が
-                    ない場合は現在時刻にリセットされます。
+  offlineSince      オフライン履歴の起点（epoch ミリ秒）。それ以前のログアウトは含みません。
+                    再起動後も引き継ぎますが、新規作成時、旧ファイルでオフライン出力が無効だった場合、
+                    または出力の停止後に再開した場合は、その時点から記録します。
   offlineTruncated  オフラインリストが上限（2000 件）で最古から切り捨てられた
                     ことがあるか。
   online            リスト中 online:true の件数。

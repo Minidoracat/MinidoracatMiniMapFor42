@@ -68,44 +68,76 @@ local function hasSavedLayout()
     return false
 end
 
-local function readLegacyValue(reader)
+local function legacyPosition()
     local value
-    while true do
-        local line = reader:readLine()
-        if not line then return value end
+    local function accept(line)
         local candidate = string.match(line, "^textentry|MinidoracatMiniMap|FloatIconPos|(.*)$")
         -- 與 ModOptions.load 同樣採最後一筆非空值，空欄不覆蓋前值。
         if candidate and candidate ~= "" then value = candidate end
     end
-end
-
-local function legacyPosition()
-    if not cacheFileExists("ModOptions.ini") then return nil end
-    local reader = getFileReader("ModOptions.ini", false)
-    if not reader then error("Cannot read legacy MiniMap floating-icon position") end
-    local ok, value = pcall(readLegacyValue, reader)
-    reader:close()
-    if not ok then error(value) end
+    if GameFile ~= nil and GameFile.MOD_OPTIONS ~= nil then
+        for _, line in iter(GameFile.MOD_OPTIONS:lines()) do accept(line) end
+    elseif getModStorage ~= nil then
+        error("GameFile.MOD_OPTIONS unavailable; refusing private ModOptions.ini")
+    -- compat-4222: 穩定後刪 else 內的舊 reader，保留 GameFile 主檔與禁止退讀私檔的檢查。
+    else
+        local exists = cacheFileExists("ModOptions.ini")
+        if exists == false then return nil end
+        if exists ~= true then error("Unknown ModOptions.ini state") end
+        local lines, n = MinidoracatMiniMapRoadCodec.readLines("ModOptions.ini")
+        if not lines then error("Cannot read legacy MiniMap floating-icon position") end
+        for i = 1, n do accept(lines[i]) end
+    end
     local x, y = string.match(value or "", "^%s*(%d+)%s*,%s*(%d+)%s*$")
     return positionNumbers(x, y)
 end
 
--- OnGameBoot 早於主選單 ModOptions.load/save；先落盤，連只套用設定就退出也不丟舊值。
--- 只新增原生格式 row，不建立圖標、不註冊假 window，也不廣播存檔事件。
+-- 主選單套用設定會移除舊選項。已有共享版面時只暫存自己的座標，等原版正常保存。
 local function backfillLegacyPosition()
+    local path = "MinidoracatMiniMap/float_pending.txt"
+    local codec = MinidoracatMiniMapRoadCodec
+    local pending
+    local exists = cacheFileExists(path)
+    if type(exists) ~= "boolean" then error("Unknown pending floating position state") end
+    if exists then
+        local lines, n = codec.readLines(path)
+        if not lines or n ~= 1 then error("Cannot read pending floating position") end
+        pending = lines[1]
+        if pending == "done" then return true end
+    end
+    local x, y, width, height
+    if pending then
+        local w, h, px, py = pending:match("^(%d+)x(%d+):(%d+),(%d+)$")
+        width, height = positionNumbers(w, h)
+        x, y = positionNumbers(px, py)
+        if not width or not x then error("Invalid pending floating position") end
+    else
+        x, y = legacyPosition()
+        if not x then return true end
+        local gameCore = getCore()
+        width, height = gameCore:getScreenWidth(), gameCore:getScreenHeight()
+    end
+    -- 沒有舊座標時不提前載入版面，避免把暫時的讀取失敗變成原版的空快取。
     ISLayoutManager.ReadIni()
     local layouts = ISLayoutManager.layouts
     if not layouts then return false end -- 原版 Tutorial 刻意不載入，不能標成遷移完成。
-    if hasSavedLayout() then return true end
-    local x, y = legacyPosition()
-    if not x then return true end
-    local gameCore = getCore()
-    local width, height = gameCore:getScreenWidth(), gameCore:getScreenHeight()
+    if hasSavedLayout() then
+        if pending and not codec.writeVerified(path, "done") then error("Cannot retire pending floating position") end
+        return true
+    end
+    -- GameFile.lines 即使回傳非空、語法正確的前綴，也不代表讀到了檔尾。
+    local existing = layouts[1] or (GameFile and GameFile.LAYOUT and GameFile.LAYOUT:exists() ~= false)
+    if existing and not pending then
+        if not codec.writeVerified(path, width .. "x" .. height .. ":" .. x .. "," .. y) then
+            error("Cannot preserve pending floating position")
+        end
+    end
+    if existing and not layouts[1] then error("Existing layout.ini yielded no layouts") end
     local current
     for _, resolution in ipairs(layouts) do
-        if resolution.width == width and resolution.height == height then
+        if not resolution.width or not resolution.height then error("Invalid layout resolution") end
+        if not current and resolution.width == width and resolution.height == height then
             current = resolution
-            break
         end
     end
     if not current then
@@ -113,8 +145,10 @@ local function backfillLegacyPosition()
         table.insert(layouts, current)
     end
     table.insert(current.windows, { name = LAYOUT_NAME, x = x, y = y })
+    if existing then return true end
     ISLayoutManager.WriteIni()
-    return true
+    ISLayoutManager.ReadIni()
+    return hasSavedLayout()
 end
 
 local migrationReady = false

@@ -280,10 +280,20 @@ check(last().args.reason == "readonly" and files[p2] == "MMROADSRV\t9\t1\nEND\t0
 worldName = "w3"
 local p3 = RS.path(Codec)
 files[p3] = "x"
+local oldRoad = road("r1", 1)
+oldRoad.author, oldRoad.sid = "alice", "s1"
+local oldBackup = Codec.encodeStore({ nextId = 2, count = 1, roads = { oldRoad }, offCount = 0, off = {} }, Codec.SERVER_TAG)
+files[Codec.backupPath(p3)] = oldBackup
 unreadable[p3] = true
 now = now + 1000
 put("alice", road("r1", 1))
-check(last().args.reason == "readonly" and files[p3] == "x", "unreadable file is read-only, not overwritten")
+check(last().args.reason == "readonly" and files[p3] == "x" and files[Codec.backupPath(p3)] == oldBackup,
+    "readable backup never unlocks an unreadable server file")
+send("alice", "roadDrop", { sid = "s8" })
+check(last().command == "roadDropFail" and last().args.reason == "readonly", "no false drop acknowledgement")
+now = now + 1000
+send("bob", "roadSync", {})
+check(last().command == "roadSnap" and #last().args.roads == 0, "no stale sharing permissions from backup")
 worldName = "w4"
 files[RS.path(Codec)] = "garbage"
 now = now + 1000
@@ -577,7 +587,7 @@ check(Core.roadShareDrop(1, "s62") == false and #clientSent == 0 and #pending[1]
     and calls.msg[#calls.msg].text:find("UI_MinidoracatMiniMap_RoadShareWhy_identity", 1, true) ~= nil,
     "split-screen seat drop is not sent; pending cleared with the identity reason")
 
-local EXPECTED_ASSERTIONS = 71
+local EXPECTED_ASSERTIONS = 73
 if assertions ~= EXPECTED_ASSERTIONS then
     print("assertion count mismatch: expected " .. EXPECTED_ASSERTIONS .. ", actual " .. assertions)
     os.exit(1)

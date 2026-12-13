@@ -76,7 +76,7 @@
     "Sandbox_MinidoracatMiniMapAllowMapBounds": "MOD 맵 외곽선 허용",
     "Sandbox_MinidoracatMiniMapAllowMapBounds_tooltip": "켜면 플레이어가 미니맵과 세계 지도에서 활성화된 각 맵 MOD의 외곽선과 이름을 볼 수 있습니다(맵 팩 필요). 기본값은 켜짐이며, 끄면 아무도 볼 수 없고 플레이어 개인 스위치는 회색으로 바뀝니다(관리자 변경은 즉시 반영).",
     "Sandbox_MinidoracatMiniMapExportPlayerPositions": "플레이어 위치 파일 내보내기(외부 도구)",
-    "Sandbox_MinidoracatMiniMapExportPlayerPositions_tooltip": "외부 도구용으로 플레이어 위치를 JSON 파일에 기록합니다(기본적으로 꺼짐).\n출력 위치는 Zomboid/Lua/MinidoracatMiniMap/이며 파일 이름은 players_SAVENAME.json입니다(멀티플레이 = 서버 이름, 싱글플레이 = 저장 폴더 이름). poi_blocks.json과 같은 곳에 생성됩니다.\n용도: 맵 초기화 도구가 지역을 지우기 전에 그 안에 누가 있는지 확인하고, 필요하면 먼저 해당 플레이어를 추방할 수 있습니다.\n내용: 플레이어 이름, 월드 좌표, 층, 온라인 여부, 관측 시간.\n참고: 위치가 디스크에 기록되므로, 서버가 실제로 이런 도구와 함께 운영될 때만 켜세요.\n관리자가 적용을 누르는 즉시 반영됩니다.",
+    "Sandbox_MinidoracatMiniMapExportPlayerPositions_tooltip": "외부 도구용으로 플레이어 위치를 JSON 파일에 기록합니다(기본적으로 꺼짐).\n42.22.2: Zomboid/Lua/MinidoracatMiniMap/\n42.23: Zomboid/mod_storage/minidoracatminimapfor42/MinidoracatMiniMap/\nplayers_SAVENAME.json입니다(멀티플레이 = 서버 이름, 싱글플레이 = 저장 폴더 이름). poi_blocks.json과 같은 곳에 생성됩니다.\n용도: 맵 초기화 도구가 지역을 지우기 전에 그 안에 누가 있는지 확인하고, 필요하면 먼저 해당 플레이어를 추방할 수 있습니다.\n내용: 플레이어 이름, 월드 좌표, 층, 온라인 여부, 관측 시간.\n참고: 위치가 디스크에 기록되므로, 서버가 실제로 이런 도구와 함께 운영될 때만 켜세요.\n관리자가 적용을 누르는 즉시 반영됩니다.",
     "Sandbox_MinidoracatMiniMapPlayerExportInterval": "플레이어 내보내기 간격(초)",
     "Sandbox_MinidoracatMiniMapPlayerExportInterval_tooltip": "플레이어 위치 파일을 다시 쓰는 주기(초, 기본값 5)입니다.\n플레이어 위치 파일 내보내기가 켜져 있을 때만 의미가 있습니다.\n기록량이 작아 5초여도 서버에는 거의 부담이 없습니다.\n값이 높으면 I/O는 줄지만 외부 도구가 더 오래된 위치를 받게 됩니다. 초기화 도구는 파일 안의 타임스탬프로 최신 여부를 판단하고 오래된 데이터로는 작업하지 않습니다.\n관리자가 적용을 누르는 즉시 반영됩니다.",
     "Sandbox_MinidoracatMiniMapExportOfflinePlayers": "오프라인 플레이어의 마지막 위치도 내보내기",

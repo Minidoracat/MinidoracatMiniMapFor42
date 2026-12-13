@@ -76,7 +76,7 @@
     "Sandbox_MinidoracatMiniMapAllowMapBounds": "允許顯示 MOD 地圖框線",
     "Sandbox_MinidoracatMiniMapAllowMapBounds_tooltip": "開啟後，玩家可以在小地圖與世界地圖上看到已啟用地圖 MOD 的範圍框線與名稱（需要地圖包）。預設開啟；關閉後所有玩家都不畫，玩家自己的開關會變灰（管理員改動即時生效）。",
     "Sandbox_MinidoracatMiniMapExportPlayerPositions": "匯出玩家座標檔（外部工具）",
-    "Sandbox_MinidoracatMiniMapExportPlayerPositions_tooltip": "把玩家座標寫成 JSON 檔給外部工具讀（預設關閉）。\n輸出到 Zomboid/Lua/MinidoracatMiniMap/，檔名 players_存檔名.json（多人＝伺服器名，單機＝存檔資料夾名），與 poi_blocks.json 同目錄。\n用途：地圖重置工具在清除區域前判斷該處有沒有玩家，必要時先把人踢下線。\n內容：玩家名稱、世界座標、樓層、是否在線、座標觀測時間。\n注意：玩家座標會落地成檔案，僅在確實要搭配外部工具時開啟。\n管理員按「套用」後立即生效。",
+    "Sandbox_MinidoracatMiniMapExportPlayerPositions_tooltip": "把玩家座標寫成 JSON 檔給外部工具讀（預設關閉）。\n42.22.2: Zomboid/Lua/MinidoracatMiniMap/\n42.23: Zomboid/mod_storage/minidoracatminimapfor42/MinidoracatMiniMap/\nplayers_存檔名.json（多人＝伺服器名，單機＝存檔資料夾名），與 poi_blocks.json 同目錄。\n用途：地圖重置工具在清除區域前判斷該處有沒有玩家，必要時先把人踢下線。\n內容：玩家名稱、世界座標、樓層、是否在線、座標觀測時間。\n注意：玩家座標會落地成檔案，僅在確實要搭配外部工具時開啟。\n管理員按「套用」後立即生效。",
     "Sandbox_MinidoracatMiniMapPlayerExportInterval": "玩家座標匯出週期（秒）",
     "Sandbox_MinidoracatMiniMapPlayerExportInterval_tooltip": "每隔幾秒重寫一次玩家座標檔（預設 5 秒）。\n僅在「匯出玩家座標檔」開啟時有作用。\n寫檔量小，5 秒對伺服器負擔可忽略。\n值越大越省 I/O，但外部工具讀到的座標越舊；重置工具會用檔內時間戳判斷新鮮度，過舊即拒絕動作。\n管理員按「套用」後立即生效。",
     "Sandbox_MinidoracatMiniMapExportOfflinePlayers": "一併匯出離線玩家最後座標",

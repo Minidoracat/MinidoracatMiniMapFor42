@@ -299,6 +299,10 @@ do
     end
     -- 事件表可重建：冷啟動換新表，舊 module 的處理器不會留下幽靈單例
     local function installEvents()
+        if familyFloats then
+            _G.keyBinding = {}
+            _G.Keyboard = { KEY_INSERT = 210 }
+        end
         _G.Events = setmetatable({}, { __index = function(events, name)
             local handlers = {}
             local event = { Add = function(fn) handlers[#handlers + 1] = fn end, handlers = handlers }
@@ -324,7 +328,7 @@ do
     -- 只換 I/O；ini 的序列化／解析與解析度配對全由真原版 ISLayoutManager 跑，
     -- 測試這邊不重寫任何一行演算法。真 layout.ini／ModOptions.ini 全程不被碰。
     local vfs, writeCount = {}, {}
-    local failWrite, unreadable
+    local failWrite, unreadable, interrupted, prefixOnly
     local function resetDisk(files)
         vfs, writeCount = {}, {}
         for name, text in pairs(files or {}) do vfs[name] = text end
@@ -332,6 +336,8 @@ do
     local function writes(name) return writeCount[name] or 0 end
     _G.cacheFileExists = function(name) return vfs[name] ~= nil end
     _G.getFileReader = function(name, createIfMissing)
+        -- 原版以 reader 開版面檔的版本沒有 GameFile.LAYOUT，讀取本身就會建立空檔。
+        if name == "layout.ini" then GameFile.LAYOUT = nil end
         if unreadable == name then return nil end -- 檔在、但開不起來（權限／IO 壞）
         if vfs[name] == nil then
             if not createIfMissing then return nil end
@@ -340,11 +346,13 @@ do
         local text, pos = vfs[name], 1
         local reader = {}
         function reader:readLine()
+            if interrupted == name and pos > #text then return end
             if pos > #text then return nil end
             local line
             local from, to = string.find(text, "\r?\n", pos)
             if from then line, pos = string.sub(text, pos, from - 1), to + 1
             else line, pos = string.sub(text, pos), #text + 1 end
+            if prefixOnly and name == "layout.ini" and line:find("ForeignWindow", 1, true) then pos = #text + 1 end
             return line
         end
         function reader:close() pos = #text + 1 end
@@ -352,6 +360,7 @@ do
     end
     _G.getFileWriter = function(name, _, append)
         if failWrite == name then error("simulated write failure: " .. name) end
+        if not append then vfs[name] = "" end
         local buffer, writer = {}, {}
         function writer:write(text) buffer[#buffer + 1] = text end
         function writer:close()
@@ -360,6 +369,26 @@ do
         end
         return writer
     end
+
+    -- 讓同一份情境也能載入 42.23 的原版 ISLayoutManager。只替換 Java 的檔案與 List 介面。
+    local function gameFile(name)
+        return {
+            exists = function() return vfs[name] ~= nil end,
+            lines = function()
+                local out = {}
+                if unreadable ~= name then
+                    for line in (vfs[name] or ""):gmatch("[^\r\n]+") do
+                        out[#out + 1] = line
+                        if prefixOnly and name == "layout.ini" and line:find("ForeignWindow", 1, true) then break end
+                    end
+                end
+                return out
+            end,
+            writer = function() return getFileWriter(name, true, false) end,
+        }
+    end
+    _G.iter = ipairs
+    _G.GameFile = { LAYOUT = gameFile("layout.ini") }
 
     -- 原版 ISLayoutManager 用到的引擎字串函式（Java 注入面），照原語意補上
     function string.trim(s) return (string.gsub(s, "^%s*(.-)%s*$", "%1")) end
@@ -431,6 +460,7 @@ do
         isGhost = function() return false end,
     }
     _G.MinidoracatMiniMapCore = core
+    dofile((MAIN:gsub("client/MinidoracatMiniMap.lua$", "shared/MinidoracatMiniMap_RoadCodec.lua")))
     dofile(MM_FLOAT)
 
     fire("OnCreatePlayer", 1, {})
@@ -483,11 +513,13 @@ do
         _G.NBClient = { getUnreadIds = function() return {} end,
             UNREAD_CHANGED_EVENT = "MinidoracatNB_UnreadChanged" }
         _G.NBPanel = { toggle = function() end }
+        _G.NBOptions = { showButton = function() return true end }
         dofile(NB_DIR .. "NBSkin.lua")
         dofile(NB_FLOAT)
         local client = true
         _G.isClient = function() return client end
         _G.MinidoracatEconomy = {
+            Options = { showButton = true },
             CURRENCIES = { survivor = { iconDefault = "media/ui/MinidoracatEconomy/currency_survivor.png" } },
             Client = { Panel = { toggle = function() end } },
         }
@@ -630,6 +662,39 @@ do
     end
     local legacy = legacyFile("700,400")
 
+    do
+        local private = legacyFile("900,600")
+        local main = legacyFile("200,300") .. legacy .. legacyFile("")
+        GameFile.MOD_OPTIONS = gameFile("original")
+        _G.getModStorage = function() return {} end
+        resetDisk({ original = main, ["ModOptions.ini"] = private })
+        coldBoot(true)
+        check(tonumber((rowAt("1920x1080", MM_NAME) or {}).x) == 700
+            and vfs.original == main and vfs["ModOptions.ini"] == private,
+            "態D2 主選單遷移只取原版最後非空值，兩份設定都不動")
+        vfs.original = OTHER_MOD
+        coldBoot()
+        coldBoot()
+        check(icon:getX() == 700 and icon:getY() == 400 and writes("layout.ini") == 1,
+            "態D2 套用移除舊值後，重開兩次仍用原生位置")
+        for _, bad in ipairs({ false, "", legacyFile("bad") }) do
+            resetDisk({ original = bad or nil, ["ModOptions.ini"] = private })
+            coldBoot()
+            check(icon:getX() == def1080X and icon:getY() == def1080Y and writes("layout.ini") == 0,
+                "態D2 主檔缺、空或損毀時不遷入私檔：" .. tostring(bad))
+        end
+        resetDisk({ original = main, ["ModOptions.ini"] = private })
+        _G.getModStorage = nil
+        coldBoot()
+        check(icon:getX() == 700 and icon:getY() == 400, "態D2 原版入口獨立判定，不依賴儲存 API")
+        _G.getModStorage = function() return {} end
+        GameFile.MOD_OPTIONS = nil
+        resetDisk({ ["ModOptions.ini"] = private })
+        coldBoot()
+        check(core._floatIcon == nil and writes("layout.ini") == 0, "態D2 缺原版入口時不寫私檔位置或預設位置")
+        _G.getModStorage = nil
+    end
+
     resetDisk({ ["ModOptions.ini"] = legacy })
     coldBoot()
     check(icon:getX() == 700 and icon:getY() == 400
@@ -674,9 +739,52 @@ do
     check(core._floatIcon == nil and rowAt("1920x1080", MM_NAME) == nil
         and vfs["ModOptions.ini"] == legacy,
         "態D2 舊設定檔在、但讀不到：不建立預設圖標將失敗誤存成已遷移")
+    interrupted = "ModOptions.ini"
+    coldBoot()
+    interrupted = nil
+    check(core._floatIcon == nil and writes("layout.ini") == 0 and vfs["ModOptions.ini"] == legacy,
+        "態D2 已讀到座標但 reader 零回傳：不遷移未讀完的檔案")
 
+    do
+        local first = "[1280x720]\r\nForeignWindow x=21 y=34\r\n"
+        local full = first .. "[1920x1080]\r\n" .. MM_NAME .. " x=88 y=99\r\n"
+        resetDisk({ ["layout.ini"] = full, ["ModOptions.ini"] = legacy })
+        prefixOnly = true
+        coldBoot(true)
+        prefixOnly = nil
+        check(writes("layout.ini") == 0 and vfs["layout.ini"] == full, "態D2 非空合法前綴不重寫共享版面")
+        vfs["ModOptions.ini"] = OTHER_MOD
+        coldBoot()
+        check(icon:getX() == 88 and icon:getY() == 99 and vfs["layout.ini"] == full,
+            "態D2 冷開讀到原生記錄就捨棄暫存座標")
+        resetDisk({ ["layout.ini"] = first, ["ModOptions.ini"] = legacy })
+        coldBoot(true)
+        vfs["ModOptions.ini"] = OTHER_MOD
+        coldBoot()
+        check(icon:getX() == 700 and icon:getY() == 400 and writes("layout.ini") == 0,
+            "態D2 有其他版面時先保存候選，主選單移除舊值後仍可冷開還原")
+        ISLayoutManager.OnPostSave()
+        coldBoot()
+        check(tonumber(rowAt("1280x720", "ForeignWindow").x) == 21 and tonumber(rowAt("1920x1080", MM_NAME).x) == 700,
+            "態D2 正常存檔後兩份原生版面都保留")
+    end
+    local brokenLayout = "[1920x1080]\r\nForeignWindow x=21 y=34\r\n[badx1080]\r\n"
+    resetDisk({ ["layout.ini"] = brokenLayout, ["ModOptions.ini"] = legacy })
+    coldBoot(true)
+    check(vfs["layout.ini"] == brokenLayout and writes("layout.ini") == 0,
+        "態D2 第二區解析度損毀，不開啟 writer 截斷原版版面")
     local intactLayout = "[1920x1080]\r\n" .. MM_NAME .. " x=88 y=99\r\n"
         .. "[1280x720]\r\nForeignWindow x=21 y=34\r\n"
+    for _, state in ipairs({ false, "done" }) do
+        resetDisk({ ["layout.ini"] = intactLayout, ["MinidoracatMiniMap/float_pending.txt"] = state or nil })
+        unreadable = "layout.ini"
+        coldBoot(true)
+        unreadable = nil
+        fire("OnGameStart")
+        ISLayoutManager.OnPostSave()
+        check(core._floatIcon:getX() == 88 and tonumber(rowAt("1280x720", "ForeignWindow").x) == 21,
+            "態D2 不需遷移時不留下破壞其他視窗的空快取 " .. tostring(state))
+    end
     resetDisk({ ["layout.ini"] = intactLayout, ["ModOptions.ini"] = legacy })
     unreadable = "layout.ini"
     pcall(coldBoot)
@@ -735,18 +843,20 @@ do
     local savedModOptions = PZAPI.ModOptions
     local beforeMenuSave = "textentry|MinidoracatMiniMap|FloatIconPos|120,240\r\n" .. OTHER_MOD
     resetDisk({ ["ModOptions.ini"] = beforeMenuSave })
+    GameFile.MOD_OPTIONS = gameFile("ModOptions.ini")
     players[0] = nil
     coldBoot(true)
     local menuHasNoWidget = core._floatIcon == nil and #elements == 0
     dofile(PZ_LUA .. "/client/PZAPI/ModOptions.lua")
     PZAPI.ModOptions:create("MinidoracatMiniMap", "test")
     PZAPI.ModOptions:load()
-    PZAPI.ModOptions:save() -- 真原版：兩筆 OtherOptions 會黏連，不由 fixture 改寫內容。
+    PZAPI.ModOptions:save() -- 用原版序列化，不由 fixture 改寫內容。
     players[0] = {}
     coldBoot() -- 丟棄上一輪所有 module local，只有磁碟文字延續。
     check(menuHasNoWidget and icon:getX() == 120 and icon:getY() == 240,
         "態D2 主選單套用後直接退出仍保留舊位置，不靠尚未建立的圖標或記憶體候選")
     PZAPI.ModOptions = savedModOptions
+    GameFile.MOD_OPTIONS = nil
 
     resetDisk({ ["ModOptions.ini"] = legacy })
     gameMode = "Tutorial"; players[0] = nil
@@ -996,8 +1106,8 @@ return toolbarIconButtonRender, installToolbarIcon,
 end
 print()
 -- 條數守門（家族慣例）：整段被註解掉時數字變小但不會紅，靠這裡擋
--- 預設 82；--family-floats 另驗三包共用版面、重生與原生視窗層級。
-local EXPECTED_ASSERTIONS = familyFloats and 95 or 82
+-- --family-floats 另驗三包共用版面、重生與原生視窗層級。
+local EXPECTED_ASSERTIONS = familyFloats and 110 or 97
 if assertionCount ~= EXPECTED_ASSERTIONS then
     print("斷言條數不符：預期 " .. EXPECTED_ASSERTIONS .. "、實際 " .. assertionCount
         .. "（有測試被刪掉或跳過？）")

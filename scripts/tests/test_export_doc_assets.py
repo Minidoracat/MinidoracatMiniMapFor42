@@ -1,7 +1,7 @@
 """匯出目錄說明檔（42/media/exportdoc/_README_*.txt）的資產守衛。
 
 這些說明檔是靜態 UTF-8 檔案，啟動時由 MinidoracatMiniMapExportReadme.lua 原封不動
-複製到 Zomboid/Lua/MinidoracatMiniMap/。之所以不寫在 Lua 字面量裡：
+複製到當前儲存根的 MinidoracatMiniMap/。之所以不寫在 Lua 字面量裡：
 
   Lua 原始檔由 IndieFileLoader.getStreamReader 載入，主路徑是 UTF-8
   （IndieFileLoader.java:22-24），但 fallback 到 Core.getMyDocumentFolder()/mods
@@ -67,10 +67,10 @@ def main() -> int:
         if "format v1" not in text.splitlines()[0]:
             failures.append(f"{src}: 第一行應帶格式版本字串（讓讀者辨識版本）")
 
-    # 兩個語系至少都要在（使用者要求分語系檔案）
     dests = {d for _, d in entries}
     for expected in ("MinidoracatMiniMap/_README_CH.txt",
-                     "MinidoracatMiniMap/_README_EN.txt"):
+                     "MinidoracatMiniMap/_README_EN.txt",
+                     "MinidoracatMiniMap/_README_JP.txt"):
         if expected not in dests:
             failures.append(f"缺少語系說明檔：{expected}")
 
@@ -90,7 +90,7 @@ def main() -> int:
         for f in failures:
             print("  -", f)
         return 1
-    print("export doc assets: OK")
+    print("test_export_doc_assets: OK")
     return 0
 
 

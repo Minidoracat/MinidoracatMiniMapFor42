@@ -403,6 +403,45 @@ files[RESETS] = resetsFile({
     { id = "2026-11-09_06-00-00", ms = since + 10, chunks = { "16,8", "17,8" } },
     { id = "2026-11-08_06-00-00", ms = since - 10, chunks = { "12,8" } },
 })
+do
+    getModStorage = function() return {} end
+    getMyDocumentFolder = function() return "test-cache" end
+    local exists = false
+    fileExists = function(path)
+        local rel = assert(path:match("^test%-cache/mod_storage/minidoracatminimapfor42/(.+)$"))
+        if rel == RESETS then return exists end
+        return files[rel] ~= nil
+    end
+    CS.checkResets()
+    check(aliceMark(128).ch == 700 and not CS.runPending, "7 RC4 只有舊根可讀時不套用")
+    exists = nil
+    CS.checkResets()
+    check(aliceMark(128).ch == 700 and not CS.runPending, "7 RC4 查不到實體來源時不套用")
+    exists = true
+    local original = getFileReader
+    getFileReader = function(path)
+        local reader = original(path)
+        if path == RESETS then
+            local read = reader.readLine
+            reader.readLine = function()
+                local line = read()
+                if line then return line end
+            end
+        end
+        return reader
+    end
+    CS.checkResets()
+    check(aliceMark(128).ch == 700 and not CS.runPending, "7 RC4 已讀到 END 但沒有正常 EOF，不套用也不推水位")
+    getFileReader = function(path)
+        local reader = original(path)
+        if path == RESETS then exists = false end
+        return reader
+    end
+    CS.checkResets()
+    getFileReader = original
+    check(aliceMark(128).ch == 700 and not CS.runPending, "7 RC4 開檔期間清單被移除，不套用也不推水位")
+    exists = true
+end
 CS.resetsAt = 0
 hours = 800
 before = #sent
@@ -414,6 +453,7 @@ saveRound()
 check(CS.index.run == "2026-11-09_06-00-00" and files[DIR .. "index.txt"]:find("^MMCLRIDX\t1\t2026%-11%-09_06%-00%-00\t") ~= nil,
     "7b 作者寫完後索引記下最後套用的 run id")
 check(#sentSince(before, "clrRefreshed", "alice") == 1, "7c 主人收到刷新")
+getModStorage, getMyDocumentFolder, fileExists = nil, nil, nil
 -- 同一份清單不再套用；只看第一行
 aliceMark(128).ch, aliceMark(128).cs = 900, "m"
 local reads = readCount[RESETS] or 0
@@ -1375,18 +1415,30 @@ do
     local ie = CS.authors[C.hex("ivy")]
     check(ie and ie.store.marks[1].rh == 2300 and ie.store.marks[1].ch == 0, "20o Q21 作者淘汰後 B2 照樣刷新他的標記")
     -- 開服時作者檔讀不到：不知道他的 chunk，重置 run 不提交；讀得到之後才提交
+    withUnreadable({ [ALICE_FILE] = true }, function()
+        restart()
+        check(not CS.index.chunks["100,75"], "20p 不拿舊備份建作者 chunk 表")
+        check(CS.author(HEX_ALICE, "alice").store.count == 0, "20p 不向隊友公開主檔未確認的備份")
+    end)
     withUnreadable(ALICE_BAD, function() restart() end)
     check(CS.missing[HEX_ALICE] == true, "20p 前提：開服時 alice 讀不到")
-    files[RESETS] = resetsFile({ { id = "q21-run", ms = nowMs + 1, chunks = { "200,75" } } })
+    files[RESETS] = resetsFile({ { id = "q21-run", ms = nowMs + 1, chunks = { "100,75", "200,75" } } })
     nowMs = nowMs + 10
     CS.resetsAt = 0
     tickServer()
     saveRound()
     check(CS.runPending and CS.index.run == nil and not files[DIR .. "index.txt"]:find("q21%-run"),
         "20p Q21 開服讀不到的作者：重置 run 不提交")
-    CS.author(HEX_ALICE, "alice")
+    local recovered = CS.author(HEX_ALICE, "alice")
+    CS.commitRun()
+    check(CS.index.run == nil, "20q Q21 恢復讀取不代表已套用重置")
+    tickServer()
+    check(recovered.store.marks[1].ch == 0 and recovered.store.marks[1].rh == hours,
+        "20q Q21 同次開服重播到先前漏讀的作者")
     saveRound()
-    check(CS.index.run == "q21-run" and next(CS.missing) == nil, "20q Q21 讀得到之後才提交")
+    restart()
+    check(CS.index.run == "q21-run" and CS.author(HEX_ALICE, "alice").store.marks[1].ch == 0,
+        "20q Q21 作者檔和索引落盤，重開後仍一致")
 end
 -- Q21（clrPut 增量，2026-11-08 實測 2950 筆整份重傳每包 18–31 ms）：CS.track 維護的索引與合計和從 store 重算的一樣；
 -- 整份重傳每包只看這包的外框鍵；線上沒有看得到的人不算合併

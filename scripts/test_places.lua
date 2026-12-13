@@ -114,6 +114,7 @@ local function fixture(opts)
             if path:find("..", 1, true) or fs.broken[path] or text == nil then return nil end
             local pos = 1
             return { close = function() end, readLine = function()
+                if fs.interrupt and pos > 1 then return end
                 if pos > #text then return nil end
                 local nl = text:find("\n", pos, true) or #text + 1
                 local line = text:sub(pos, nl - 1)
@@ -498,6 +499,10 @@ do
     eq(ok, nil, "打不開時不寫"); eq(why, "failed", "原因")
     eq(t.fs.files[path], before, "沒有蓋掉打不開的檔")
     t.fs.broken[path] = nil
+    t.fs.interrupt = true
+    eq(t2.core.placesAdd(0, 2, 2, "New"), nil, "讀過第一行後中斷，不能把半份收藏當壞檔重建")
+    eq(t.fs.files[path], before, "讀取中斷不覆寫")
+    t.fs.interrupt = nil
     assert(t2.core.placesAdd(0, 2, 2, "New"))
     local s = t2.core.placesState(0)
     eq(s.count, 2, "重讀後原本的收藏還在"); eq(s.places[1].label, "Keep", "原本那筆")

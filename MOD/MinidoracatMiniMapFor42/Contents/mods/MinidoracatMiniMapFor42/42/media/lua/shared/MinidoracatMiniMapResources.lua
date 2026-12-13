@@ -137,10 +137,9 @@ end
 local function activeModSet()
     local set = {}
     local ok, mods = pcall(getActivatedMods)
-    if ok and mods then
-        for i = 0, mods:size() - 1 do set[mods:get(i)] = true end
-    end
-    return set
+    if not ok or not mods then return set, false end
+    for i = 0, mods:size() - 1 do set[mods:get(i)] = true end
+    return set, true
 end
 
 -- 一張地圖的別名，第一次用到時驗證一次：鍵不能已經是 20 類的房名，目標必須是 20 類的房名。
@@ -306,8 +305,8 @@ local function buildWorld(grid)
         end
         return w
     end
-    w.final = true
-    local active = activeModSet()
+    local active, ready = activeModSet()
+    w.final = ready
     -- 目錄 → 這個世界用的 spec；同一個目錄有兩個啟用中的註冊（例：同名資料夾的兩個地圖 MOD）就都不用
     local byDir = {}
     if vanilla then byDir[vanilla.mapDir] = vanilla end
@@ -327,6 +326,7 @@ local function buildWorld(grid)
     local order, m = w.order, 0
     for i = 1, n do
         local s = byDir[dirs[i]]
+        if s == false then w.ambiguous = true end
         if s then
             m = m + 1
             order[m] = s
@@ -689,9 +689,9 @@ MinidoracatMiniMapResources = {
     minimapEntries = function() return currentWorld().entries end,
     parkingEntries = function() return currentWorld().parking end,
     pumpEntries = function() return currentWorld().pumps end,
-    -- poi_blocks.json 匯出用：回 (spans, entries)，spans[i] 是第 i 張地圖在 entries 的 from..to（見 buildWorld）
+    -- 地圖尚可暫顯原版；外部重置只能用已確定優先序的清單。
     minimapSpans = function()
         local w = currentWorld()
-        return w.spans, w.entries
+        return w.spans, w.entries, w.final and not w.ambiguous
     end,
 }

@@ -1,30 +1,31 @@
-Minidoracat MiniMap - Zomboid/Lua/MinidoracatMiniMap 目錄說明（format v1）
+Minidoracat MiniMap - 匯出目錄說明（format v1）
 
-本檔由 MOD 在檔案不存在時自動產生，之後不會再覆寫（你可以在上面加註記）；
-刪掉不影響 MOD 運作，下次啟動會補回。
-英文版與日文版在同目錄：_README_EN.txt、_README_JP.txt。
-完整契約（含全部邊界情況）在 MOD 原始碼檔頭：
-  42/media/lua/server/MinidoracatMiniMapPlayerExport.lua
-  42/media/lua/shared/MinidoracatMiniMapPOIExport.lua
+路徑相對於本次開服或單機遊戲的資料夾（預設 Zomboid，啟動參數 -cachedir 可改）：
+42.22.2  Lua/MinidoracatMiniMap/
+42.23    mod_storage/minidoracatminimapfor42/MinidoracatMiniMap/
+本說明分 _README_CH.txt、_README_EN.txt、_README_JP.txt。只補缺檔，不覆寫你的筆記。
 
-== 這個目錄有什麼 ==
+  poi_blocks.json           每次啟動匯出這個世界的資源點，含已啟用的地圖包資料。
+  players_存檔名.json       開啟沙盒「匯出玩家座標檔」後每 N 秒更新（預設 5）。
+  chunk_resets_存檔名.txt   外部重置工具寫回同目錄，通知伺服器哪些區塊已重置。
 
-  poi_blocks.json           內建資源點（POI）區塊。每次啟動寫一次，內容隨 MOD
-                            版本走，與存檔無關。欄位解釋見下一節。
-  players_存檔名.json       玩家座標。要在沙盒開啟「匯出玩家座標檔」才會產生，
-                            之後每 N 秒（沙盒可調，預設 5）整檔重寫。
-                            存檔名＝多人的伺服器名／單機的存檔資料夾名。
-  _README_CH.txt            本檔（繁體中文）。
-  _README_EN.txt            本檔（English）。
-  _README_JP.txt            本檔（日本語）。
+檔名取多人伺服器名或單機存檔資料夾名，會替換特殊字元並截至 48 碼元；只剩底線
+時改用 players.json、chunk_resets.txt。請核對玩家檔內未改寫的 save，不靠檔名辨認世界。
+Zones 的 zones.json 是另一個 MOD 的檔案，不能從主圖目錄推算：
+42.22.2  Lua/MinidoracatMiniMapZones/zones.json
+42.23    mod_storage/minidoracatminimapzonesfor42/MinidoracatMiniMapZones/zones.json
 
-  另外 Zones addon 會在隔壁目錄 MinidoracatMiniMapZones/ 放 zones.json
-  （伺服器自訂區域），那是另一個 MOD 的產物。
+切換或回滾前先停服、停工具，備份兩邊，逐檔核對歷史與未處理的重置清單。
+不要雙寫或直接刪新檔。重置前核對實體目錄、世界、地圖組合、本次啟動的成功紀錄及更新時間；
+版本相同不代表座標相同。玩家檔讀取失敗、損毀或世界不符時，本次啟動停止匯出；先備份修復再重啟。
+若無法確認地圖優先序，會寫入空的 POI 清單；請停止重置，排除載入問題後重啟。
+玩家檔旁的 .json.bak.txt 也含玩家資料，請限制存取。主檔損毀或只剩副本時，先停服並停止工具，
+核對世界、時間及離線設定後再手動還原。不要拿副本判定現在誰在線上。
 
 == poi_blocks.json 的欄位 ==
 
-一條目一行、條目間逗號在行首（方便 diff）。同版本內輸出逐 byte 相同，
-MOD 更新才會變。
+每筆一行，逗號在行首。根層 count 只算根層；選用的 maps 陣列按地圖優先序排列，
+每項有 mapMod、mapDir、count 和 categories，分別驗證筆數。
 
   v            格式版本，目前是 1。讀到別的值請中止。
   modversion   寫檔當下安裝的 MOD 版本（取不到時 "unknown"）。破壞性操作前
@@ -60,9 +61,8 @@ MOD 更新才會變。
   offlineAuthority  固定 "observed-subset"。讀到別的值代表語意換版了，請中止。
   offlineIncluded   沙盒是否要求輸出離線筆。false＝一筆離線都沒有，這不等於
                     「沒有離線角色」。
-  offlineSince      離線歷史的起點（epoch 毫秒）。比這個時間更早登出的角色不在
-                    清單裡。跨重啟會延續；讀回失敗、匯出被關掉後重新開啟、或那份
-                    檔案本身沒有離線筆時，會重設成當下。
+  offlineSince      離線歷史起點（epoch 毫秒）。不涵蓋此前已登出的角色。跨重啟延續；
+                    首次建立、舊檔關閉離線匯出、匯出停用後重開時，從重新觀測時算起。
   offlineTruncated  離線清單是否曾因為條目上限（2000）被裁掉最舊的幾筆。
   online            清單裡 online:true 的筆數。
   count             players 的總筆數。

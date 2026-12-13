@@ -7,7 +7,7 @@
 --   MMSKETCH 版本 nextId 來源碼
 --   S id 色(1-5) 粗細(1-3) 縮放(1-24) 分享(-|fs) x,y,...（1–MAX_STROKE_PTS 點）
 --   END 筆數
--- 伺服器作者檔（Lua/MinidoracatMiniMap/sketch/<世界>/<帳號>.txt，帳號在檔名、逐 UTF-16 單位轉 4 位十六進位）：
+-- 伺服器作者檔（MinidoracatMiniMap/sketch/<世界>/<帳號>.txt，帳號在檔名、逐 UTF-16 單位轉 4 位十六進位）：
 --   MMSKSRV 版本／S lid 色 粗細 縮放 x,y,...／END 筆數；索引檔 MMSKIDX 版本／A 十六進位 轉義帳號／END 筆數。
 -- 缺 END 或筆數不符＝invalid；版本較新＝unsupported（只讀，防降級抹資料）；任何一筆壞＝整份 invalid。
 -- 封包：每筆 { id = "來源碼:編號", c, w, z, p }（全字串；伺服器送出時另帶 a＝作者）。fromWire 只收白名單欄位、
@@ -172,7 +172,9 @@ function Codec.decodeStore(lines, n)
 end
 -- 讀檔：回 lines, n／nil（沒有檔）／nil, "unreadable"（檔在卻打不開：不能當成沒有檔，否則下一次寫入會蓋掉它）
 function Codec.readFile(path)
-    if not cacheFileExists(path) then return nil end
+    local exists = cacheFileExists(path)
+    if exists == false then return nil end
+    if exists ~= true then return nil, "unreadable" end
     local lines, n = RC().readLines(path)
     if not lines then return nil, "unreadable" end
     return lines, n

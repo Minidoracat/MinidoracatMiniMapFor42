@@ -398,7 +398,9 @@ end
 function C.readSafe(path, decode)
     local Codec = MinidoracatMiniMapRoadCodec
     local function one(p)
-        if not cacheFileExists(p) then return nil, "missing" end
+        local exists = cacheFileExists(p)
+        if exists == false then return nil, "missing" end
+        if exists ~= true then return nil, "unreadable" end
         local lines, n = Codec.readLines(p)
         if not lines then return nil, "unreadable" end
         return decode(lines, n)

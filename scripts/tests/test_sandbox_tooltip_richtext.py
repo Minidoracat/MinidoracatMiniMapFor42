@@ -33,7 +33,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 BASE = (REPO / "MOD/MinidoracatMiniMapFor42/Contents/mods/MinidoracatMiniMapFor42"
         / "42/media/lua/shared/Translate")
-LANGS = ("CH", "CN", "EN", "JP")
+LANGS = sorted(path.parent.name for path in BASE.glob("*/Sandbox.json"))
 
 
 def paginate(text: str) -> tuple[str, list[str]]:
@@ -102,7 +102,7 @@ def main() -> int:
         for f in failures:
             print("  -", f)
         return 1
-    print("sandbox tooltip rich-text safety: OK")
+    print("test_sandbox_tooltip_richtext: OK")
     return 0
 
 

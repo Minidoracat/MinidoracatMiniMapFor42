@@ -1,5 +1,5 @@
 -- MinidoracatMiniMapSketchShare.lua — 手繪線分享（MP 伺服器端：指令、存檔、收件人、同步）
--- 每位作者一個檔 Lua/MinidoracatMiniMap/sketch/<世界>/<帳號十六進位>.txt，另有 index.txt 列出作者
+-- 每位作者一個檔 MinidoracatMiniMap/sketch/<世界>/<帳號十六進位>.txt，另有 index.txt 列出作者
 -- （帳號可能含 : * ? | 與控制字元，Windows 檔名放不下；照鐵則無損轉義，不消毒、不截斷）。每次改動只重寫
 -- 該作者自己的檔（≤ SHARE_MAX_POINTS 點），寫檔讀回成功才換上、才轉送。不用全域 ModData（同道路分享）。
 -- 作者與收件人＝MinidoracatMiniMapGroups.principal(player)（分割畫面第 2～4 位沒有身分：不能分享、不收），不信封包。
@@ -77,14 +77,13 @@ function SS.readSafe(path, decode)
     end
     local a, b = one(path)
     if a then return a, b end
-    if b == nil and not cacheFileExists(path) then return nil end
-    if b == "unsupported" then return nil, b end
+    if SS.lockReason(b) then return nil, b end
     local x, y = one(RC().backupPath(path))
     if x then
-        SS.warn("load " .. path, tostring(b) .. ", read backup")
+        SS.warn("load " .. path, (b or "missing") .. ", read backup")
         return x, y
     end
-    if SS.lockReason(y) and not SS.lockReason(b) then return nil, y end
+    if y then return nil, y end
     return nil, b
 end
 
@@ -163,7 +162,7 @@ function SS.commit(author, draft, isNew)
     if isNew then
         if SS.indexRo then return "readonly" end
         local path = SS.authorPath(draft.hex)
-        if cacheFileExists(path) or cacheFileExists(RC().backupPath(path)) then
+        if cacheFileExists(path) ~= false or cacheFileExists(RC().backupPath(path)) ~= false then
             SS.warn("orphan " .. draft.hex, "author file exists but not in index, not overwritten")
             return "readonly"
         end

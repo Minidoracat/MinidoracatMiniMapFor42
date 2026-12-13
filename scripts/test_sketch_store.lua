@@ -150,6 +150,10 @@ local good = C.encodeStore({ nextId = 3, origin = "abcdef12", count = 1,
     strokes = { { id = 1, c = 2, w = 1, z = 18, share = false, pts = { 1, 2 }, np = 1 } } })
 local s = reload("MMSKETCH\t1\t3\tabcdef12\nS\t1\tbroken\nEND\t1", good)
 check(s.store.count == 1 and s.store.strokes[1].c == 2 and s.error == nil, "K1 主檔壞讀備份（可寫）")
+s = reload(nil, good)
+check(s.store.count == 1 and s.error == nil, "K1b 首寫中斷，只剩備份仍找回原筆畫")
+s = reload(nil, "MMSKETCH\t2\t3\tabcdef12\nEND\t0")
+check(select(2, SK.writable(1)) == "readonly", "K1c 不覆寫唯一的新版備份")
 s = reload("garbage", nil)
 check(s.store.count == 0 and s.error == "invalid" and SK.writable(1) ~= nil, "K2 主檔壞、沒備份＝空清單可覆寫")
 s = reload("MMSKETCH\t2\t3\tabcdef12\nEND\t0", good)
@@ -157,6 +161,9 @@ check(s.store.count == 0 and s.error == "unsupported" and select(2, SK.writable(
     "K3 較新版本只讀、不退回備份")
 s = reload("MMSKETCH\t1\t1\tabcdef12\nEND\t0", nil, true)
 check(s.error == "unreadable" and select(2, SK.writable(1)) == "readonly", "K4 打不開＝只讀")
+s = reload("MMSKETCH\t1\t1\tabcdef12\nEND\t0", good, true)
+check(s.store.count == 1 and s.error == "unreadable" and select(2, SK.writable(1)) == "readonly",
+    "K4b 主檔打不開、備份讀得到：只供顯示，不拿來寫入或對帳")
 H.unreadable[P1] = nil
 -- 主檔壞、備份是較新版本：不知道備份裡有什麼，只讀（2026-11-08 審查：原本會當空清單、下次存檔把兩份都蓋掉）
 do

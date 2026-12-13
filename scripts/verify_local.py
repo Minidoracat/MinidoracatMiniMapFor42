@@ -278,6 +278,8 @@ for _script, _label in (
         ("test_xcheck_street_patches", "道路交叉檢查資料安全"),
         ("test_gen_parking", "停車場判定規則"),
         ("test_gen_pump", "加油機判定規則"),
+        ("test_export_doc_assets", "匯出目錄說明檔"),
+        ("test_sandbox_tooltip_richtext", "沙盒提示顯示"),
         ("test_gen_poi", "資源點分類規則")):
     _gate = f"{_label}測試（{_script}.py）"
     _sentinel = f"{_script}: OK"

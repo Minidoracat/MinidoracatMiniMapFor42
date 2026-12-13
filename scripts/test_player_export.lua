@@ -319,7 +319,7 @@ check("太短→拒絕", seg.parseExportLines({ gl[1] }, 1, "servertest") == nil
 
 -- 同一 username 不同 idx 是**兩個角色**，讀回不可塌成一筆（塌縮＝丟座標＝漏報）
 local twinLines = {
-    HEAD_GOLDEN,
+    (HEAD_GOLDEN:gsub('"online":1', '"online":0')),
     '{"name":"twin","idx":0,"steamId":"","online":false,"x":100,"y":200,"z":0,"seen":5}',
     ',{"name":"twin","idx":1,"steamId":"","online":false,"x":900,"y":800,"z":1,"seen":6}',
     ']}',
@@ -508,7 +508,10 @@ local function isClient() return isClientVal end
 local function isServer() return isServerVal end
 local function getTimestampMs() return nowVal end
 local function print(s) logs[#logs + 1] = tostring(s) end
-local function getWorld() return { getWorld = function() return saveVal end } end
+local function getWorld()
+    if saveVal == false then error("unavailable world") end
+    return { getWorld = function() return saveVal end }
+end
 local function getModInfoByID(id)
     if id ~= "MinidoracatMiniMapFor42" then return nil end
     return { getModVersion = function() return "42.20.1-9.9.9" end }
@@ -552,7 +555,7 @@ local function getFileWriter(path, createIfNull, append)
         -- 兩個呼叫都不拋，但檔案內容完全沒有更新。
         write = function(_, s)
             if writeShouldFail then error("disk full") end
-            if writePartial then
+            if writePartial == true or writePartial == path then
                 -- 磁碟滿在中途：只有第一行（header）落檔，後續條目與 ]} 全丟
                 local nl = string.find(s, "\n", 1, true)
                 buf[#buf + 1] = nl and string.sub(s, 1, nl - 1) or s
@@ -563,17 +566,31 @@ local function getFileWriter(path, createIfNull, append)
         close = function(_)
             if writeSilentFail then return end
             written[path] = table.concat(buf)
-            writeCount = writeCount + 1
+            if path:match("%.json$") then writeCount = writeCount + 1 end
         end,
     }
 end
+local oldRoot, fault = {}, nil
+local function getModStorage() return {} end
+local function getMyDocumentFolder() return "test-cache" end
+local function fileExists(path)
+    if fault == "unknownBackup" and path:match("%.bak%.txt$") then return nil end
+    return written[assert(path:match("^test%-cache/mod_storage/minidoracatminimapfor42/(.+)$"))] ~= nil
+end
+local function cacheFileExists(path)
+    if fault == "unknown" then return nil end
+    return written[path] ~= nil or oldRoot[path] ~= nil
+end
 local function getFileReader(path, createIfNull)
-    local content = written[path]
+    if fault == "open" then return nil end
+    local content = written[path] or oldRoot[path]
     if content == nil then return nil end
     local rest = content
     if rest == "" then rest = nil end
     return {
         readLine = function(_)
+            if fault == "read" then error("IO error") end
+            if fault == "interrupted" and rest == nil then return end
             if rest == nil then return nil end
             local nl = string.find(rest, "\n", 1, true)
             if nl then
@@ -609,6 +626,7 @@ return {
     end,
     serverCommands = serverCommands,
     written = written,
+    oldRoot = oldRoot,
     logs = logs,
     tickCount = function() return #onTick end,
     writeCount = function() return writeCount end,
@@ -619,6 +637,7 @@ return {
         elseif k == "save" then saveVal = v
         elseif k == "players" then playersList = v
         elseif k == "writer" then writerAvailable = v
+        elseif k == "fault" then fault = v
         elseif k == "writeFail" then writeShouldFail = v
         elseif k == "writeSilentFail" then writeSilentFail = v
         elseif k == "writePartial" then writePartial = v
@@ -634,8 +653,9 @@ return {
     end,
 }
 ]==]
+local codec = readSource("MOD/MinidoracatMiniMapFor42/Contents/mods/MinidoracatMiniMapFor42/42/media/lua/shared/MinidoracatMiniMap_RoadCodec.lua")
 local function makeHarness()
-    return assert(compile(PRELUDE .. fullSource .. "\n" .. CONTROLS,
+    return assert(compile(PRELUDE .. "\nlocal MinidoracatMiniMapRoadCodec\ndo\n" .. codec .. "\nend\n" .. fullSource .. "\n" .. CONTROLS,
         "player-export-boundary"))()
 end
 local function hasLog(h, needle)
@@ -776,6 +796,13 @@ h.tick()
 h.set("now", 1000000 - 60000)
 h.tick()
 check("S4b 時鐘回跳仍匯出", h.writeCount() == 2)
+h.set("players", {})
+h.set("now", 900000)
+h.tick()
+check("S4c 時鐘回跳後有未來離線座標，不發布矛盾快照", h.writeCount() == 2 and hasLog(h, "server clock"))
+h.set("now", 1100000)
+h.tick()
+check("S4c 時間恢復後重新匯出", h.writeCount() == 3 and parseOut(h).online == 0)
 
 -- S5 離線差集推導：玩家離線後保留最後座標與觀測時間
 h = makeHarness()
@@ -831,41 +858,55 @@ h.fireServer()
 h.tick()
 check("S7b offlineTruncated 延續", parseOut(h).offlineTruncated == true)
 
--- S8 讀回拒絕：save 不符／撕裂檔／裸引號一律不繼承，且 offlineSince 重設成當下
--- （＝告訴消費端「早於此刻登出的角色不在清單裡」，這是唯一誠實的降級標記）
-h = makeHarness()
-h.written[PATH] = seg.buildPlayersJson(
-    { { name = "carol", idx = 0, online = false, x = 77, y = 88, z = 2, seen = 500 } },
-    1, 0, { modversion = "42.20.1-9.9.9", save = "otherworld", ts = 500,
-            interval = 5, offlineIncluded = true, offlineSince = 400,
-            offlineTruncated = false })
-h.fireServer()
-check("S8 save 不符→拒絕", hasLog(h, "read-back rejected"))
-check("S8 拒絕時明示離線歷史重啟", hasLog(h, "offline history RESTARTS"))
-h.tick()
-local hd8, by8 = parseOut(h)
-check("S8 不繼承", hd8.count == 0 and by8["carol#0"] == nil)
-check("S8 offlineSince 重設成當下（消費端可辨識歷史斷裂）",
-    hd8.offlineSince == 1000000)
+-- 舊根首寫要保留離線歷史；新根寫成後，即使舊根更新也不能改回舊座標。
+do
+    local active
+    for boot = 1, 3 do
+        h = makeHarness()
+        local old = boot == 1 and golden or golden:gsub('"x":10700', '"x":3000')
+        h.oldRoot[PATH], h.written[PATH] = old, active
+        h.set("now", 1755400000000 + boot * 10000)
+        h.fireServer()
+        h.tick()
+        local head, by = parseOut(h)
+        check("S7c 雙根重開 " .. boot, head and head.count == 2 and head.online == 0
+            and head.offlineSince == 1755300000000 and by["alice#0"].x == 10700
+            and by["bob#1"].x == -5 and h.oldRoot[PATH] == old)
+        active = h.written[PATH]
+    end
+end
 
-h = makeHarness()
-h.written[PATH] = HEAD_GOLDEN .. '\n{"name":"carol","idx":0,"steamId":"","online":false,"x":77,"y":88,"z":2,"seen":500}'
-h.fireServer()
-check("S8b 撕裂檔→拒絕", hasLog(h, "read-back rejected"))
-
-h = makeHarness()
-h.written[PATH] = table.concat({
-    (HEAD_GOLDEN:gsub('"online":1,"count":2', '"online":0,"count":1')),
-    '{"name":"bad"raw","idx":0,"online":false,"x":1,"y":2,"z":0,"seen":5}',
-    ']}',
-}, "\n")
-h.fireServer()
-check("S8c 裸引號 name→整份拒絕（不會再寫出非法 JSON）",
-    hasLog(h, "read-back rejected"))
-h.tick()
-local _, _, text8c = parseOut(h)
-check("S8c 下一輪輸出仍是合法 JSON",
-    text8c ~= nil and text8c:find('bad"raw', 1, true) == nil)
+-- 已有檔卻無法確認歷史：不准發佈空清單、改讀舊根或在下一輪覆寫。
+local function expectFrozen(reason, text, fault)
+    local blocked = makeHarness()
+    blocked.written[PATH], blocked.oldRoot[PATH] = text, golden
+    blocked.set("fault", fault)
+    blocked.fireServer()
+    blocked.tick()
+    blocked.set("fault", nil)
+    blocked.set("now", 2000000)
+    blocked.tick()
+    check("S8 " .. reason, hasLog(blocked, "read-back rejected")
+        and hasLog(blocked, "export ABORTED") and blocked.writeCount() == 0
+        and blocked.written[PATH] == text and blocked.oldRoot[PATH] == golden)
+end
+expectFrozen("世界不符", (golden:gsub("servertest", "otherworld")))
+expectFrozen("零長", "")
+expectFrozen("撕裂", golden:sub(1, -2))
+expectFrozen("裸引號", (golden:gsub("alice", 'bad"raw')))
+expectFrozen("不同轉義解碼為同一角色", (golden:gsub('"bob","idx":1', '"\\u0061lice","idx":0')))
+expectFrozen("控制字元非標準大小寫", (golden:gsub("alice", "a\\u000Ab")))
+expectFrozen("逗號缺失", (golden:gsub("\n,", "\n")))
+expectFrozen("online 計數錯", (golden:gsub('"online":1', '"online":0')))
+expectFrozen("在線觀測不是匯出時間", (golden:gsub('"seen":1755400000000', '"seen":500')))
+expectFrozen("離線觀測晚於匯出時間", (golden:gsub('"seen":1755399000000', '"seen":1755400000001')))
+expectFrozen("未包含離線卻出現離線筆", (golden:gsub('"offlineIncluded":true', '"offlineIncluded":false')))
+expectFrozen("非法數字", (golden:gsub('"x":10700', '"x":010700')))
+expectFrozen("非法版本字串", (golden:gsub('42%.20%.1', '42\\q')))
+expectFrozen("查檔回傳 nil", golden, "unknown")
+expectFrozen("打不開舊根", nil, "open")
+expectFrozen("讀回例外", golden, "read")
+expectFrozen("舊根看似完整但 reader 在下一行零回傳", nil, "interrupted")
 
 -- S9 writer 缺席：STALE 警告只出現一次（不 spam log），恢復後出 recovered
 h = makeHarness()
@@ -941,6 +982,16 @@ h.fireServer()
 h.tick()
 local hd13 = parseOut(h, "MinidoracatMiniMap/players.json")
 check("S13 退回無後綴檔名", hd13 ~= nil and hd13.save == "")
+for _, world in ipairs({ "", false }) do
+    local p = "MinidoracatMiniMap/players.json"
+    local unknown = makeHarness()
+    unknown.written[p] = h.written[p]
+    unknown.set("save", world)
+    unknown.fireServer()
+    unknown.tick()
+    check("S13b 不能確認世界時不繼承也不覆寫", hasLog(unknown, "unknown save")
+        and unknown.writeCount() == 0 and unknown.written[p] == h.written[p])
+end
 
 -- S14 存檔名含危險字元：檔名消毒、save 欄位保留原名的轉義形式
 h = makeHarness()
@@ -950,6 +1001,22 @@ h.fireServer()
 h.tick()
 local hd14 = parseOut(h, "MinidoracatMiniMap/players_my__save.json")
 check("S14 檔名消毒", hd14 ~= nil and hd14.save == "my..save")
+do
+    local prefix = string.rep("a", 64)
+    local path = seg.buildExportPath(prefix .. "A")
+    h = makeHarness()
+    h.set("save", prefix .. "A")
+    h.fireServer()
+    h.tick()
+    check("S14b 世界名不套玩家名稱長度上限", parseOut(h, path).save == prefix .. "A")
+    local other = makeHarness()
+    other.set("save", prefix .. "B")
+    other.written[path] = h.written[path]
+    other.fireServer()
+    other.tick()
+    check("S14b 相同檔名、不同長世界名，不繼承也不覆寫",
+        hasLog(other, "save mismatch") and other.writeCount() == 0 and other.written[path] == h.written[path])
+end
 
 -- S15 username 含 JSON 危險字元：轉義後仍是合法單行，解析回得同一鍵
 h = makeHarness()
@@ -1039,6 +1106,45 @@ check("S18 partial 檔已落地但不完整",
     h.written[PATH] ~= nil and h.written[PATH]:find("]}", 1, true) == nil)
 check("S18 抽驗抓到 partial write", hasLog(h, "write-back verify FAILED"))
 
+do
+    local backup = PATH .. ".bak.txt"
+    local function reopen(file, saved, failure)
+        local m = makeHarness()
+        m.written[PATH], m.written[backup] = file, saved
+        m.set("now", 1755400005000)
+        m.set("writePartial", failure)
+        m.fireServer()
+        m.tick()
+        return m
+    end
+    for _, faultType in ipairs({ "onlyOldBackup", "unknownBackup" }) do
+        local m = makeHarness()
+        if faultType == "onlyOldBackup" then m.oldRoot[backup] = golden else m.set("fault", faultType) end
+        m.fireServer()
+        m.tick()
+        check("S18b 無主檔時不遮掉舊根或未確認的備份 " .. faultType,
+            hasLog(m, "export ABORTED") and next(m.written) == nil)
+    end
+    local badCopy = reopen(golden, nil, backup)
+    check("S18b 備份失敗不截斷主檔", badCopy.written[PATH] == golden and hasLog(badCopy, "history backup"))
+    local crash = reopen(golden, nil, PATH)
+    check("S18b 截斷前保存全部歷史", crash.written[backup] == golden and hasLog(crash, "verify FAILED"))
+    for _, file in ipairs({ crash.written[PATH], false }) do
+        local cold = reopen(file or nil, crash.written[backup])
+        check("S18b 重開遇半檔或僅餘備份要停，不能自動套用過期座標",
+            hasLog(cold, "export ABORTED") and cold.writeCount() == 0 and cold.written[backup] == golden)
+    end
+    local repaired = reopen(crash.written[backup], crash.written[backup])
+    local head, by = parseOut(repaired)
+    check("S18b 管理員復原同世界完整檔後歷史延續", head.offlineSince == 1755300000000
+        and by["alice#0"].x == 10700 and by["bob#1"] ~= nil)
+    local good = repaired.written[PATH]
+    repaired.set("now", 1755400305000)
+    repaired.set("writePartial", PATH)
+    repaired.tick()
+    check("S18b 週期抽驗失敗不污染最後可恢復副本", repaired.written[backup] == good)
+end
+
 -- S19 讀回的檔案本身 offlineIncluded=false：不可延續它的 offlineSince
 -- （那份檔沒有離線筆，延續起點等於假裝歷史完整）
 h = makeHarness()
@@ -1068,7 +1174,8 @@ h.written[PATH] = table.concat({
     ']}',
 }, "\n")
 h.fireServer()
-check("S21 讀回重複鍵→拒絕", hasLog(h, "read-back rejected"))
+h.tick()
+check("S21 讀回重複鍵→拒絕且不覆寫", hasLog(h, "read-back rejected") and h.writeCount() == 0)
 
 
 -- S22 Steam64 回報：伺服器做格式＋一致性檢查（把回報字串 tonumber 後與

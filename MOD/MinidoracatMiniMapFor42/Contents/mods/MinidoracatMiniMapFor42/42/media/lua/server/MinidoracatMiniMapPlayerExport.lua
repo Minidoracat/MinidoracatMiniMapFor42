@@ -1,9 +1,9 @@
 -- MinidoracatMiniMapPlayerExport.lua — 玩家座標 JSON 週期匯出（外部工具契約）
 -- 沙盒開啟時，伺服器（含單機）每 N 秒把「在線玩家即時座標」＋「離線玩家最後
--- 觀測座標」寫成 Zomboid/Lua/MinidoracatMiniMap/players_<存檔名>.json，給外部程式
+-- 觀測座標」寫成 MinidoracatMiniMap/players_<存檔名>.json，給外部程式
 -- （如 pz-rewild 地圖區塊重置工具）在清除區域前判斷該處有無玩家、必要時先踢下線。
--- 與 poi_blocks.json（MinidoracatMiniMapPOIExport.lua）、Zones addon 的
--- zones.json 同一目錄，工具端一個根目錄讀三份。
+-- 與 poi_blocks.json（MinidoracatMiniMapPOIExport.lua）及 chunk_resets 同目錄；
+-- 42.23 起 Zones addon 的 zones.json 在獨立的儲存根。
 --
 -- ⚠⚠ 兩份清單的證明力完全不同——這是本檔最重要的契約，弄錯會刪到有人的區域：
 --   · online 筆（`"online":true`）＝**完整**：來源 getOnlinePlayers() 是引擎的權威
@@ -40,11 +40,9 @@
 --     GameServer.disconnect 只寫 DB 不 triggerEvent（GameServer.java:2976-3034）。
 --     故「離線」只能由在線名單差集推導（見下方 registry）。
 --
--- 輸出檔名帶存檔名：Zomboid/Lua/MinidoracatMiniMap/players_<存檔名>.json
---   （存檔名取不到時退回 players.json）。Zomboid/Lua 是全域目錄、不隨存檔，而
---   本檔內容是存檔狀態——同機輪流跑兩個 world 時共用單一檔名會互相覆寫，
---   下次啟動只剩「save 不符→丟棄整份離線歷史」。檔名綁存檔名同時讓工具端指錯
---   檔＝檔案不存在（fail-closed），而不是讀進內容後才靠 save 欄位擋。
+-- 輸出檔名帶存檔名：MinidoracatMiniMap/players_<存檔名>.json
+--   （存檔名取不到時退回 players.json）。儲存根不隨存檔，過濾後的檔名仍可能撞名；
+--   啟動時 save 不符就停寫，不能把另一個世界的離線歷史蓋掉。
 --   存檔名本身必然是合法路徑元素（引擎已拿它當目錄／ini 檔名：
 --   Saves/Multiplayer/<serverName>、Server/<serverName>_SandboxVars.lua），
 --   仍再過一次白名單消毒（僅 %w - _，點也轉 _——見 buildExportPath）防路徑注入。
@@ -86,7 +84,7 @@
 --     「沒有離線角色」）
 --   · offlineSince＝這份離線歷史的起點（epoch ms）。**早於此時刻登出的角色不在
 --     清單中**。只有在讀回成功且該檔 offlineIncluded 為 true 時才延續原值；
---     檔案不存在／讀回被拒／IO 失敗／該檔本身不含離線筆時＝該次啟動時刻
+--     檔案不存在或該檔關閉離線匯出時＝首次觀測時刻；讀回被拒則本次啟動不匯出
 --   · offlineTruncated＝registry 是否曾因上限（REG_MAX）裁掉最舊的條目
 --   · 排序：先 name 升序、同 name 再 idx 升序；同輸入輸出逐 byte 相同
 --
@@ -123,8 +121,8 @@
 --     誤判「到處都沒人」而放行刪除，比陳舊檔案更危險——新鮮度由第 3 條擋。
 --
 -- 週期不做每輪寫後讀回驗證（每輪整份讀回會讓 I/O 加倍，且下一輪就整檔覆寫）；
--- 改為每 VERIFY_EVERY_MS 抽驗一次——**整份讀回並重新嚴格解析**，比對 ts／count／
--- online 與末行閉合。只驗第一行不夠：header 寫成功、後面玩家列或 `]}` 因磁碟滿被
+-- 改為每 VERIFY_EVERY_MS 抽驗一次，確認目前儲存根有檔且讀回全文一致。
+-- 只驗第一行不夠：header 寫成功、後面玩家列或 `]}` 因磁碟滿被
 -- 截斷的 partial write 會被誤判成功。LuaFileWriter 走 PrintWriter
 -- （LuaManager.java:12751-12770），磁碟滿／唯讀時**完全靜默**（PrintWriter 內吞
 -- trouble flag，pcall 接不到），沒有這道抽驗，管理員會完全看不到匯出早已停擺
@@ -155,7 +153,7 @@ local VERIFY_EVERY_MS = 300000 -- 寫入落檔抽驗間隔（5 分鐘，整份�
 -- （KahluaUtil.java:180，整數值 <1e14 印整數不帶 .0；epoch ms ≈1.7e12 安全）。
 local REG_MAX = 2000   -- registry 條目上限
 local REG_KEEP = 1800  -- 超限時保留筆數（留餘裕，避免每輪都排序裁切）
-local NAME_MAX = 64    -- 單一字串欄位上限（轉義前的字元數；引擎 primary 上限是 20）
+local NAME_MAX = 64    -- 玩家名稱上限；世界名不截斷，即使檔名相同也要能比對原名。
 
 -- 控制字元 → JSON \u00xx 對照表（無損轉義用）。建表靠 string.char（Kahlua
 -- StringLib.java:1487 註冊；原版 media/lua 無用例，故整段包 pcall）——若該 API
@@ -186,9 +184,9 @@ end)
 -- 註：Kahlua 的 string.sub 走 Java String.substring（UTF-16 code unit），BMP 中文
 -- 逐字取用不會切壞；補充平面字元（emoji）的 surrogate 對會被逐半處理，但兩半都
 -- 不是控制字元也不是 \ 或 "，原樣輸出後仍是同一組 code unit，無損。
-local function escapeJson(s)
+local function escapeJson(s, isWorld)
     if type(s) ~= "string" or s == "" then return "", false end
-    if s:len() > NAME_MAX then return "", false end
+    if not isWorld and s:len() > NAME_MAX then return "", false end
     local out, on = {}, 0
     for i = 1, s:len() do
         local c = s:sub(i, i)
@@ -224,9 +222,9 @@ local function isEscapedJsonBody(s)
             if nxt == '"' or nxt == "\\" then
                 i = i + 2
             elseif nxt == "u" then
-                -- \uXXXX：四位十六進位
+                -- 只收本匯出器的標準形式，否則兩個不同的鍵在工具解碼後可能是同一人。
                 local hex = s:sub(i + 2, i + 5)
-                if hex:len() ~= 4 or hex:match("^%x%x%x%x$") == nil then
+                if hex ~= "007f" and not hex:match("^00[01][0-9a-f]$") then
                     return false
                 end
                 i = i + 6
@@ -250,7 +248,8 @@ local function numIn(s, lo, hi, maxDigits)
     if body:sub(1, 1) == "-" then body = body:sub(2) end
     local bl = body:len()
     if bl < 1 or bl > maxDigits then return nil end
-    if body:match("^%d+$") == nil then return nil end
+    if bl > 1 and body:sub(1, 1) == "0" then return nil end
+    if body:match("^[0-9]+$") == nil then return nil end
     local v = tonumber(s)
     if v == nil then return nil end
     if v < lo or v > hi then return nil end
@@ -355,7 +354,7 @@ local function parseHeaderLine(line)
         .. '"interval":(%d+),"offlineAuthority":"([%a%-]*)","offlineIncluded":(%a+),'
         .. '"offlineSince":(%d+),"offlineTruncated":(%a+),'
         .. '"online":(%d+),"count":(%d+),"players":%[$')
-    if not v then return nil end
+    if not v or sanitizeVersion(mv) ~= mv then return nil end
     if auth ~= "observed-subset" then return nil end
     if oIncl ~= "true" and oIncl ~= "false" then return nil end
     if oTrunc ~= "true" and oTrunc ~= "false" then return nil end
@@ -405,10 +404,12 @@ local function parseExportLines(lines, ln, expectSave)
     if head.v ~= 1 then return nil, "unsupported v" end
     if lines[ln] ~= ']}' then return nil, "unterminated" end
     if expectSave ~= nil and head.save ~= expectSave then return nil, "save mismatch" end
-    local reg, n = {}, 0
+    local reg, n, online = {}, 0, 0
     for i = 2, ln - 1 do
         local e = parseEntryLine(lines[i])
-        if not e then return nil, "bad entry line " .. i end
+        if not e or (i > 2) ~= (lines[i]:sub(1, 1) == ",") then return nil, "bad entry line " .. i end
+        if e.seen > head.ts or (e.online and e.seen ~= head.ts) then return nil, "seen mismatch" end
+        if e.online then online = online + 1 end
         local key = regKey(e.name, e.idx)
         if reg[key] then return nil, "duplicate key at line " .. i end
         n = n + 1
@@ -417,6 +418,9 @@ local function parseExportLines(lines, ln, expectSave)
             x = e.x, y = e.y, z = e.z, seen = e.seen }
     end
     if head.count ~= (ln - 2) then return nil, "count mismatch" end
+    if head.online ~= online or (not head.offlineIncluded and online ~= n) then
+        return nil, "online mismatch"
+    end
     return reg, n, head
 end
 
@@ -503,6 +507,7 @@ local function mergeEntries(online, onlineN, reg, includeOffline, now)
     if includeOffline then
         for key, e in pairs(reg) do
             if not seen[key] then
+                if e.seen > now then return nil end
                 n = n + 1
                 entries[n] = { name = e.name, idx = e.idx, steamId = e.steamId,
                     online = false, x = e.x, y = e.y, z = e.z, seen = e.seen }
@@ -558,6 +563,7 @@ local wasDisabled = false   -- 上一輪 tick 看到主開關是關的（見 exp
 local offlineTruncated = false
 local lastExportMs = nil    -- 上次寫檔時刻；nil＝還沒寫過（下一次 tick 立即寫）
 local lastVerifyMs = nil    -- 上次寫入落檔抽驗時刻
+local pendingBackup -- 只保留已驗證的完整文字，下次打開主檔前先保全
 local cachedModVersion = nil
 local cachedSave = ""
 local ioFailLogged = false
@@ -581,41 +587,27 @@ local function readModVersion()
     return nil
 end
 
--- 逐行讀回自家上次寫出的檔案，繼承離線 registry 與其起點／截斷標記。
--- getFileReader 無副檔名白名單，「不存在」與 IOException 都回 null
--- （家族用例 _Migrate.lua:37）——兩者都代表「沒有可繼承的歷史」，差別只在 log。
--- 繼承失敗不影響在線資料的正確性，但離線歷史等於重新開始：offlineSince 會被設成
--- 當下、寫進檔案，消費端據此知道「早於這個時刻登出的角色不在清單裡」。
--- 讀到的檔案本身 offlineIncluded 為 false 時同樣不延續 offlineSince——那份檔案
--- 根本沒有離線筆，延續它的起點會假裝歷史完整。
+-- 這裡刻意允許引擎逐檔回讀舊根；只有確認兩邊都沒檔時才能從空歷史起步。
 local function loadRegistry()
-    local reader = getFileReader(exportPath, false)
-    if not reader then
+    local exists = cacheFileExists(exportPath)
+    local codec = MinidoracatMiniMapRoadCodec
+    local backup = codec.backupPath(exportPath)
+    if codec.currentFileExists(backup) ~= false and codec.currentFileExists(exportPath) ~= true then
+        return false, "cannot confirm active file and backup"
+    end
+    if exists == false then
+        if cacheFileExists(backup) ~= false then return false, "cannot rule out orphan backup" end
         log("no previous players file (" .. exportPath
             .. "); offline history starts fresh from now")
-        return
+        return true
     end
-    local lines, ln = {}, 0
-    local ok = pcall(function()
-        local line = reader:readLine()
-        while line ~= nil do
-            ln = ln + 1
-            lines[ln] = line
-            line = reader:readLine()
-        end
-    end)
-    pcall(function() reader:close() end)
-    if not ok then
-        log("players file read-back aborted (IO error); offline history RESTARTS from now -- external tools must treat offline list as incomplete (offlineSince)")
-        return
-    end
-    -- 第二回傳值：成功＝條目數、失敗＝原因字串
+    if exists ~= true then return false, "existence unknown" end
+    if cachedSave == "" then return false, "unknown save" end
+    local lines, ln = MinidoracatMiniMapRoadCodec.readLines(exportPath)
+    if not lines then return false, "IO error" end
     local parsed, detail, head = parseExportLines(lines, ln, cachedSave)
-    if not parsed then
-        log("players file read-back rejected (" .. tostring(detail)
-            .. "); offline history RESTARTS from now -- external tools must treat offline list as incomplete (offlineSince)")
-        return
-    end
+    if not parsed then return false, detail end
+    pendingBackup = table.concat(lines, "\n", 1, ln)
     registry = parsed
     registryCount = detail
     if head and head.offlineIncluded and type(head.offlineSince) == "number"
@@ -626,6 +618,7 @@ local function loadRegistry()
     log("players file read-back ok (" .. registryCount .. " known players, save "
         .. cachedSave .. ", offlineSince " .. tostring(offlineSince or "new")
         .. ", truncated " .. tostring(offlineTruncated) .. ")")
+    return true
 end
 
 -- 掃在線玩家：dedicated 用 getOnlinePlayers()（LuaManager.java:4454-4464 →
@@ -655,7 +648,7 @@ local function collectOnline(now)
             local rawName = nil
             local okName, got = pcall(function() return p:getUsername() end)
             if okName then rawName = got end
-            local name, nameOk = escapeJson(rawName)
+            local name, nameOk = escapeJson(rawName, false)
             if not nameOk then
                 return nil, "username not representable (slot " .. i .. ")"
             end
@@ -706,6 +699,15 @@ local function logIoFail(msg)
 end
 
 local function writeExport(text)
+    if pendingBackup then
+        local codec = MinidoracatMiniMapRoadCodec
+        local ok, saved = pcall(codec.writeVerified, codec.backupPath(exportPath), pendingBackup)
+        if not ok or not saved then
+            logIoFail("players export ABORTED: cannot verify history backup; primary untouched, stop external resets")
+            return false
+        end
+        pendingBackup = nil
+    end
     local writer = getFileWriter(exportPath, true, false)
     if not writer then
         logIoFail("players export FAILED (getFileWriter unavailable) -- the players file is now STALE; external tools must verify ts freshness before use")
@@ -724,28 +726,6 @@ local function writeExport(text)
         return false
     end
     return true
-end
-
--- 低頻抽驗：整份讀回並重新嚴格解析，比對 ts/count/online。只讀第一行不夠——
--- header 落地、後面條目或 `]}` 被截斷的 partial write 會被誤判成功。
-local function verifyWritten(expectTs, expectCount, expectOnline)
-    local reader = getFileReader(exportPath, false)
-    if not reader then return false end
-    local lines, ln = {}, 0
-    local ok = pcall(function()
-        local line = reader:readLine()
-        while line ~= nil do
-            ln = ln + 1
-            lines[ln] = line
-            line = reader:readLine()
-        end
-    end)
-    pcall(function() reader:close() end)
-    if not ok then return false end
-    local parsed, _, head = parseExportLines(lines, ln, cachedSave)
-    if not parsed or not head then return false end
-    return head.ts == expectTs and head.count == expectCount
-        and head.online == expectOnline
 end
 
 local function exportTick()
@@ -794,12 +774,16 @@ local function exportTick()
     local includeOffline = sbBool("ExportOfflinePlayers", true)
     local entries, n, onlineCount = mergeEntries(online, onlineN, registry,
         includeOffline, now)
-    local wrote = writeExport(buildPlayersJson(entries, n, onlineCount, {
+    if not entries then
+        logIoFail("players export ABORTED: offline observation is newer than the server clock")
+        return
+    end
+    local text = buildPlayersJson(entries, n, onlineCount, {
         modversion = cachedModVersion, save = cachedSave,
         ts = now, interval = interval, offlineIncluded = includeOffline,
         offlineSince = offlineSince, offlineTruncated = offlineTruncated,
-    }))
-    if not wrote then return end
+    })
+    if not writeExport(text) then return end
     local dueVerify = (lastVerifyMs == nil)
     if not dueVerify then
         local since = now - lastVerifyMs
@@ -807,7 +791,9 @@ local function exportTick()
     end
     if dueVerify then
         lastVerifyMs = now
-        if verifyWritten(now, n, onlineCount) then
+        local ok, matches = pcall(MinidoracatMiniMapRoadCodec.matchesCurrent, exportPath, text)
+        if ok and matches then
+            if cachedSave ~= "" then pendingBackup = text end
             if ioFailLogged then
                 ioFailLogged = false
                 log("players export recovered (write verified)")
@@ -823,11 +809,20 @@ local function startExport()
     started = true
     cachedModVersion = readModVersion()
     local rawSave = readSaveName()
-    local escSave, saveOk = escapeJson(rawSave)
-    if not saveOk then escSave = "" end
+    local escSave, saveOk = escapeJson(rawSave, true)
+    if not saveOk and rawSave ~= "" then
+        log("players export ABORTED: cannot encode save name")
+        return
+    end
     cachedSave = escSave
     exportPath = buildExportPath(rawSave)
-    loadRegistry()
+    local ok, loaded, reason = pcall(loadRegistry)
+    if not ok or not loaded then
+        log("players file read-back rejected (" .. tostring(ok and reason or loaded)
+            .. "); players export ABORTED for this session. Stop external resets; back up and repair "
+            .. exportPath .. " before restarting")
+        return
+    end
     Events.OnTickEvenPaused.Add(exportTick)
     log("player position export armed (" .. exportPath
         .. ", sandbox ExportPlayerPositions="
@@ -861,7 +856,7 @@ end
 local function rememberSteamId(player, claimed)
     local okName, raw = pcall(function() return player:getUsername() end)
     if not okName then return false end
-    local name, nameOk = escapeJson(raw)
+    local name, nameOk = escapeJson(raw, false)
     if not nameOk then return false end
     local idx = 0
     local okIdx, num = pcall(function() return player:getPlayerNum() end)

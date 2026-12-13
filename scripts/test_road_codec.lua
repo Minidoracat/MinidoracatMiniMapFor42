@@ -120,6 +120,25 @@ ow.id = "zz:r1"
 eq((C.fromWire(ow)), nil, "壞 lid 拒收")
 eq(C.backupPath("a/b_p0.txt"), "a/b_p0.bak.txt", "備份檔名保持 .txt（getFileWriter 副檔名白名單）")
 
+do
+    env.getModStorage = function() return {} end
+    env.getMyDocumentFolder = function() return "test-cache" end
+    local current, throws = false, false
+    env.fileExists = function() return current end
+    env.getFileReader = function()
+        local line = "same"
+        return { readLine = function() local value = line; line = nil; return value end, close = function() end }
+    end
+    env.getFileWriter = function()
+        return { write = function() if throws then error("disk full") end end, close = function() end }
+    end
+    eq(C.writeVerified("old.txt", "same"), false, "讀到舊根同內容不能當成寫入成功")
+    current, throws = true, true
+    eq(C.writeVerified("same.txt", "same"), false, "新根同內容也不能忽略寫入例外")
+    env.cacheFileExists = function() return nil end
+    eq(select(2, C.readStoreSafe("unknown.txt")), "unreadable", "查檔失敗不能視為不存在")
+end
+
 -- 封包往返與惡意封包
 local wire = C.toWire(road({ author = "alice" }))
 for k, v in pairs(wire) do eq(type(v), "string", "wire 欄位是字串 " .. k) end

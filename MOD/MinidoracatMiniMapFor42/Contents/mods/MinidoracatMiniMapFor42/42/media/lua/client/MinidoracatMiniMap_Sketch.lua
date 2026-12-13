@@ -1,5 +1,5 @@
 -- MinidoracatMiniMap_Sketch.lua — 手繪線資料層（每位本機玩家一份）與兩張地圖的繪製（Core.drawSketch）
--- 自己的手繪存在玩家電腦的帳號檔 Lua/MinidoracatMiniMap/sketch/<模式>/<世界>_p<pn>.txt（路徑與只讀規則同
+-- 自己的手繪存在玩家電腦的帳號檔 MinidoracatMiniMap/sketch/<模式>/<世界>_p<pn>.txt（路徑與只讀規則同
 -- _Roads.lua：檔在卻打不開或版本較新＝只讀；壞檔先讀 .bak.txt，備份也壞＝空清單可覆寫）。別人分享的手繪
 -- 只在記憶體（_SketchShare.lua 從伺服器同步）。格式在 shared/MinidoracatMiniMap_SketchCodec.lua。
 -- 載入：OnCreatePlayer 開始，OnTickEvenPaused 每 tick 限時 LOAD_BUDGET_MS 分批解碼與建抽點層（50,000 點一次做完會卡）。
@@ -104,7 +104,7 @@ function SK.ensure(pn)
     return slot
 end
 
--- 依序試主檔、備份：沒有主檔＝空清單；主檔較新＝只讀（不退回備份）；主檔壞或打不開才讀備份，
+-- 依序試主檔、備份：兩者都沒有＝空清單；主檔較新＝只讀（不退回備份）。
 -- 備份也不行：任一個打不開或版本較新＝只讀（不知道裡面有什麼），兩個都壞＝空清單可覆寫
 function SK.nextFile(slot)
     local L = slot.load
@@ -125,8 +125,6 @@ function SK.nextFile(slot)
             err = why
         elseif n then
             err = n
-        elseif L.k == 1 then
-            return SK.finishLoad(slot, nil, nil) -- 沒有檔
         end
         if (err == "unreadable" or err == "unsupported") and not L.lockErr then L.lockErr = err end
         if L.k == 1 then
@@ -142,9 +140,9 @@ function SK.finishLoad(slot, store, err)
     if err then
         SK.warn(slot.pn, "load", err)
     elseif L and L.k > 1 and store then
-        SK.warn(slot.pn, "load", tostring(L.firstErr) .. ", read backup")
+        SK.warn(slot.pn, "load", (L.firstErr or "missing") .. ", read backup")
     end
-    slot.error = not store and err or nil
+    slot.error = L.lockErr or err -- 備份解得出來也不能解開主檔的只讀鎖。
     if not store then
         store = Codec.emptyStore()
         store.origin = RC().newOrigin()

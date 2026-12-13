@@ -175,7 +175,14 @@ local EXPORT_PATH = "MinidoracatMiniMap/poi_blocks.json"
 
 local fullSource = readSource(exportPath)
 local PRELUDE = [==[
-local written = {}
+local written, oldRoot = {}, {}
+local getModStorage, checkFailed, missingSource, silent = nil, false, false, false
+local function getMyDocumentFolder() return "test-cache" end
+local function fileExists(path)
+    if checkFailed then return nil end
+    return written[assert(path:match("^test%-cache/mod_storage/minidoracatminimapfor42/(.+)$"))] ~= nil
+end
+local function cacheFileExists(path) return written[path] ~= nil or oldRoot[path] ~= nil end
 local writerAvailable = true
 local writeShouldFail = false
 local logs = {}
@@ -201,17 +208,17 @@ local function getFileWriter(path, createIfNull, append)
             if writeShouldFail then error("disk full") end
             buf[#buf + 1] = s
         end,
-        close = function(_) written[path] = table.concat(buf) end,
+        close = function(_) if not silent then written[path] = table.concat(buf) end end,
     }
 end
 local function getFileReader(path, createIfNull)
-    local content = written[path]
+    local content = written[path] or oldRoot[path]
     if content == nil then return nil end
     local rest = content
-    if rest == "" then rest = nil end
     return {
         readLine = function(_)
-            if rest == nil then return nil end
+            -- BufferedReader 不會把檔尾換行當成多一行。
+            if not rest or rest == "" then return nil end
             local nl = string.find(rest, "\n", 1, true)
             if nl then
                 local line = string.sub(rest, 1, nl - 1)
@@ -225,7 +232,20 @@ local function getFileReader(path, createIfNull)
         close = function(_) end,
     }
 end
-local MinidoracatMiniMapPOIData = ]==] .. FIXTURE_SRC .. "\nlocal MinidoracatMiniMapResources = nil\n"
+local function getModFileReader(id, src)
+    if missingSource == true or id ~= "MinidoracatMiniMapFor42" then return nil end
+    local file = assert(io.open("MOD/MinidoracatMiniMapFor42/Contents/mods/MinidoracatMiniMapFor42/42/" .. src, "rb"))
+    return { readLine = function()
+        if missingSource == "partial" and file:seek() > 0 then return end
+        return file:read("*l")
+    end, close = function() file:close() end }
+end
+local MinidoracatMiniMapPOIData = ]==] .. FIXTURE_SRC .. [==[
+local MinidoracatMiniMapResources = { minimapSpans = function()
+    if not MinidoracatMiniMapPOIData then return nil end
+    return { count = 1, { vanilla = true, from = 1, to = MinidoracatMiniMapPOIData.count } }, MinidoracatMiniMapPOIData, true
+end }
+]==]
 local CONTROLS = [==[
 return {
     fireServer = function()
@@ -235,18 +255,25 @@ return {
         for i = 1, #onGameStart do onGameStart[i]() end
     end,
     written = written,
+    oldRoot = oldRoot,
     logs = logs,
     set = function(k, v)
         if k == "isClient" then isClientVal = v
         elseif k == "writer" then writerAvailable = v
         elseif k == "writeFail" then writeShouldFail = v
+        elseif k == "rc4" then getModStorage = function() return {} end
+        elseif k == "checkFailed" then checkFailed = v
+        elseif k == "missingSource" then missingSource = v
+        elseif k == "silent" then silent = v
         elseif k == "data" then MinidoracatMiniMapPOIData = v
         elseif k == "resources" then MinidoracatMiniMapResources = v end
     end,
 }
 ]==]
-local function makeHarness()
-    return assert(compile(PRELUDE .. fullSource .. "\n" .. CONTROLS,
+local media = "MOD/MinidoracatMiniMapFor42/Contents/mods/MinidoracatMiniMapFor42/42/media/"
+local codec = readSource(media .. "lua/shared/MinidoracatMiniMap_RoadCodec.lua")
+local function makeHarness(source)
+    return assert(compile(PRELUDE .. "\nlocal MinidoracatMiniMapRoadCodec\ndo\n" .. codec .. "\nend\n" .. (source or fullSource) .. "\n" .. CONTROLS,
         "poi-export-boundary"))()
 end
 local function hasLog(h, needle)
@@ -283,7 +310,7 @@ check("S4 不寫", h.written[EXPORT_PATH] == nil)
 check("S4 STALE 警告", hasLog(h, "STALE"))
 check("S4 無成功 log", not hasLog(h, "exported ("))
 
--- S5 資料缺失：count=0 空文件覆寫（中和既有舊檔）、中和 log＋空文件成功 log
+-- S5 資料缺失：中和既有舊檔，但不發成功收據
 h = makeHarness()
 h.written[EXPORT_PATH] = "OLD-STALE-CONTENT"
 h.set("data", nil)
@@ -293,7 +320,7 @@ check("S5 空文件覆寫舊檔", emptyDoc ~= nil
     and emptyDoc:find('"count":0', 1, true) ~= nil
     and emptyDoc:find("OLD-STALE-CONTENT", 1, true) == nil)
 check("S5 中和 log", hasLog(h, "EMPTY document"))
-check("S5 空文件成功 log", hasLog(h, "exported (0 buildings"))
+check("S5 空文件無成功 log", not hasLog(h, "exported ("))
 
 -- S6 寫入失敗→截斷檔：讀回驗證抓到、TORN 警告、無成功 log
 h = makeHarness()
@@ -314,7 +341,7 @@ h.set("resources", { minimapSpans = function()
     return { count = 3,
         { vanilla = false, mapMod = "CamdenCountyB42", mapDir = "Camden County B42", from = 1, to = 1 },
         { vanilla = false, mapMod = "EmptyMod", mapDir = "Empty", from = 2, to = 1 },
-        { vanilla = true, from = 2, to = 2 } }, spanEntries
+        { vanilla = true, from = 2, to = 2 } }, spanEntries, true
 end })
 h.fireServer()
 local expectS7 = buildPoiBlocksJson({ bootFixture[2], count = 1 }, "42.20.1-9.9.9", { count = 1,
@@ -323,12 +350,63 @@ check("S7 原版去掉被藏的、附地圖 MOD", h.written[EXPORT_PATH] == expe
     "got:\n" .. tostring(h.written[EXPORT_PATH]) .. "\nwant:\n" .. expectS7)
 check("S7 log 帶地圖 MOD 筆數", hasLog(h, "exported (1 buildings, plus 1 in 1 map mods"))
 
--- S8 合併清單出錯：照舊整份原版烘焙資料、log 說明退回
+local function checkUnavailable(label, resources)
+    local bad = makeHarness()
+    bad.written[EXPORT_PATH] = expectedBoot
+    bad.set("resources", resources)
+    bad.fireServer()
+    check("S8 " .. label, bad.written[EXPORT_PATH] == emptyDoc
+        and hasLog(bad, "merged map list unavailable") and not hasLog(bad, "exported ("))
+end
+checkUnavailable("沒有資源表", nil)
+checkUnavailable("缺 API", {})
+checkUnavailable("取清單例外", { minimapSpans = function() error("boom") end })
+checkUnavailable("未就緒的原版暫存", { minimapSpans = function()
+    return { count = 1, { vanilla = true, from = 1, to = 2 } }, bootFixture, false
+end })
+
 h = makeHarness()
-h.set("resources", { minimapSpans = function() error("boom") end })
+h.set("rc4", true)
+h.oldRoot[EXPORT_PATH] = expectedBoot
+h.set("silent", true)
 h.fireServer()
-check("S8 退回整份原版", h.written[EXPORT_PATH] == expectedBoot)
-check("S8 log 說明退回", hasLog(h, "merged map list unavailable"))
+check("S9 舊根內容相同不能當作本次寫入成功", h.written[EXPORT_PATH] == nil
+    and hasLog(h, "verify FAILED") and not hasLog(h, "exported ("))
+
+local doc = readSource(arg[3] or media .. "lua/server/MinidoracatMiniMapExportReadme.lua")
+local ch = "MinidoracatMiniMap/_README_CH.txt"
+for _, rc4 in ipairs({ false, true }) do
+    h = makeHarness(doc)
+    if rc4 then h.set("rc4", true); h.oldRoot[ch] = "old notes" end
+    h.fireServer()
+    for _, lang in ipairs({ "CH", "EN", "JP" }) do
+        local name = "_README_" .. lang .. ".txt"
+        check("管理說明 " .. lang .. " rc4=" .. tostring(rc4),
+            h.written["MinidoracatMiniMap/" .. name] == readSource(media .. "exportdoc/" .. name)
+            and (not rc4 or h.oldRoot[ch] == "old notes"))
+    end
+    local reboot = makeHarness(doc)
+    if rc4 then reboot.set("rc4", true) end
+    reboot.written[ch] = "notes"
+    reboot.fireGame()
+    check("保留管理員註記", reboot.written[ch] == "notes" and hasLog(reboot, "wrote 2, failed 0"))
+end
+h = makeHarness(doc)
+h.set("missingSource", "partial")
+h.fireServer()
+check("來源讀一行後零回傳，不發半份管理說明", not next(h.written) and hasLog(h, "wrote 0, failed 3"))
+for _, failure in ipairs({ "checkFailed", "missingSource", "silent", "writeFail" }) do
+    h = makeHarness(doc)
+    h.set("rc4", true)
+    h.set(failure, true)
+    h.fireServer()
+    check("說明寫入失敗不可報成功：" .. failure, hasLog(h, "wrote 0, failed 3")
+        and (failure == "writeFail" or h.written[ch] == nil))
+end
+h = makeHarness(doc)
+h.set("isClient", true)
+h.fireGame()
+check("MP 客戶端不寫管理說明", not next(h.written) and #h.logs == 0)
 
 print(string.format("poi-export tests: %d passed, %d failed", passed, failed))
 if failed > 0 then os.exit(1) end

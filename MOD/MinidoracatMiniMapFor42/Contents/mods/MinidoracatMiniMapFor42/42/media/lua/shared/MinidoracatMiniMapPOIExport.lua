@@ -1,8 +1,8 @@
 -- MinidoracatMiniMapPOIExport.lua — 資源點區塊 JSON 匯出（外部工具契約）
 -- 啟動時把這個世界的「依主要用途」資源點（原版加地圖包收錄、已啟用的地圖 MOD，照地圖
--- 優先序過濾，和小地圖畫的同一份合併清單）序列化成 Zomboid/Lua/MinidoracatMiniMap/poi_blocks.json，
+-- 優先序過濾，和小地圖畫的同一份合併清單）序列化成 MinidoracatMiniMap/poi_blocks.json，
 -- 給外部程式（pz-rewild 重置工具）讀「地圖上實際存在的資源點區塊」——
--- 與 Zones addon 的 zones.json 同在 Zomboid/Lua 根，工具端一個根目錄讀兩份。
+-- 42.23 起 MiniMap 與 Zones 各有自己的儲存根，工具端不能用同一個根目錄讀兩份。
 --
 -- 檔案格式 v1（一條目一行；條目間逗號在行首）：
 --   {"v":1,"modversion":"<mod.info modversion>","count":N,"categories":{
@@ -36,8 +36,8 @@
 --   1. 整檔嚴格 JSON 解析；解析失敗＝視同檔案不存在，中止操作（撕裂檔防護——
 --      外層物件到 EOF 才閉合，任何截斷前綴都過不了嚴格解析；勿逐行流式取用）。
 --   2. 根層各分類條目總數必須等於根層 count、maps 每一項的條目總數必須等於該項 count，不等＝中止。
---   3. 破壞性操作前驗 modversion 等於伺服器實際安裝的 MOD 版本（保底：檔案
---      mtime ≥ 伺服器本次啟動時間）——寫檔失敗時舊檔會殘留，靠這條擋陳舊座標。
+--   3. 破壞性操作前核對實體根、安裝版本、本次開服的成功紀錄與 mtime；
+--      同版不同世界或地圖組合也可能有不同座標。
 --   4. 容忍檔案不存在（MOD 更新後尚未開過一次遊戲/伺服器）。
 --
 -- 寫入時機：單機＝OnGameStart（isClient()==false）、專用/合作伺服器＝
@@ -177,32 +177,12 @@ end
 
 local POI_BLOCKS_PATH = "MinidoracatMiniMap/poi_blocks.json"
 
--- 逐行讀回、以 "\n" 重組後與原文全等比對。getFileReader（家族用例 _Migrate.lua:37）
--- 無副檔名白名單；「不存在」與「IOException」都回 null（兩者這裡同屬驗證失敗）。
-local function readBackMatches(path, text)
-    local reader = getFileReader(path, false)
-    if not reader then return false end
-    local got = {}
-    local gn = 0
-    local line = reader:readLine()
-    while line ~= nil do
-        gn = gn + 1
-        got[gn] = line
-        line = reader:readLine()
-    end
-    reader:close()
-    return table.concat(got, "\n") == text
-end
-
--- 要匯出的資源點：(原版 data, maps)。合併清單（MinidoracatMiniMapResources.lua 的 minimapSpans）
--- 拿得到時，原版只留沒被地圖優先序藏掉的，另附各地圖 MOD 的條目；拿不到（缺 API、例外）時
--- 照舊整份原版烘焙資料。名稱無法寫成 JSON 的地圖整張略過並 log（少匯出＝重置工具少一些
--- 目標，不會刪錯區域）
+-- 拿不到完整合併清單就中和舊檔；整份原版可能包含已被高優先序地圖覆蓋的座標。
 local function exportData()
     local R = MinidoracatMiniMapResources
     if type(R) == "table" and type(R.minimapSpans) == "function" then
-        local ok, spans, entries = pcall(R.minimapSpans)
-        if ok and type(spans) == "table" and type(entries) == "table" then
+        local ok, spans, entries, ready = pcall(R.minimapSpans)
+        if ok and ready and type(spans) == "table" and type(entries) == "table" then
             local vanilla, maps = { count = 0 }, { count = 0 }
             for i = 1, spans.count do
                 local s = spans[i]
@@ -220,16 +200,17 @@ local function exportData()
                         maps[maps.count] = { mapMod = mod, mapDir = dir, data = d }
                     else
                         print("[MinidoracatMiniMap] poi_blocks export: map dir '" .. tostring(s.mapDir)
-                            .. "' has a name JSON cannot carry; its " .. d.count .. " POIs are left out")
+                            .. "' has a name JSON cannot carry")
+                        return nil
                     end
                 end
             end
             return vanilla, maps
         end
-        print("[MinidoracatMiniMap] poi_blocks export: merged map list unavailable (" .. tostring(spans)
-            .. "), exporting vanilla POIs only")
+        if not ok then print("[MinidoracatMiniMap] poi_blocks export: " .. tostring(spans)) end
     end
-    return MinidoracatMiniMapPOIData, nil
+    print("[MinidoracatMiniMap] poi_blocks export: merged map list unavailable")
+    return nil
 end
 
 local function exportPoiBlocks()
@@ -269,7 +250,7 @@ local function exportPoiBlocks()
     end
     local writer = getFileWriter(POI_BLOCKS_PATH, true, false)
     if not writer then
-        print("[MinidoracatMiniMap] poi_blocks export FAILED (getFileWriter unavailable) -- existing poi_blocks.json is now STALE; external tools must verify modversion before use")
+        print("[MinidoracatMiniMap] poi_blocks export FAILED (getFileWriter unavailable) -- STALE; stop external resets until a fresh export is verified")
         return
     end
     -- pcall 只為保住後續讀回驗證（Java wrapper 例外不炸 boot 事件、不漏 close）
@@ -284,12 +265,14 @@ local function exportPoiBlocks()
     -- （LuaManager.java:12751-12770）——IO 失敗不拋例外（PrintWriter 內吞 trouble
     -- flag），pcall 接不到磁碟錯誤；逐行讀回比對是唯一可靠的完整性證據，驗證
     -- 通過才記成功。readLine 剝行尾，以 "\n" 重組與原文比對（builder 只用 \n）。
-    if readBackMatches(POI_BLOCKS_PATH, text) then
+    local okRead, matches = pcall(MinidoracatMiniMapRoadCodec.matchesCurrent, POI_BLOCKS_PATH, text)
+    if okW and okRead and matches then
+        if exported + mapPois == 0 then return end
         print("[MinidoracatMiniMap] poi_blocks.json exported (" .. exported .. " buildings"
             .. (mapCount > 0 and (", plus " .. mapPois .. " in " .. mapCount .. " map mods") or "")
             .. ", modversion " .. tostring(mv or "unknown") .. ")")
     else
-        print("[MinidoracatMiniMap] poi_blocks export verify FAILED -- poi_blocks.json may be TORN/STALE; external tools must strict-parse, verify count and modversion before use")
+        print("[MinidoracatMiniMap] poi_blocks export verify FAILED -- TORN/STALE; stop external resets and check the active storage root, map set and modversion")
     end
 end
 

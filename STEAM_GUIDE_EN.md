@@ -72,6 +72,7 @@ Both go by the room names inside buildings, which are also what decides the loot
 [*] [b]Legend[/b]: the world map legend lists the states on screen (Visited, Cleared, Cleared by a teammate, Restocked).
 [*] [b]Settings[/b]: the "Visited and cleared" section of the "Resource points" category in Map Display Settings (also on the ESC MOD page): "Mark visited resource points", "Mark as cleared automatically", "Auto-clear threshold" (50–100%) and "Share cleared places with teammates".
 [*] [b]Saved[/b]: kept on your PC per account (same rules as favorites), up to 3000 buildings per account; when full, the oldest visited-only places go first.
+[*] [b]Moving to another PC[/b]: quit the game, then back up and copy cleared, places, roads and sketch. Look in Zomboid/Lua/MinidoracatMiniMap/ on 42.22.2 and Zomboid/mod_storage/minidoracatminimapfor42/MinidoracatMiniMap/ on 42.23. After upgrading, the game still reads individual files missing from the new folder from the old one. Keep both folders and do not overwrite newer files.
 [/list]
 [h3]Sharing with your faction and safehouse (MP)[/h3]
 [list]
@@ -176,7 +177,7 @@ Both go by the room names inside buildings, which are also what decides the loot
 [*] [b]New home[/b]: setting a new home keeps the old one as a favorite.
 [*] [b]Go home[/b]: replaces the trip with a single stop home and starts navigating (the mini-map's house button, right-click → "Favorites", or the trip page).
 [*] [b]Favorites list[/b]: the window's Favorites tab lists home and every favorite; right-click the map → "Favorites" → "Manage favorites…" opens it. Right-click a favorite (or select it and press "Actions…") to rename, remove or set it as home.
-[*] [b]Saved[/b]: kept on your PC per account (one set per server account in multiplayer, one per save in single player), so a new character still has them after death; to move them to another PC, copy the Zomboid/Lua/MinidoracatMiniMap/places folder.
+[*] [b]Saved[/b]: kept on your PC per account (one set per server account in multiplayer, one per save in single player), so a new character still has them after death. See “Moving to another PC” under visited and cleared places.
 [*] [b]Hide icons[/b]: turn off "Show home & favorites" in "Players & navigation"; Go Home, the Favorites tab and the right-click menu still work.
 [/list]
 === 🧰 Custom roads
@@ -200,7 +201,7 @@ Where a mod map has no road data, on roads players built themselves, or on dirt 
 [*] [b]AutoDrive[/b]: with AutoDrive installed, it drives custom roads by their width and surface and still avoids obstacles.
 [*] [b]Right-click menu[/b]: right-click a custom road on the map and the "Favorites" entry becomes "Road: <name>": edit shape, rename, share, don't use for navigation, or delete.
 [*] [b]Limits[/b]: 6000 segments across all active custom roads and 300 points per road; roads past the limit show "Road network full" and aren't used for navigation.
-[*] [b]Saved[/b]: kept on your PC per account (same rules as favorites) with a backup copy; to move them to another PC, copy the Zomboid/Lua/MinidoracatMiniMap/roads folder.
+[*] [b]Saved[/b]: kept on your PC per account (same rules as favorites) with a backup copy. See “Moving to another PC” under visited and cleared places.
 [/list]
 [h3]Sharing with your faction and safehouse (MP)[/h3]
 [list]
@@ -231,7 +232,7 @@ Draw freehand lines, straight lines and notes on the world map with a pen; the m
 [*] [b]Controller[/b]: A pen down/up, X sketch menu, B exit.
 [*] [b]Width follows zoom[/b]: lines are hidden once you zoom out more than 3 levels from where they were drawn, so writing doesn't turn into a smudge; the number of levels is in the settings.
 [*] [b]Limit[/b]: 5,000 strokes and 50,000 points per player; when reached, you are asked to erase some first.
-[*] [b]Saved[/b]: kept on your PC per account (same rules as favorites), so a new character still has them after death; to move them to another PC, copy the Zomboid/Lua/MinidoracatMiniMap/sketch folder. Sketches are not vanilla map symbols, so the vanilla Sharing panel and paper maps are not affected.
+[*] [b]Saved[/b]: kept on your PC per account (same rules as favorites), so a new character still has them after death. See “Moving to another PC” under visited and cleared places. Sketches are not vanilla map symbols, so the vanilla Sharing panel and paper maps are not affected.
 [/list]
 [h3]Sharing with your faction and safehouse (MP)[/h3]
 [list]
