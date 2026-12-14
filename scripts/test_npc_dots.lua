@@ -36,6 +36,8 @@ local Core = { policy = {
     tacticalActive = function() return false end,
 } }
 Core.floorMarksMode = function() return floorMode end
+-- 清爽模式（_Clean.lua Core.cleanMask）：只有開著的角落小地圖回表；這裡由元件的 clean 欄位扮演
+Core.cleanMask = function(el) return el.clean end
 MinidoracatMiniMapAPI = {}
 local function getTimestampMs() return now end
 local function displayDist() return nil end
@@ -304,6 +306,28 @@ check(same(byX[1].c, P[4]), "N10 flag stays with the scan between scans")
 h.setNow(1000000 + 6000)
 bodies, byX = frame(tel)
 check(same(byX[1].c, ZC), "N10 the next scan picks up the change")
+
+-- CM1 清爽模式暫藏殭屍點：這張小地圖不畫，但取樣與掃描通知照跑；取消後同一份點池立刻畫回、不強制重掃；
+-- 只藏別的項目（zombie=false）照畫
+local heard = 0
+check(api.registerScanListener("Clean", function(_, kind) if kind == "zombie" then heard = heard + 1 end end),
+    "CM1 scan listener registers")
+h.setZombies({ zombie(1, 0, 0), zombie(2, 0, 0) })
+h.setNow(2000000)
+local cel = element()
+cel.clean = { zombie = true }
+bodies = frame(cel)
+checkEq(#bodies, 0, "CM1 masked minimap draws no zombie dot")
+checkEq(cel._state.count, 2, "CM1 masked minimap still samples")
+checkEq(heard, 1, "CM1 masked minimap still notifies scan listeners")
+local cnext = cel._state.nextMs
+cel.clean = nil
+bodies = frame(cel)
+checkEq(#bodies, 2, "CM1 unmasked: dots come back at once")
+checkEq(cel._state.nextMs, cnext, "CM1 unmasking does not force a rescan")
+cel.clean = { zombie = false, scan = true }
+bodies = frame(cel)
+checkEq(#bodies, 2, "CM1 hiding other items keeps zombie dots")
 h.setScanSec(0)
 
 -- OnGameBoot 之後才登記：照樣成功、log 一次說沒有選項，顏色用預設（這裡另開一份登記表）

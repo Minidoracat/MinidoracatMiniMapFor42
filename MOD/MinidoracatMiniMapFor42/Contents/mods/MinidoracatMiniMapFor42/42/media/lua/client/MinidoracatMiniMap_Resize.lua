@@ -540,6 +540,7 @@ local function initBinds()
     -- Workshop MOD 6773 個 lua 零綁定、keysB42.ini 無 key:40/altCode:40、
     -- vanilla Lua 全樹零使用；glfwGetKeyName 顯示「'」無歧義
     table.insert(keyBinding, { value = "MinidoracatMiniMap_Ghost", key = Keyboard.KEY_APOSTROPHE })
+    table.insert(keyBinding, { value = "MinidoracatMiniMap_Clean", key = Keyboard.KEY_COMMA })
 end
 Events.OnGameBoot.Add(initBinds)
 

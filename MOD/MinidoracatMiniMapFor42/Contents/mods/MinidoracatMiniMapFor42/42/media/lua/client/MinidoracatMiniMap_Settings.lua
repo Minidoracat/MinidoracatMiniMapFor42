@@ -416,6 +416,10 @@ local SEC_ADMIN = { id = "admin", label = "UI_MinidoracatMiniMap_SecAdmin", icon
 local LAYER_SECTIONS = { SEC_BASE, SEC_PLACES, SEC_REMOTE, MapRows.ROADS, MapRows.SKETCH, SEC_POI, SEC_PARKING,
     MapRows.PUMPS, SEC_ZOMBIE, SEC_ANIMALS, SEC_VEHICLES, SEC_SAFEHOUSE }
 local WINDOW_SECTIONS = { SEC_WINDOW, SEC_PERF }
+if Core.cleanSection then table.insert(WINDOW_SECTIONS, 2, Core.cleanSection) end
+-- 分類 id → 清爽遮罩欄位；有圖層的 addon 分類另看 markers。
+MapRows.CLEAN_KEYS = { places = "pins", poicat = "poi", parking = "parking", pumps = "pumps", sketch = "sketch",
+    zones = "zones", zombie = "zombie", animals = "scan", vehicles = "scan" }
 
 local function adminSectionEligible(pn)
     if not Policy then return false end
@@ -919,7 +923,7 @@ local function studioResetSection(sec, pn)
 end
 
 --------------------------------------------------------------------------------
--- 分類組成：四組（地圖圖層／視窗與操作／擴充功能／管理員），群組內建分類順序固定；
+-- 分類組成：四組（地圖圖層／視窗與操作（含清爽模式）／擴充功能／管理員），群組內建分類順序固定；
 -- 擴充與管理員組依 (order, seq) 排，visible(pn) 明確回 false 才藏（拋錯＝顯示、log 一次）
 --------------------------------------------------------------------------------
 -- test:settings-studio-groups:start
@@ -1071,6 +1075,9 @@ local function studioBuildIndex(list)
             studioIndexEntries(index, sec, sec.distance, "navigate")
             if sec == SEC_WINDOW then
                 studioIndexAdd(index, sec, "UI_MinidoracatMiniMap_ResetSize", "navigate", nil, nil, "ResetSize")
+            elseif sec == Core.cleanSection then
+                -- 本座位暫時開關不是設定值：只給跳轉，不給搜尋結果列一顆勾選
+                studioIndexAdd(index, sec, "UI_MinidoracatMiniMap_CleanEnable", "navigate", nil, nil, "CleanEnable", false)
             elseif sec == SEC_ZONES then
                 for j = 1, #registeredZoneActions do
                     studioIndexAdd(index, sec, registeredZoneActions[j].labelKey, "navigate", nil, nil, "zoneAction:" .. j)
@@ -1932,6 +1939,41 @@ local function addResetButton(ctx, sec)
     advance(ctx, btn)
 end
 
+-- 清爽模式正暫藏這個分類（只看擁有者座位）：寫一行說明，不停用任何控制項
+function MapRows.cleanNote(ctx, sec)
+    local key = MapRows.CLEAN_KEYS[sec.id]
+    if not key and sec.addon and #sec.addon.layers > 0 then key = "markers" end
+    if not (key and Core.cleanOn and Core.cleanOn(ctx.pn)) then return end
+    local mask = Core.cleanMaskFor(ctx.pn)
+    if not mask then return end
+    local hidden = mask[key] == true
+    if key == "pins" then hidden = (mask.pins or 3) < 3 end -- 1＝釘與名稱、2＝只藏名稱、3＝照舊
+    if hidden then addNote(ctx, getText("UI_MinidoracatMiniMap_CleanMasked"), ORANGE, nil) end
+end
+
+-- 本座位暫時開關：只呼叫 Core.toggleClean（不寫 ModOptions、不落盤）；下一幀重建讀回實際狀態（空清單不會開）
+function MapRows.onClean(win, checked)
+    local pn = win._playerNum or 0
+    if (Core.cleanOn(pn) == true) ~= (checked == true) then Core.toggleClean(pn) end
+    studioMarkDirty(win)
+end
+
+-- 清爽模式：標題 → 啟用（本座位、不落盤）→ 快捷鍵 →（空清單提示）→「清爽時暫藏這些項目」→ 收藏點 → 八個開關 → 說明 → 重設
+function MapRows.buildClean(ctx, sec)
+    addHeader(ctx, sec)
+    local on, empty = Core.cleanOn(ctx.pn) == true, Core.cleanHasItems() ~= true
+    local box = addCheckbox(ctx, getText("UI_MinidoracatMiniMap_CleanEnable"), on, MapRows.onClean, nil, nil)
+    box._findKey = "CleanEnable"
+    box:setEnabled(on or not empty)
+    addNote(ctx, getText("UI_MinidoracatMiniMap_CleanKey", Core.cleanKeyText()), ctx.colors.text, nil)
+    if empty then addNote(ctx, getText("UI_MinidoracatMiniMap_CleanEmpty"), ORANGE, nil) end
+    MapRows.blockTitle(ctx, getText("UI_MinidoracatMiniMap_CleanHide"), nil)
+    addCombos(ctx, sec.combos, sec)
+    addTicks(ctx, sec, sec.ticks)
+    addNote(ctx, getText("UI_MinidoracatMiniMap_CleanNote"), nil, nil)
+    addResetButton(ctx, sec)
+end
+
 -- 註冊的 zone 動作列（registerZoneAction，如 Zones addon 的「生成區域範本」）：[下拉]+[按鈕]
 local function addZoneActions(ctx)
     for ai = 1, #registeredZoneActions do
@@ -2058,6 +2100,7 @@ function MapRows.build(ctx, sec)
                 why = why or key
             end
             MapRows.reason(ctx, why)
+            if i == 1 then MapRows.cleanNote(ctx, sec) end
             layer = layer or cells.layer == true
         end
     end
@@ -2161,6 +2204,7 @@ end
 local function buildAddon(ctx, sec)
     local spec = sec.addon
     addHeader(ctx, sec)
+    MapRows.cleanNote(ctx, sec)
     for i = 1, #spec.layers do addLayerBlock(ctx, sec, spec.layers[i]) end
     local blocks = spec.blocks
     for b = 0, blocks and #blocks or 0 do
@@ -2482,6 +2526,7 @@ local function studioFillInspector(win, sec, hits, showBack)
         if sec.addon then buildAddon(ctx, sec)
         elseif sec == SEC_ADMIN then buildAdmin(ctx, sec)
         elseif sec == SEC_PERF then buildPerf(ctx, sec)
+        elseif sec == Core.cleanSection then MapRows.buildClean(ctx, sec)
         else buildSection(ctx, sec) end
     end
     -- 內容高先自己設好（ScrollPanel 下一幀 prerender 才量），捲動位置才夾得對

@@ -297,6 +297,9 @@ end
 
 local function drawMarkers(inner, surface)
     if #providers == 0 then return end
+    -- 清爽模式（_Clean.lua，只有開著的角落小地圖才有表）：這張小地圖不畫擴充標記，世界地圖與 addon 資料照舊
+    local m = Core.cleanMask and Core.cleanMask(inner)
+    if m and m.markers then return end
     local pn = inner.playerNum or 0
     for i = 1, #providers do
         local provider = providers[i]

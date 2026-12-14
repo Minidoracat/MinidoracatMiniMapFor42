@@ -1314,6 +1314,55 @@ do
     H.setOption("SafehouseIcons", false); H.setOption("SafehouseNames", false)
 end
 
+-- 清爽模式暫藏動物與載具（_Dots.lua drawAnimalDots＋真取樣器）：這張小地圖不畫，取樣照跑（掃描不中斷）；
+-- 恢復後同一份點池立刻畫回；只藏其他項目照畫。Core.cleanMask 只對開著的角落小地圖回表，這裡由元件 clean 欄位扮演
+do
+    local drawBody = assert(dotsSource:match(
+        "%-%- test:animal%-dots%-draw:start\n(.-)\n%-%- test:animal%-dots%-draw:end"),
+        "找不到 drawAnimalDots 測試區段")
+    local drawPrelude = [=[
+local opts, drawn = { AnimalLivestock = true, VehicleDots = true }, {}
+local Core = { cleanMask = function(inner) return inner.clean end }
+local function sandboxGate(_, default) return default end
+local function getBoolOption(id, default) if opts[id] == nil then return default end return opts[id] end
+local function getSliderValue(_, default) return default end
+local function getComboIndex(_, default) return default end
+local function adotsColor() return { 1, 1, 1 } end
+local function deriveAffine() return 50, 50, 1, 0, 0, 1 end
+local ADOTS_ART = setmetatable({}, { __index = function() return "art" end })
+local function adotsStyleTexture() return "tex", false end
+local function adotsVehTexture() return "veh" end
+local function adotsDrawGlyph() drawn[#drawn + 1] = "veh" end
+local function adotsDrawIcon() drawn[#drawn + 1] = "animal" end
+local function adotsDrawName() end
+local function mapTextZoom() return 1 end
+]=]
+    local drawSuffix = [=[
+return { draw = drawAnimalDots, drawn = drawn, setAnimals = function(v) animals = v end,
+    setVehicles = function(v) vehicles = v end, animal = animal, vehicle = vehicle }
+]=]
+    local chunk, err = compile(samplePrelude .. "\n" .. drawPrelude .. "\n" .. sampleBody .. "\n"
+        .. drawBody .. "\n" .. drawSuffix)
+    assert(chunk, err)
+    local A = chunk()
+    A.setAnimals({ A.animal(0, 0, false) })
+    A.setVehicles({ A.vehicle(5, 5) })
+    local mini = { playerNum = 0, width = 100, height = 100, mapAPI = {}, clean = { scan = true } }
+    local function frame()
+        for i = #A.drawn, 1, -1 do A.drawn[i] = nil end
+        A.draw(mini, "AnimalWild", "AnimalLivestock", "VehicleDots", "mini")
+        return #A.drawn
+    end
+    assert(frame() == 0, "清爽藏動物與載具：小地圖不畫")
+    assert(mini._minidoracatADots.count == 2, "清爽藏動物與載具：取樣照跑")
+    local nextMs = mini._minidoracatADots.nextMs
+    mini.clean = nil
+    assert(frame() == 2, "清爽關閉：動物與載具立刻畫回")
+    assert(mini._minidoracatADots.nextMs == nextMs, "清爽關閉不強制重新取樣")
+    mini.clean = { scan = false, zombie = true, markers = true }
+    assert(frame() == 2, "只藏其他項目：動物與載具照畫")
+end
+
 assert(not navHarness.cacheEmpty(), "導航測試初始快取缺失")
 navHarness.setAllowed(false)
 navHarness.tick()

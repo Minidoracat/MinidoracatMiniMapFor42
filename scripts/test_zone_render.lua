@@ -296,6 +296,58 @@ do
     zone.resetLogs()
 end
 
+-- A4-1c：清爽模式（_Clean.lua Core.cleanMask：只有開著的角落小地圖回表，這裡由元件 clean 欄位扮演）：
+-- 資源點、停車場、加油機、自訂區域各自暫藏，三 pass 一致、互不連坐；藏起的資源點沒有命中；
+-- 只藏其他項目照畫；恢復時候選快取沿用（不重建）
+do
+    local calls = { poi = 0, park = 0, pump = 0, ext = 0 }
+    local function at(key, x)
+        local zs = { { fill = { r = 1, g = 1, b = 1 }, fillAlpha = 0.2, border = { r = 1, g = 1, b = 1 },
+            borderAlpha = 0.5, name = key, icon = { tex = "T", r = 1, g = 1, b = 1 }, iconOnce = true,
+            rects = { { x1 = x, y1 = 10, x2 = x + 10, y2 = 20 } } } }
+        return function() calls[key] = calls[key] + 1; return zs end
+    end
+    zone.addProvider("poi", at("poi", 10), true, "poi")
+    zone.addProvider("park", at("park", 30), true, "parking")
+    zone.addProvider("pump", at("pump", 50), true, "pumps")
+    zone.addProvider("ext", at("ext", 70))
+    zone.setCoreField("cleanMask", function(inner) return inner.clean end)
+    local inner = makeInner()
+    inner.drawTextureScaled = function(self) self.draws = (self.draws or 0) + 1 end
+    zone.setPointer(15, 15) -- 資源點圖標中心
+    local function run(clean)
+        calls.poi, calls.park, calls.pump, calls.ext = 0, 0, 0, 0
+        inner.clean = clean
+        zone.fill(inner); zone.lines(inner); zone.icons(inner)
+        return calls.poi, calls.park, calls.pump, calls.ext
+    end
+    local p, k, g, e = run(nil)
+    assert(p == 3 and k == 3 and g == 3 and e == 3, "清爽關閉：四者三 pass 都畫")
+    assert(inner._minidoracatPoiHit ~= nil, "清爽關閉：資源點圖標有命中")
+    local vers = {}
+    for prov, ce in pairs(inner._minidoracatZC) do vers[prov] = ce.ver end
+    p, k, g, e = run({ poi = true })
+    assert(p == 0 and k == 3 and g == 3 and e == 3, "清爽藏資源點：只有資源點不畫")
+    assert(inner._minidoracatPoiHit == nil, "清爽藏資源點：沒有資源點命中")
+    p, k, g, e = run({ parking = true })
+    assert(p == 3 and k == 0 and g == 3 and e == 3, "清爽藏停車場：只有停車場不畫")
+    p, k, g, e = run({ pumps = true })
+    assert(p == 3 and k == 3 and g == 0 and e == 3, "清爽藏加油機：只有加油機不畫")
+    p, k, g, e = run({ zones = true })
+    assert(p == 3 and k == 3 and g == 3 and e == 0, "清爽藏自訂區域：只有自訂區域不畫")
+    p, k, g, e = run({ sketch = true, markers = true, scan = true, zombie = true, pins = 1 })
+    assert(p == 3 and k == 3 and g == 3 and e == 3, "只藏其他項目：四者照畫")
+    p, k, g, e = run(nil)
+    assert(p == 3 and inner._minidoracatPoiHit ~= nil, "清爽關閉：資源點與命中立刻恢復")
+    for prov, ce in pairs(inner._minidoracatZC) do
+        assert(ce.ver == vers[prov], "清爽暫藏與恢復不重建候選快取（" .. tostring(prov.owner) .. "）")
+    end
+    zone.setPointer(nil)
+    zone.setCoreField("cleanMask", nil)
+    zone.clearProviders()
+    zone.resetLogs()
+end
+
 -- A4-2：drawClippedEdge stub 計數＝可見 zone 四邊；離屏 rect 不繪製（A3）
 do
     zone.addProvider("addonVis", visibleZone)

@@ -149,7 +149,11 @@ end
 -- 只認最近一次 prerender 畫的那顆：圖標 pass 那一幀沒跑（圖層關）時幀號已經往前走，舊的命中不算
 Core.poiIconAt = function(inner)
     local z = inner and inner._minidoracatPoiHit
-    if z and inner._minidoracatPoiHitFrame == inner._minidoracatFrame and UI.box(z) then return z end
+    if not z or inner._minidoracatPoiHitFrame ~= inner._minidoracatFrame then return nil end
+    -- 快捷鍵可能在上次繪圖和右鍵之間切換，不能用上一張圖的命中。
+    local mask = Core.cleanMask and Core.cleanMask(inner)
+    if mask and mask.poi then return nil end
+    if UI.box(z) then return z end
     return nil
 end
 

@@ -861,14 +861,19 @@ function SK.drawPlanned(jo, fr, P, w, h)
 end
 
 -- 主入口：inner＝小地圖 inner 或 ISWorldMap。分割畫面只畫該 pn 的。手繪工具作用中的那張世界地圖：
--- 「顯示在」那格關著也畫（要看得到才畫得準、擦得到）
+-- 「顯示在」那格關著也畫（要看得到才畫得準、擦得到）。清爽模式（_Clean.lua，只有角落小地圖才有表）暫藏小地圖的手繪，
+-- 資料與候選快取不動；工具作用中照畫
 Core.drawSketch = function(inner)
     local pn = inner.playerNum or 0
     local slot = SK.slots[pn]
     if not slot then return end
     local world = inner == ISWorldMap_instance
     local tool = world and Core.sketchToolOf and Core.sketchToolOf(inner)
-    if not tool and not Core.layerOn("sketch", world and "world" or "mini") then return end
+    if not tool then
+        if not Core.layerOn("sketch", world and "world" or "mini") then return end
+        local m = Core.cleanMask and Core.cleanMask(inner)
+        if m and m.sketch then return end
+    end
     local recv = Core.getBoolOption("SketchReceived", true) == true
     local own = slot.store and slot.store.count or 0
     if own == 0 and not (recv and slot.recvN > 0) then return end

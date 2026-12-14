@@ -427,7 +427,7 @@ local function labelBox(inner, ux, uy, half, lw, lblH)
     return lx, ly
 end
 -- 一個家／收藏標記（圖示＋下方名稱；地圖與設定視窗預覽共用）：(ux, uy)＝UI 中心，
--- text／textW＝名稱與未縮放字寬，lblH＝已乘倍率的字高
+-- text／textW＝名稱與未縮放字寬（text 為 nil＝只畫圖示，清爽模式只藏名稱），lblH＝已乘倍率的字高
 local function drawPlaceAt(inner, home, ux, uy, iconSize, text, textW, tz, lblH)
     local drawGlyph = Core.adotsDrawGlyph
     if not drawGlyph then return end
@@ -440,15 +440,24 @@ local function drawPlaceAt(inner, home, ux, uy, iconSize, text, textW, tz, lblH)
             drawGlyph(inner, tex, ux - half, uy - half, iconSize, 1, 0.9, 0.55)
         end
     end
+    if not text then return end
     local lw = textW * tz
     local lx, ly = labelBox(inner, ux, uy, half, lw, lblH)
     inner:drawRect(lx - 3, ly, lw + 6, lblH, 0.55, 0, 0, 0)
     Core.drawMapText(inner, text, lx, ly, 1, 1, 1, 0.95, UIFont.Small, tz)
 end
 
+-- 清爽模式（_Clean.lua Core.cleanMask，只有開著的角落小地圖才有表）的收藏處理：1＝藏一般釘與名稱、
+-- 2＝只藏名稱、3＝照舊；家永遠照舊。繪製與右鍵命中同一份判斷
+local function pinsMode(inner)
+    local m = Core.cleanMask and Core.cleanMask(inner)
+    return m and m.pins or 3
+end
+
 local function drawPlaces(inner)
     -- 「顯示在」這張地圖的格（Places／WMPlaces）關＝這張地圖不畫；回家、收藏清單與右鍵選單照常（只是顯示開關）
     if not Core.layerOn("places", inner == ISWorldMap_instance and "world" or "mini") then return end
+    local pins = pinsMode(inner)
     local pn = inner.playerNum or 0
     local slot = ensure(pn)
     local state = slot and slot.state
@@ -476,18 +485,22 @@ local function drawPlaces(inner)
         local p = state.places[i]
         local ux, uy = mapAPI:worldToUIX(p.x, p.y), mapAPI:worldToUIY(p.x, p.y)
         if ux >= half and uy >= half and ux <= w - half and uy <= h - half then
-            local lbl = cache[i]
-            drawPlaceAt(inner, p.id == state.homeId, ux, uy, iconSize, lbl.text, lbl.w, tz, lblH)
+            local home = p.id == state.homeId
+            if home or pins ~= 1 then
+                local lbl = cache[i]
+                drawPlaceAt(inner, home, ux, uy, iconSize, (home or pins == 3) and lbl.text or nil, lbl.w, tz, lblH)
+            end
         end
     end
 end
 
 -- 游標下的收藏（雙地圖右鍵用，Core.mapMenuFill）：圖標至少算 HIT_MIN 見方（WCAG 2.5.8 最小目標；
 -- 標記大小滑條最小 8px），名稱底框也算；重疊時取最後畫的那筆（最上層，同 _Zones.lua iconPointer）。
--- 只認 drawPlaces 畫得出來的：這張地圖的「顯示在」那格關、或圖示在邊界外都沒有目標
+-- 只認 drawPlaces 畫得出來的：這張地圖的「顯示在」那格關、圖示在邊界外、清爽模式藏掉的圖示或名稱都沒有目標
 local HIT_MIN = 24
 Core.placeAt = function(inner, wx, wy)
     if not Core.layerOn("places", inner == ISWorldMap_instance and "world" or "mini") then return nil end
+    local pins = pinsMode(inner)
     local pn = inner.playerNum or 0
     local slot = ensure(pn)
     local state, api = slot and slot.state, inner.mapAPI
@@ -503,10 +516,12 @@ Core.placeAt = function(inner, wx, wy)
     if cache and (cache.revision ~= state.revision or cache.fontH ~= fontH) then cache = nil end
     for i = state.count, 1, -1 do
         local p = state.places[i]
+        local home = p.id == state.homeId
         local ux, uy = api:worldToUIX(p.x, p.y), api:worldToUIY(p.x, p.y)
-        if ux >= half and uy >= half and ux <= inner.width - half and uy <= inner.height - half then
+        if (home or pins ~= 1)
+            and ux >= half and uy >= half and ux <= inner.width - half and uy <= inner.height - half then
             if math.abs(cx - ux) <= hit and math.abs(cy - uy) <= hit then return p end
-            local lbl = cache and cache[i]
+            local lbl = (home or pins == 3) and cache and cache[i]
             if lbl then
                 local lw = lbl.w * tz
                 local lx, ly = labelBox(inner, ux, uy, half, lw, lblH)

@@ -458,6 +458,7 @@ end
 -- 跳過，連投影都不做——外接框是視窗超集，被裁者投影後必在窗外、原本的螢幕裁切也不會畫，
 -- 逐像素不變。退化行為：uiToWorld 未就緒回 0.0F 時外接框塌縮＝三 pass 整幀全裁
 -- （舊碼該情況同樣什麼都畫不出，見 icons pass 論證）
+local NO_MASK = {}
 local function zoneFrame(inner)
     local f = inner._minidoracatZoneFrame
     local tok = inner._minidoracatFrame
@@ -483,10 +484,13 @@ local function zoneFrame(inner)
         f.layerOn = on
     end
     local surface = inner == ISWorldMap_instance and "world" or "mini"
-    on.poi = Core.layerOn("poi", surface)
-    on.parking = Core.layerOn("parking", surface)
-    on.pumps = Core.layerOn("pumps", surface)
-    on.zones = Core.layerOn("zones", surface)
+    -- 清爽模式（_Clean.lua；只有開著的角落小地圖才有表）：四層各自暫藏，只擋這一幀畫不畫，
+    -- provider 資料、候選快取與「顯示在」設定都不動；三 pass 經 providerShown 一致，資源點命中跟著消失
+    local m = Core.cleanMask and Core.cleanMask(inner) or NO_MASK
+    on.poi = Core.layerOn("poi", surface) and not m.poi
+    on.parking = Core.layerOn("parking", surface) and not m.parking
+    on.pumps = Core.layerOn("pumps", surface) and not m.pumps
+    on.zones = Core.layerOn("zones", surface) and not m.zones
     f.tok = tok -- 最後才標記：中途拋錯的半套不會被同幀其他 pass 沿用
     return f
 end

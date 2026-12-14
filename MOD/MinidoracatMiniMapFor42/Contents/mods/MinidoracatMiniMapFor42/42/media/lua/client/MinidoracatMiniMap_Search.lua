@@ -463,6 +463,10 @@ end
 --------------------------------------------------------------------------------
 local searchWin = nil
 
+function Core.searchOpen(pn)
+    return searchWin and (searchWin.playerNum or 0) == pn and searchWin:isVisible() and not searchWin.collapsed
+end
+
 local HEAD_LINES = 2 -- 狀態列與預覽列各自預留的行數（版面先留位，文字按實寬換行）
 local MSG_LINES = 2
 
