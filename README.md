@@ -369,8 +369,8 @@ modData、不同步伺服器；建立玩家、離線或重連時回到關閉（f
 
 | 遊戲版本 | 小地圖資料夾 | Zones 區域檔（另裝時） |
 | --- | --- | --- |
-| 42.22.2 | `Lua/MinidoracatMiniMap/` | `Lua/MinidoracatMiniMapZones/zones.json` |
-| 42.23 | `mod_storage/minidoracatminimapfor42/MinidoracatMiniMap/` | `mod_storage/minidoracatminimapzonesfor42/MinidoracatMiniMapZones/zones.json` |
+| 42.22.2（升級前的舊資料） | `Lua/MinidoracatMiniMap/` | `Lua/MinidoracatMiniMapZones/zones.json` |
+| 42.23.0 起 | `mod_storage/minidoracatminimapfor42/MinidoracatMiniMap/` | `mod_storage/minidoracatminimapzonesfor42/MinidoracatMiniMapZones/zones.json` |
 
 換電腦先退出遊戲，備份後把收藏 `places/`、道路 `roads/`、手繪 `sketch/`、去過與已清空 `cleared/` 連同備份檔複製到對應位置。
 升級過的電腦可能兩邊都有資料：42.23 逐檔優先讀新位置，缺檔才找舊位置，讀過不等於搬過。兩邊都要保留，勿合併覆蓋同名檔。
@@ -379,10 +379,10 @@ modData、不同步伺服器；建立玩家、離線或重連時回到關閉（f
 ## 外部工具介接
 
 伺服器端以表中的小地圖資料夾交換 POI、玩家座標和重置通知。請依**實際執行的遊戲版本**指定路徑，不靠檔案存在、版本字串或修改時間猜測。
-例如 pz-rewild 連接 42.23.0-RC4、世界 `survival`，以下將 `/srv/Zomboid` 換成實際資料夾。`PZ_VERSION` 填專服完整版本；42.22.2 要改填 `42.22.2` 並改用上表的舊位置：
+例如 pz-rewild 連接 42.23.0、世界 `survival`，以下將 `/srv/Zomboid` 換成實際資料夾。`PZ_VERSION` 填專服完整版本；本 MOD 自 42.23.0-0.63.0 起只支援 42.23.0，舊位置只留給升級前的資料：
 
 ```ini
-PZ_VERSION=42.23.0-RC4
+PZ_VERSION=42.23.0
 SAVE_PATH=/srv/Zomboid/Saves/Multiplayer/survival
 BACKUP_PATH=/srv/backups/rewild/survival
 MINIMAP_MOD_INFO_PATH=/srv/workshop/content/108600/3763913359/mods/MinidoracatMiniMapFor42/42/mod.info
@@ -659,7 +659,7 @@ MinidoracatMiniMapAPI.registerAnimalGroup(
 | 項目 | 值 |
 |------|-----|
 | **Mod ID** | `MinidoracatMiniMapFor42` |
-| **支援版本** | Build 42.21.0+ |
+| **支援版本** | Build 42.23.0+ |
 
 ## 專案結構
 

@@ -52,6 +52,9 @@ SafeHouse = {
 
 local files = {}
 function cacheFileExists(path) return files[path] ~= nil end
+local function homeFolder() return "test-cache" end
+local function homeExists(path) return files[path:match("^test%-cache/mod_storage/minidoracatminimapfor42/(.+)$")] ~= nil end
+getMyDocumentFolder, fileExists = homeFolder, homeExists
 function getFileReader(path)
     if files[path] == nil then return nil end
     local lines, i = {}, 0
@@ -453,7 +456,7 @@ saveRound()
 check(CS.index.run == "2026-11-09_06-00-00" and files[DIR .. "index.txt"]:find("^MMCLRIDX\t1\t2026%-11%-09_06%-00%-00\t") ~= nil,
     "7b 作者寫完後索引記下最後套用的 run id")
 check(#sentSince(before, "clrRefreshed", "alice") == 1, "7c 主人收到刷新")
-getModStorage, getMyDocumentFolder, fileExists = nil, nil, nil
+getModStorage, getMyDocumentFolder, fileExists = nil, homeFolder, homeExists
 -- 同一份清單不再套用；只看第一行
 aliceMark(128).ch, aliceMark(128).cs = 900, "m"
 local reads = readCount[RESETS] or 0

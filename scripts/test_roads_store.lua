@@ -32,6 +32,8 @@ local function fixture(fs)
             return { getGameMode = function() return "Sandbox" end, getWorld = function() return "Save1" end }
         end,
         cacheFileExists = function(path) return fs.files[path] ~= nil end,
+        getMyDocumentFolder = function() return "test-cache" end,
+        fileExists = function(path) return fs.files[path:match("^test%-cache/mod_storage/minidoracatminimapfor42/(.+)$")] ~= nil end,
         getFileReader = function(path)
             local text = fs.files[path]
             if path:find("..", 1, true) or fs.broken[path] or text == nil then return nil end

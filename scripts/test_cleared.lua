@@ -16,6 +16,8 @@ local function jlist(t)
 end
 local files, unreadable = {}, {}
 function cacheFileExists(path) return files[path] ~= nil end
+function getMyDocumentFolder() return "test-cache" end
+function fileExists(path) return files[path:match("^test%-cache/mod_storage/minidoracatminimapfor42/(.+)$")] ~= nil end
 function getFileReader(path)
     if unreadable[path] or files[path] == nil then return nil end
     local lines, i = {}, 0

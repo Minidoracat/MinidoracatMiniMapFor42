@@ -8,7 +8,7 @@
 MOD 本體（Steam Workshop）：
 https://steamcommunity.com/sharedfiles/filedetails/?id=3763913359
 [list]
-[*] [b]需要的版本[/b]：遊戲 Build 42.21.0 以上，並一併訂閱必要前置 [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3789836701]Minidoracat UI Library[/url]。
+[*] [b]需要的版本[/b]：遊戲 Build 42.23.0 以上，並一併訂閱必要前置 [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3789836701]Minidoracat UI Library[/url]。
 [*] [b]多人遊戲[/b]：需要伺服器啟用本 MOD。
 [*] [b]更新[/b]：系列 MOD 請都更新到最新版，更新後完整重新啟動遊戲。
 [*] [b]UI Library 還沒更新時[/b]：齒輪的「地圖顯示設定」視窗需要 UI Library 同步更新；還沒更新時按齒輪只會提示更新，設定仍可在 ESC → 選項 → MOD 修改。

@@ -34,6 +34,8 @@ end
 -- 記憶體檔案系統（getFileWriter 開檔即截斷；writeBroken＝寫不進去；unreadable[path]＝在卻打不開）
 H.files, H.unreadable, H.writeBroken, H.writes = {}, {}, false, {}
 function cacheFileExists(path) return H.files[path] ~= nil end
+function getMyDocumentFolder() return "test-cache" end
+function fileExists(path) return H.files[path:match("^test%-cache/mod_storage/minidoracatminimapfor42/(.+)$")] ~= nil end
 function getFileReader(path)
     if H.unreadable[path] or H.files[path] == nil then return nil end
     local lines, i = {}, 0

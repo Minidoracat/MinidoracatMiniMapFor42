@@ -75,19 +75,11 @@ local function legacyPosition()
         -- 與 ModOptions.load 同樣採最後一筆非空值，空欄不覆蓋前值。
         if candidate and candidate ~= "" then value = candidate end
     end
-    if GameFile ~= nil and GameFile.MOD_OPTIONS ~= nil then
-        for _, line in iter(GameFile.MOD_OPTIONS:lines()) do accept(line) end
-    elseif getModStorage ~= nil then
+    -- 原版主檔只走 GameFile；MOD 的相對路徑 API 會先讀到同名私檔。
+    if GameFile == nil or GameFile.MOD_OPTIONS == nil then
         error("GameFile.MOD_OPTIONS unavailable; refusing private ModOptions.ini")
-    -- compat-4222: 穩定後刪 else 內的舊 reader，保留 GameFile 主檔與禁止退讀私檔的檢查。
-    else
-        local exists = cacheFileExists("ModOptions.ini")
-        if exists == false then return nil end
-        if exists ~= true then error("Unknown ModOptions.ini state") end
-        local lines, n = MinidoracatMiniMapRoadCodec.readLines("ModOptions.ini")
-        if not lines then error("Cannot read legacy MiniMap floating-icon position") end
-        for i = 1, n do accept(lines[i]) end
     end
+    for _, line in iter(GameFile.MOD_OPTIONS:lines()) do accept(line) end
     local x, y = string.match(value or "", "^%s*(%d+)%s*,%s*(%d+)%s*$")
     return positionNumbers(x, y)
 end

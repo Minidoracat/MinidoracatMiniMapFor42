@@ -8,7 +8,7 @@
 The mod on Steam Workshop:
 https://steamcommunity.com/sharedfiles/filedetails/?id=3763913359
 [list]
-[*] [b]Requires[/b]: Build 42.21.0+ and [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3789836701]Minidoracat UI Library for B42[/url].
+[*] [b]Requires[/b]: Build 42.23.0+ and [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3789836701]Minidoracat UI Library for B42[/url].
 [*] [b]Multiplayer[/b]: the server must enable it.
 [*] [b]Updates[/b]: keep series mods updated to the latest version; fully restart the game after updating.
 [*] [b]Older UI Library[/b]: the gear's Map Display Settings window needs the updated UI Library; with an older one the gear only shows an update notice, and every setting is still in ESC → Options → MOD.

@@ -335,6 +335,8 @@ do
     end
     local function writes(name) return writeCount[name] or 0 end
     _G.cacheFileExists = function(name) return vfs[name] ~= nil end
+    _G.getMyDocumentFolder = function() return "test-cache" end
+    _G.fileExists = function(path) return vfs[path:match("^test%-cache/mod_storage/minidoracatminimapfor42/(.+)$")] ~= nil end
     _G.getFileReader = function(name, createIfMissing)
         -- 原版以 reader 開版面檔的版本沒有 GameFile.LAYOUT，讀取本身就會建立空檔。
         if name == "layout.ini" then GameFile.LAYOUT = nil end
@@ -388,7 +390,8 @@ do
         }
     end
     _G.iter = ipairs
-    _G.GameFile = { LAYOUT = gameFile("layout.ini") }
+    -- vfs 的 ModOptions.ini 預設就是原版主檔；要測同名私檔時另把主檔指到別的名字。
+    _G.GameFile = { LAYOUT = gameFile("layout.ini"), MOD_OPTIONS = gameFile("ModOptions.ini") }
 
     -- 原版 ISLayoutManager 用到的引擎字串函式（Java 注入面），照原語意補上
     function string.trim(s) return (string.gsub(s, "^%s*(.-)%s*$", "%1")) end
@@ -693,6 +696,7 @@ do
         coldBoot()
         check(core._floatIcon == nil and writes("layout.ini") == 0, "態D2 缺原版入口時不寫私檔位置或預設位置")
         _G.getModStorage = nil
+        GameFile.MOD_OPTIONS = gameFile("ModOptions.ini")
     end
 
     resetDisk({ ["ModOptions.ini"] = legacy })
@@ -731,19 +735,8 @@ do
     check(icon:getX() == 700 and icon:getY() == 400
         and tonumber((rowAt("1920x1080", MM_NAME) or {}).x) == 700,
         "態D2 寫入失敗沒被當成功：下次啟動仍會重試遷移")
-
-    resetDisk({ ["ModOptions.ini"] = legacy })
-    unreadable = "ModOptions.ini"
-    pcall(coldBoot)
-    unreadable = nil
-    check(core._floatIcon == nil and rowAt("1920x1080", MM_NAME) == nil
-        and vfs["ModOptions.ini"] == legacy,
-        "態D2 舊設定檔在、但讀不到：不建立預設圖標將失敗誤存成已遷移")
-    interrupted = "ModOptions.ini"
-    coldBoot()
-    interrupted = nil
-    check(core._floatIcon == nil and writes("layout.ini") == 0 and vfs["ModOptions.ini"] == legacy,
-        "態D2 已讀到座標但 reader 零回傳：不遷移未讀完的檔案")
+    -- 42.23 的 GameFile.lines 讀取失敗只回空或前綴，沒有可判斷的訊號（api-sources.md）；
+    -- 舊 reader 的「讀不到／零回傳」兩案隨 compat-4222 退場。
 
     do
         local first = "[1280x720]\r\nForeignWindow x=21 y=34\r\n"
@@ -856,7 +849,6 @@ do
     check(menuHasNoWidget and icon:getX() == 120 and icon:getY() == 240,
         "態D2 主選單套用後直接退出仍保留舊位置，不靠尚未建立的圖標或記憶體候選")
     PZAPI.ModOptions = savedModOptions
-    GameFile.MOD_OPTIONS = nil
 
     resetDisk({ ["ModOptions.ini"] = legacy })
     gameMode = "Tutorial"; players[0] = nil
@@ -1107,7 +1099,7 @@ end
 print()
 -- 條數守門（家族慣例）：整段被註解掉時數字變小但不會紅，靠這裡擋
 -- --family-floats 另驗三包共用版面、重生與原生視窗層級。
-local EXPECTED_ASSERTIONS = familyFloats and 110 or 97
+local EXPECTED_ASSERTIONS = familyFloats and 108 or 95
 if assertionCount ~= EXPECTED_ASSERTIONS then
     print("斷言條數不符：預期 " .. EXPECTED_ASSERTIONS .. "、實際 " .. assertionCount
         .. "（有測試被刪掉或跳過？）")

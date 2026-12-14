@@ -30,11 +30,7 @@ end
 -- 只供本 MOD 的交換檔判斷實體落點；個人檔與歷史繼承必須保留逐檔回讀。
 -- ModStorage.exists 也會找到舊 Lua 檔，不能拿來證明這次啟動的輸出存在。
 function Codec.currentFileExists(path)
-    if getModStorage ~= nil then
-        return fileExists(getMyDocumentFolder() .. "/mod_storage/minidoracatminimapfor42/" .. path)
-    end
-    -- compat-4222: 穩定後刪舊根存在檢查，保留上方本 ID 的實體路徑檢查。
-    return cacheFileExists(path)
+    return fileExists(getMyDocumentFolder() .. "/mod_storage/minidoracatminimapfor42/" .. path)
 end
 
 -- Kahlua：正常 EOF 是一個 nil，Java 讀取失敗卻是零個值；賦值後才檢查就分不出來。
