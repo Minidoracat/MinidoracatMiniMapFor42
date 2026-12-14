@@ -1541,6 +1541,7 @@ if PZAPI and PZAPI.ModOptions then
     -- （3787）把 UI 值寫回 option，所以此處 getValue() 已是新值。
     -- 無小地圖（主選單、沙盒連世界地圖都關、小地圖沒建成）時只存值不動作。
     function modOptions:apply()
+        if Core.cleanApply then Core.cleanApply() end
         -- 浮動圖標不依附小地圖視窗，先於下方小地圖防呆處理（內含無玩家檢查）；
         -- 實作在 MinidoracatMiniMap_FloatIcon.lua，nil 防呆＝模組缺失/版本檢查未過時略過
         if Core.updateFloatIconVisibility then Core.updateFloatIconVisibility() end
@@ -1822,12 +1823,11 @@ Core.minimapSizeFor = function(width, height, customW, customH, scale, minWH)
     return w, h
 end
 -- n 顆按鈕排成一列的最小外框寬：n 鈕＋(n-1)×2px 間距＋卡片外框 ×2＋4。
--- 4＝拖曳與迷你的下限（世界地圖、設定、更多、關閉）；10＝四個倍率檔的下限（全部按鈕都顯示）
+-- 4＝拖曳與迷你的下限（世界地圖、設定、更多、關閉）；10＝四個倍率檔沿用的下限
 Core.toolbarMinWidth = function(n, bw)
     return n * bw + (n - 1) * 2 + CHROME_BORDER * 2 + 4
 end
--- 首建尺寸的下限：四個倍率檔維持「全部按鈕都顯示」（高字級的「小（原版）」照舊被抬寬）；
--- 自訂尺寸與迷你（倍率 0）用 4 格
+-- 新增按鈕不撐大原有視窗，放不下走「更多」。自訂尺寸與迷你（倍率 0）用 4 格。
 Core.minimapMinFor = function(customW, scale, bw)
     return Core.toolbarMinWidth((customW or scale == 0) and 4 or 10, bw)
 end
@@ -2236,9 +2236,9 @@ end
 -- 「更多」在它左邊；畫面上的左右順序（TOOLBAR_ORDER）不變
 -- test:toolbar-plan:start
 Core.TOOLBAR_KEEP = { "button1", "button4", "_minidoracatSearchBtn", "_minidoracatCenterBtn",
-    "_minidoracatHomeBtn", "button3", "button2", "_minidoracatCopyBtn", "_minidoracatPerspBtn" }
+    "_minidoracatHomeBtn", "button3", "button2", "_minidoracatCopyBtn", "_minidoracatPerspBtn", "_minidoracatCleanBtn" }
 Core.TOOLBAR_ORDER = { "button1", "button2", "button3", "_minidoracatPerspBtn", "_minidoracatCenterBtn",
-    "_minidoracatCopyBtn", "_minidoracatSearchBtn", "_minidoracatHomeBtn", "button4",
+    "_minidoracatCopyBtn", "_minidoracatSearchBtn", "_minidoracatHomeBtn", "_minidoracatCleanBtn", "button4",
     "_minidoracatMoreBtn", "button6" }
 Core.TOOLBAR_MENU = { -- { 按鈕欄位, 選單項的翻譯鍵, 選後重開選單（連按用） }
     { "button3", "UI_MinidoracatMiniMap_BtnZoomIn", true },
@@ -2248,6 +2248,7 @@ Core.TOOLBAR_MENU = { -- { 按鈕欄位, 選單項的翻譯鍵, 選後重開選�
     { "_minidoracatHomeBtn", "UI_MinidoracatMiniMap_GoHome" },
     { "_minidoracatCopyBtn", "UI_MinidoracatMiniMap_MoreCopyCoords" },
     { "_minidoracatPerspBtn", "UI_MinidoracatMiniMap_MorePerspective" },
+    { "_minidoracatCleanBtn", "UI_MinidoracatMiniMap_Clean" },
 }
 -- has[name] 為真＝那顆鈕存在（直接傳小地圖外框；視角鈕缺材質時不存在）。
 -- 回傳 shown（鈕名→true，不含關閉與「更多」）、more（要不要顯示「更多」）
@@ -2285,7 +2286,7 @@ Core.toolbarMenuRun = function(mm, b, again)
 end
 -- 「更多」選單的位置（純算術）。ax, ay, ah＝「更多」鈕的絕對位置與高；mw, mh＝選單寬高；
 -- mx, mmw＝小地圖外框的絕對 x 與寬；left..bottom＝玩家 viewport。
--- shortcut: 只把選單夾進玩家 viewport、放不下改往上開；選單比 viewport 高時不捲動（最多 7 項，
+-- shortcut: 只把選單夾進玩家 viewport、放不下改往上開；選單比 viewport 高時不捲動（最多 8 項，
 -- 4x 字級加 720p 分割畫面才可能），遇到再照 _Search.lua openNativeMenu 改成可捲
 Core.toolbarMenuPos = function(ax, ay, ah, mw, mh, mx, mmw, left, top, right, bottom)
     local x = math.max(left, math.min(ax, right - mw))
@@ -2321,7 +2322,9 @@ Core.toolbarOpenMore = function(mm, at)
     for i = 1, n do
         local def = items[i]
         local b = mm[def[1]]
-        local name = getText(def[2])
+        -- 收起的眼睛不會 prerender；開選單時才取目前動作與按鍵。
+        if b == mm._minidoracatCleanBtn then b.tooltip = Core.cleanTooltip(pn) end
+        local name = b == mm._minidoracatCleanBtn and b.tooltip or getText(def[2])
         -- numOptions 在 addOption 之前讀＝這一項的索引（ISContextMenu.lua:873-883）
         local option = menu:addOption(name, mm, Core.toolbarMenuRun, b, def[3] and menu.numOptions or nil)
         if b.tooltip and b.tooltip ~= name and ISToolTip then -- 按鈕的長說明搬到選項上（同 _Search.lua optionTip）
@@ -2502,6 +2505,7 @@ installMinidoracatButtons = function(mm)
     end
     mm.bottomPanel:addChild(homeBtn)
     mm._minidoracatHomeBtn = homeBtn
+    if Core.installCleanButton then Core.installCleanButton(mm) end
     -- 「更多」：按鈕列放不下時才顯示（relayoutBottomButtons），按下開選單列出被收起的按鈕。
     -- 選單開著時再按一次＝收起：選單在按下那一刻已經自己收了（ISContextMenu.lua:283-292 onMouseDownOutside），
     -- 所以按下時記住它剛才開著，放開時就不再開。手把 forceClick 不經 onmousedown，照常開
@@ -2526,7 +2530,7 @@ installMinidoracatButtons = function(mm)
     if mm.button2 then mm.button2.tooltip = getText("UI_MinidoracatMiniMap_BtnZoomOut") end
     if mm.button3 then mm.button3.tooltip = getText("UI_MinidoracatMiniMap_BtnZoomIn") end
     if mm.button6 then mm.button6.tooltip = getText("UI_MinidoracatMiniMap_BtnClose") end
-    -- 按鈕列皮膚化：11 顆（原版 5＋本 MOD 6）統一淡框淡底＋hover 亮階（fade 混色
+    -- 按鈕列皮膚化：統一淡框淡底＋hover 亮階（fade 混色
     -- ISButton:prerender :117-133、守衛 shouldDrawBackground/shouldDrawBorder :91-100）。
     -- 鈕底半透明化後露出 outer 黑 0.8 底（ISMiniMap.lua:675）。
     -- 逐鈕呼叫、不經中間表：perspBtn 材質缺失時為 nil，表構造子中間 nil
@@ -2547,19 +2551,22 @@ installMinidoracatButtons = function(mm)
     skinBtn(mm._minidoracatPerspBtn)
     skinBtn(searchBtn)
     skinBtn(homeBtn)
+    skinBtn(mm._minidoracatCleanBtn)
     skinBtn(moreBtn)
     -- 手把：「更多」登記進原版按鈕列（ISMiniMap.lua:447 insertNewLineOfButtons；左右移看
     -- joypadButtonsY[1]、方向鍵找鄰居看 allJoypadButtons，兩者都跳過看不見的鈕，ISPanelJoypad.lua:371-381、
     -- 613）。窄寬度時放大／縮小被收起，不登記的話手把就沒有縮放入口。插在關閉鈕前＝和畫面順序一致
     local row = mm.joypadButtonsY and mm.joypadButtonsY[1]
     if row then
-        for i = 1, #row do
-            if row[i] == mm.button6 then
-                table.insert(row, i, moreBtn)
-                break
-            end
+        -- 從右往左插，眼睛在設定前，更多在關閉前。
+        for i = #row, 1, -1 do
+            if row[i] == mm.button6 then table.insert(row, i, moreBtn) end
+            if row[i] == mm.button4 and mm._minidoracatCleanBtn then table.insert(row, i, mm._minidoracatCleanBtn) end
         end
-        if mm.allJoypadButtons then mm.allJoypadButtons[#mm.allJoypadButtons + 1] = moreBtn end
+        if mm.allJoypadButtons then
+            if mm._minidoracatCleanBtn then table.insert(mm.allJoypadButtons, mm._minidoracatCleanBtn) end
+            table.insert(mm.allJoypadButtons, moreBtn)
+        end
     end
     relayoutBottomButtons(mm)
     -- 被收進「更多」的按鈕，手把可從選單執行；下面說的是全部按鈕都顯示時的現況
@@ -3340,6 +3347,7 @@ if ISMiniMapInner and ISMiniMapInner.prerender then
         -- 自由查看提示、座標膠囊、導航旗標與箭頭都讀這一欄讓位；標題列座標也靠它知道 inner 這一幀有走到這裡
         local barOk, barH = pcall(Core.navBarH, self, nil)
         self._minidoracatNavBarH = barOk and barH or 0
+        self._minidoracatCleanRight = nil
         local flOn = self._minidoracatFreelook and getBoolOption("FreeLook", true)
         if flOn then
             local hint = getText("UI_MinidoracatMiniMap_FreelookHint")
@@ -3387,6 +3395,11 @@ if ISMiniMapInner and ISMiniMapInner.prerender then
         end
         pcall(Core.drawPlayerCoords, self) -- 在導航目標之前畫（距離標籤蓋膠囊，見函式註解）
         pcall(Core.drawNavTargets, self)
+        local hintOk, hintErr = pcall(Core.drawCleanHint, self, pn)
+        if not hintOk and not self._minidoracatCleanErrLogged then
+            self._minidoracatCleanErrLogged = true
+            log("clean hint draw failed: " .. tostring(hintErr))
+        end
         -- 自己的朝向箭頭：路線、家與收藏、載具圖標都可能落在玩家腳下，所以排在它們之後
         local pfOk, pfErr = pcall(Core.drawPlayerFacing, self)
         if not pfOk and not self._minidoracatFacingErrLogged then

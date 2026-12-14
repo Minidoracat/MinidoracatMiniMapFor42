@@ -432,6 +432,9 @@ local function drawZombieDotsOn(el, optId, surface)
         gateMax = max
     end
     local st = sampleZombieDots(el, gateMax, "ZombieScanInterval")
+    -- 清爽模式（_Clean.lua，只有開著的角落小地圖才有表）：取樣與掃描通知照跑（registerScanListener 的 addon 不斷訊），只是不畫
+    local m = Core.cleanMask and Core.cleanMask(el)
+    if m and m.zombie then return end
     local c = zdotsColor()
     local nc = npcColor(pn) -- nil＝不分色（零登記在 npc.n 判斷就回）
     local size = getSliderValue("ZombieDotSize", 3, 1, 16)
@@ -909,6 +912,7 @@ local function adotsDrawName(inner, name, ux, uy, half, size, tz, nameTh, af)
     end
 end
 
+-- test:animal-dots-draw:start
 -- wildOpt/liveOpt/vehOpt＝該表面的開關選項（小地圖 AnimalWild…／世界地圖 WM 前綴）；
 -- surface＝"mini"／"world"（功能閘門 scan 用）；
 -- 風格/大小/顏色/物種與類別篩選、伺服器沙盒閘皆兩表面共用
@@ -935,6 +939,9 @@ local function drawAnimalDots(inner, wildOpt, liveOpt, vehOpt, surface)
     local st = sampleAnimalDots(inner, wantWild, wantLive, wantVeh, wantNames,
         gateMax, "VehicleAnimalScanInterval")
     if st.count == 0 then return end
+    -- 清爽模式：同殭屍點，取樣與掃描通知照跑、只是這張小地圖不畫
+    local m = Core.cleanMask and Core.cleanMask(inner)
+    if m and m.scan then return end
     local nd = wantNames and getSliderValue("AnimalNameDistance", 0, 0, 2000) or 0
     local nameP = nd > 0 and getSpecificPlayer(pn) or nil
     if nd > 0 and not nameP then wantNames = false end -- 距離啟用缺玩家＝不標名（fail closed）
@@ -994,6 +1001,7 @@ local function drawAnimalDots(inner, wildOpt, liveOpt, vehOpt, surface)
         end
     end
 end
+-- test:animal-dots-draw:end
 
 -- 主檔 prerender wrap 經 Core 動態呼叫（同 Core.drawNavRoute 慣例）
 Core.drawZombieDotsOn = drawZombieDotsOn

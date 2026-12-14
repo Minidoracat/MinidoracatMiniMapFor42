@@ -750,6 +750,51 @@ do
         "UI_MinidoracatMiniMap_PlaceMenuOf|Abcdefghijklmnopqrs...", "名稱超過 20 字截短")
 end
 
+-- 清爽模式的收藏（_Clean.lua Core.cleanMask：只有開著的角落小地圖回表，這裡由元件 clean 欄位扮演）：
+-- pins 1＝藏一般釘與名稱、2＝只藏名稱、3＝照舊，家永遠照舊；右鍵命中跟著畫出來的走；世界地圖沒有表照舊
+do
+    local t = fixture(); t.player(0)
+    assert(t.core.placesSetHomeAt(0, 500, 50))
+    local shop = assert(t.core.placesAdd(0, 100, 50, "Shop"))
+    local homeId = t.core.placesState(0).homeId
+    t.core.cleanMask = function(s) return s.clean end
+    local function surface(clean)
+        local s = { playerNum = 0, width = 1000, height = 200, glyphs = {}, texts = {}, clean = clean,
+            mapAPI = { worldToUIX = function(_, x) return x end, worldToUIY = function(_, _, y) return y end } }
+        function s:drawRect() end
+        function s:drawText(txt) self.texts[#self.texts + 1] = txt end
+        function s:drawTextZoomed(txt) self.texts[#self.texts + 1] = txt end
+        t.core.drawPlaces(s)
+        return s
+    end
+    local function hit(s, x, y)
+        local p = t.core.placeAt(s, x, y)
+        return p and p.id
+    end
+    local s1 = surface({ pins = 1 })
+    eq(#s1.glyphs, 1, "pins 1：只畫家"); eq(s1.glyphs[1].x, 492, "留下的是家")
+    eq(#s1.texts, 1, "pins 1：只剩家的名稱"); eq(s1.texts[1], "UI_MinidoracatMiniMap_PlaceHome", "家的名稱照畫")
+    eq(hit(s1, 100, 50), nil, "pins 1：藏起來的收藏沒有右鍵目標")
+    eq(hit(s1, 500, 50), homeId, "pins 1：家照樣能點")
+    eq(hit(s1, 500, 66), homeId, "pins 1：家的名稱照樣能點")
+    local s2 = surface({ pins = 2 })
+    eq(#s2.glyphs, 2, "pins 2：圖示都畫"); eq(#s2.texts, 1, "pins 2：只剩家的名稱")
+    eq(hit(s2, 100, 50), shop, "pins 2：收藏圖示能點")
+    eq(hit(s2, 112, 68), nil, "pins 2：藏起來的名稱不算")
+    eq(hit(s2, 500, 66), homeId, "pins 2：家的名稱照樣能點")
+    local s3 = surface({ pins = 3, poi = true })
+    eq(#s3.glyphs + #s3.texts, 4, "pins 3（只藏其他項目）：照平常")
+    local s4 = surface(nil)
+    eq(#s4.glyphs + #s4.texts, 4, "清爽關閉：立刻恢復")
+    eq(hit(s4, 112, 68), shop, "清爽關閉：名稱命中恢復")
+    eq(t.core.placesState(0).count, 2, "清爽模式不動收藏資料")
+    ISWorldMap_instance = { playerNum = 0, width = 1000, height = 200, glyphs = {}, texts = {},
+        mapAPI = s4.mapAPI, drawRect = s4.drawRect, drawText = s4.drawText, drawTextZoomed = s4.drawTextZoomed }
+    t.core.drawPlaces(ISWorldMap_instance)
+    eq(#ISWorldMap_instance.glyphs + #ISWorldMap_instance.texts, 4, "世界地圖沒有清爽表：照畫")
+    ISWorldMap_instance = nil
+end
+
 -- 世界右鍵與物品欄右鍵的假物件：格子、帶 sprite 屬性的物件、容器、物品、車
 local function square(x, y, z, car)
     return { getX = function() return x end, getY = function() return y end, getZ = function() return z end,

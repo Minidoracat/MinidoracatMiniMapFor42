@@ -108,7 +108,7 @@ local function bodyAlpha(w)
 end
 check(win.opaque == true, "B2b window asks the framework for an opaque body (opts.opaque)")
 checkEq(bodyAlpha(win), 1, "B2b window body is drawn at alpha 1")
-checkEq(table.concat(s.sections, ","), "base,places,roads,sketch,poicat,parking,pumps,zombie,animals,vehicles,safehouse,window,perf",
+checkEq(table.concat(s.sections, ","), "base,places,roads,sketch,poicat,parking,pumps,zombie,animals,vehicles,safehouse,window,clean,perf",
     "B3 built-in categories in fixed order without addons")
 do
     local headers, items = {}, {}
@@ -124,7 +124,7 @@ do
     end
     checkEq(table.concat(icons, ","), "base=layers,places=markerFlag,roads=media/ui/minimap_road.png,sketch=Item_Pen,poicat=pin,"
         .. "parking=carSedan,pumps=media/ui/poi_icons/color/poi_pump.png,zombie=skull,animals=pawprint,vehicles=steeringwheel,"
-        .. "safehouse=house,window=sliders,perf=chart",
+        .. "safehouse=house,window=sliders,clean=media/ui/minimap_clean.png,perf=chart",
         "B5 nav icons per category")
     local switches = {}
     for _, row in ipairs(items) do if row.switch then switches[#switches + 1] = row.id end end
@@ -507,7 +507,7 @@ do
         check(pv ~= nil, "J1 " .. id .. " has a preview")
         check(pv and not pv._failed, "J1 " .. id .. " preview draws without error")
     end
-    for _, id in ipairs({ "base", "window", "perf" }) do
+    for _, id in ipairs({ "base", "window", "clean", "perf" }) do
         check(previewOf(id) == nil, "J2 no preview on " .. id)
     end
     env.values.ZombieDotColor = 2
@@ -804,7 +804,7 @@ do
     e.zoneCats = { "farm", "loot" }
     e.boot()
     local st = e.open(0)
-    checkEq(table.concat(st.sections, ","), "base,places,roads,sketch,poicat,parking,pumps,zombie,animals,vehicles,safehouse,window,perf,zones,mappack",
+    checkEq(table.concat(st.sections, ","), "base,places,roads,sketch,poicat,parking,pumps,zombie,animals,vehicles,safehouse,window,clean,perf,zones,mappack",
         "N1 zones (order 1) then map packs (order 2) in the add-on group")
     checkEq(navRow(st.nav, "zones").icon, "zone", "N1 zones icon")
     check(navRow(st.nav, "zones").switch ~= nil and navRow(st.nav, "mappack").switch == nil, "N1 zones nav switch = ZoneLayer")
@@ -821,6 +821,12 @@ do
     local btn = e.byKey("zoneAction:1")
     btn.onclick(btn.target, btn)
     checkEq(e.triggered, "b", "N4 zone action row = Dropdown + Button with the picked value")
+    e.values.CleanZones = true
+    e.Core.cleanApply()
+    e.Core.toggleClean(0)
+    st.selectSection("zones")
+    check(textShown(e, T("UI_MinidoracatMiniMap_CleanMasked")), "N4 hidden zones tell you why")
+    e.Core.toggleClean(0)
     st.selectSection("mappack")
     check(e.byKey("MapPackLayers") and e.byKey("MapBounds") and e.byKey("WMMapBounds") and e.byKey("MapBoundsColor")
         and e.byKey("MapBoundsAlpha"), "N5 map-pack options live in the MOD maps category")
@@ -1087,7 +1093,7 @@ do
     e.Core.remoteListSig = function() return listSig end
     e.Core.remoteShowAllAuthors = function() showAllCalls = showAllCalls + 1 end
     local st = e.open(0)
-    checkEq(table.concat(st.sections, ","), "base,places,remote,roads,sketch,poicat,parking,pumps,zombie,animals,vehicles,safehouse,window,perf",
+    checkEq(table.concat(st.sections, ","), "base,places,remote,roads,sketch,poicat,parking,pumps,zombie,animals,vehicles,safehouse,window,clean,perf",
         "S1 multiplayer lists the category right after players and navigation")
     check(navRow(st.nav, "remote").switch ~= nil, "S2 nav shows the master switch")
     st.selectSection("places")
@@ -1656,6 +1662,186 @@ do
     us.search:prerender()
     ux.frame()
     checkEq(us.nav:getSelected(), "poicat", "UX3 clearing the search returns to the category")
+end
+
+-- ── CM 清爽模式分類（設計稿 minimap-quickmap-1214）：視窗之後、效能之前；啟用＝本座位暫時開關（不落盤）、快捷鍵、
+--    空清單提示、收藏點三擇＋八開關、重設；開著時受影響分類寫 CleanMasked，控制項照常可改、不動一般設定 ─────
+do
+    local e = H.load{}
+    local sec = e.Core.cleanSection
+    e.boot()
+    local st = e.open(0)
+    local function masked() return textShown(e, T("UI_MinidoracatMiniMap_CleanMasked")) end
+    local function enableBox() return e.byKey("CleanEnable") end
+    -- CM1 視窗與操作組：視窗 → 清爽模式 → 效能；本 MOD 貼圖；沒有導覽開關（暫時開關不是設定值）
+    checkEq(table.concat(st.sections, ","),
+        "base,places,roads,sketch,poicat,parking,pumps,zombie,animals,vehicles,safehouse,window,clean,perf",
+        "CM1 clean sits between window and perf")
+    local row = navRow(st.nav, "clean")
+    check(row and type(row.icon) == "table" and row.icon.path == "media/ui/minimap_clean.png" and row.switch == nil,
+        "CM1 nav row uses the clean texture and has no switch")
+    -- CM2 頁面：標題 → 啟用 → 快捷鍵 → 小標題 → 收藏點 → 八個開關 → 說明 → 重設
+    st.selectSection("clean")
+    local order = {}
+    for _, el in ipairs(e.studio().controls) do
+        local line = el._lines and table.concat(el._lines)
+        if el._findKey == "CleanEnable" then order[#order + 1] = "enable"
+        elseif el._findKey == "CleanPins" then order[#order + 1] = "pins"
+        elseif type(el._findKey) == "string" and el._findKey:find("^Clean") then order[#order + 1] = "tick"
+        elseif el._sec and e.type(el) == "MinidoracatUIButton" then order[#order + 1] = "reset"
+        elseif line == getText("UI_MinidoracatMiniMap_CleanKey", ",") then order[#order + 1] = "key"
+        elseif line == T("UI_MinidoracatMiniMap_CleanHide") then order[#order + 1] = "hide"
+        elseif line and line:gsub("%s", "") == T("UI_MinidoracatMiniMap_CleanNote"):gsub("%s", "") then
+            order[#order + 1] = "note" end
+    end
+    checkEq(table.concat(order, ","), "enable,key,hide,pins,tick,tick,tick,tick,tick,tick,tick,tick,note,reset",
+        "CM2 clean page order")
+    checkEq(e.byKey("CleanPins"):getSelected(), 1, "CM2 pins default = hide pins and names")
+    local defaults = {}
+    for _, t in ipairs(sec.ticks) do defaults[#defaults + 1] = t.id .. "=" .. tostring(e.byKey(t.id).checked) end
+    checkEq(table.concat(defaults, ","), "CleanPoi=true,CleanParking=true,CleanPumps=true,CleanSketch=false,"
+        .. "CleanZones=false,CleanMarkers=false,CleanScan=false,CleanZombie=false", "CM2 tick defaults")
+    check(enableBox().checked == false and enableBox()._enabled ~= false, "CM2 enable box off and usable")
+    check(not textShown(e, T("UI_MinidoracatMiniMap_CleanEmpty")), "CM2 no empty hint with default list")
+    -- CM3 啟用：只呼叫 toggleClean，不寫 ModOptions、不存檔、不 apply；重建後勾選讀回實際狀態
+    local before = {}
+    for k, v in pairs(e.values) do before[k] = v end
+    local saves, applies = e.saves, e.applies
+    enableBox():forceClick()
+    e.frame()
+    check(e.Core.cleanOn(0) and enableBox().checked == true, "CM3 enable toggles the seat on")
+    check(e.saves == saves and e.applies == applies, "CM3 seat toggle neither saves nor applies")
+    local changed = {}
+    for k, v in pairs(e.values) do if before[k] ~= v then changed[#changed + 1] = k end end
+    for k in pairs(before) do if e.values[k] == nil then changed[#changed + 1] = k end end
+    checkEq(table.concat(changed, ","), "", "CM3 seat toggle writes no ModOptions value")
+    -- CM4 暫藏中：受影響分類在「顯示在」列下寫 CleanMasked；值不動、控制項可改，改了照常寫
+    local want = { poicat = true, parking = true, pumps = true, places = true }
+    for _, id in ipairs(e.studio().sections) do
+        st.selectSection(id)
+        checkEq(masked(), want[id] == true, "CM4 masked note on " .. id)
+    end
+    for k, v in pairs(e.values) do if before[k] ~= v then changed[#changed + 1] = k end end
+    checkEq(table.concat(changed, ","), "", "CM4 browsing masked pages writes nothing")
+    e.values.CleanSketch, e.values.CleanScan = true, true
+    e.Core.cleanApply()
+    for _, id in ipairs({ "sketch", "animals", "vehicles" }) do
+        st.selectSection(id)
+        check(masked(), "CM4 custom mask note on " .. id)
+    end
+    e.values.CleanSketch, e.values.CleanScan = false, false
+    e.Core.cleanApply()
+    st.selectSection("parking")
+    -- 「顯示在」第一格（小地圖）
+    local cell = e.controls(function(el) return el._entry and e.type(el) == "MinidoracatUIButton"
+        and el._findKey == el._entry.id end)[1]
+    check(cell and enabledOf(cell) ~= false, "CM4 masked page controls stay usable")
+    local wasActive = cell:isActive()
+    cell.onclick(cell.target, cell)
+    checkEq(e.values[cell._entry.id], not wasActive, "CM4 editing a masked layer writes its own option")
+    cell.onclick(cell.target, cell)
+    checkEq(e.values[cell._entry.id], wasActive, "CM4 and back")
+    -- 收藏點只藏名稱仍算暫藏；照平常顯示＝不寫；殭屍點加入清單＝殭屍分類也寫
+    st.selectSection("clean")
+    e.byKey("CleanPins"):setSelected(2)
+    e.byKey("CleanZombie"):forceClick()
+    checkEq(e.values.CleanPins, 2, "CM4 pins dropdown writes its option")
+    check(e.values.CleanZombie == true and e.applies > applies, "CM4 tick writes and applies")
+    st.selectSection("places")
+    check(masked(), "CM4 names-only pins still masks places")
+    st.selectSection("zombie")
+    check(masked(), "CM4 zombie dots join the list")
+    st.selectSection("clean")
+    e.byKey("CleanPins"):setSelected(3)
+    st.selectSection("places")
+    check(not masked(), "CM4 pins kept: places not masked")
+    -- CM5 關掉：受影響分類不再寫
+    st.selectSection("clean")
+    enableBox():forceClick()
+    e.frame()
+    check(not e.Core.cleanOn(0) and enableBox().checked == false, "CM5 enable box turns the seat off")
+    st.selectSection("poicat")
+    check(not masked(), "CM5 seat off: no masked note")
+    -- CM6 空清單：開著時清空＝主檔 apply 關閉；勾選停用並寫提示，按了也不會開
+    st.selectSection("clean")
+    enableBox():forceClick()
+    e.frame()
+    check(e.Core.cleanOn(0), "CM6 seat on again")
+    for _, id in ipairs({ "CleanPoi", "CleanParking", "CleanPumps", "CleanZombie" }) do
+        e.byKey(id):forceClick()
+        e.frame()
+    end
+    check(not e.Core.cleanOn(0) and enableBox().checked == false, "CM6 emptying the list turns the seat off")
+    check(enableBox()._enabled == false and textShown(e, T("UI_MinidoracatMiniMap_CleanEmpty")),
+        "CM6 empty list: enable box disabled with the hint")
+    -- CM7 重設此分類：清單回預設、apply 一次；本座位開關與其他分類的設定不動
+    e.values.PoiIconSize, e.values.ZombieDots = 30, true
+    local reset = e.controls(function(el) return el._sec == sec and e.type(el) == "MinidoracatUIButton" end)[1]
+    applies = e.applies
+    reset.onclick(reset.target, reset)
+    e.frame()
+    check(e.values.CleanPins == 1 and e.values.CleanPoi == true and e.values.CleanParking == true
+        and e.values.CleanPumps == true and e.values.CleanZombie == false, "CM7 reset restores the list defaults")
+    check(e.applies == applies + 1, "CM7 reset applies once")
+    check(e.values.PoiIconSize == 30 and e.values.ZombieDots == true, "CM7 reset leaves other categories alone")
+    check(not e.Core.cleanOn(0) and enableBox()._enabled ~= false
+        and not textShown(e, T("UI_MinidoracatMiniMap_CleanEmpty")), "CM7 reset does not touch the seat toggle")
+    -- CM8 快捷鍵（占用／未綁定由模組組字）：ESC 套用後重建讀新字
+    e.keyName = getText("UI_MinidoracatMiniMap_CleanTaken", ",")
+    e.Core.modOptions:apply()
+    e.frame()
+    check(textShown(e, getText("UI_MinidoracatMiniMap_CleanKey", e.keyName)), "CM8 key line follows the binding text")
+    -- CM9 鍵位／眼睛在別處切換（主檔通知 settingsAfterApply）：頁面跟上
+    e.Core.toggleClean(0)
+    e.frame()
+    check(enableBox().checked == true, "CM9 outside toggle refreshes the enable box")
+    e.Core.toggleClean(0)
+    e.frame()
+    -- CM10 搜尋：清單開關是可切的勾選；啟用只給跳轉
+    st.search._entry:setText(T("UI_MinidoracatMiniMap_CleanSketch"))
+    st.search:prerender()
+    e.frame()
+    local hit = findControl(e, function(el) return el._hit and el._hit.entry and el._hit.entry.id == "CleanSketch" end)
+    check(hit and e.type(hit) == "MinidoracatUICheckbox", "CM10 list tick is a search checkbox")
+    hit:forceClick()
+    checkEq(e.values.CleanSketch, true, "CM10 search checkbox writes the list option")
+    st.search._entry:setText(T("UI_MinidoracatMiniMap_CleanEnable"))
+    st.search:prerender()
+    e.frame()
+    hit = findControl(e, function(el) return el._hit and el._hit.key == "CleanEnable" end)
+    check(hit and hit._hit.kind == "navigate", "CM10 enable is a navigate result")
+    hit.onclick(hit.target, hit)
+    e.frame()
+    checkEq(e.studio().selected, "clean", "CM10 enable result jumps to the clean page")
+    check(not e.Core.cleanOn(0), "CM10 jumping does not toggle the seat")
+end
+-- CM11 窄 viewport＋大字＋長字串：每個控制項都在內容寬內、上下不重疊，內容高蓋到最後一項（可捲動）
+do
+    local e = H.load{}
+    e.viewports[0] = { 0, 0, 520, 1000 }
+    e.boot()
+    e.keyName = string.rep("Ctrl+Shift+Comma ", 6) .. "(taken by Another Long Action Name)"
+    local st = e.open(0)
+    checkEq(e.studio().win._font, "Medium", "CM11 tall viewport uses the Medium font")
+    st.selectSection("clean")
+    st = e.studio()
+    checkEq(st.pane, "narrow", "CM11 narrow single pane")
+    local cw = st.inspector:contentWidth()
+    local bad, bottom, els = {}, 0, st.controls
+    for i, el in ipairs(els) do
+        if el.x < 0 or el.x + el.width > cw then bad[#bad + 1] = tostring(el._findKey or e.labelOf(el)) end
+        -- 同一列可並排（標籤＋下拉）；兩塊矩形真的相交才算擠在一起
+        for j = 1, i - 1 do
+            local o = els[j]
+            if el.y < o.y + o.height and o.y < el.y + el.height and el.x < o.x + o.width and o.x < el.x + el.width then
+                bad[#bad + 1] = "overlap:" .. tostring(el._findKey or e.labelOf(el)) .. "/" .. tostring(o._findKey or e.labelOf(o))
+            end
+        end
+        bottom = math.max(bottom, el.y + el.height)
+    end
+    checkEq(table.concat(bad, ","), "", "CM11 clean controls fit the narrow lane without overlapping")
+    check(textShown(e, getText("UI_MinidoracatMiniMap_CleanKey", e.keyName)), "CM11 long key text wraps instead of being cut")
+    check(st.inspector:getScrollHeight() >= bottom, "CM11 scroll height covers the last control")
 end
 
 io.write(string.format("test_settings_studio: %d assertions, %d failures\n", assertions, failures))

@@ -272,7 +272,15 @@ local function navLineH(tz)
     return 22 * tz
 end
 
+-- 右上角狀態標示優先讓位給導航；直接沿用這一幀已算好的圖形和文字範圍。
+local function reserveTopRight(inner, x, y, width)
+    if y < inner.height / 3 and x + width > inner.width * 0.4 and inner ~= ISWorldMap_instance then
+        inner._minidoracatCleanRight = math.min(inner._minidoracatCleanRight or inner.width, x)
+    end
+end
+
 local function drawNavFlag(inner, ux, uy, r, g, b, label, dist, k, tz)
+    reserveTopRight(inner, ux - 2 * k, uy - 14 * k, 13 * k)
     inner:drawRect(ux - 2 * k, uy - 14 * k, 4 * k, 15 * k, 0.8, 0, 0, 0)
     inner:drawRect(ux - k, uy - 13 * k, 2 * k, 13 * k, 1, 1, 1, 1)
     inner:drawRect(ux, uy - 14 * k, 11 * k, 8 * k, 0.8, 0, 0, 0)
@@ -297,6 +305,7 @@ local function drawNavFlag(inner, ux, uy, r, g, b, label, dist, k, tz)
         if lx < 2 then lx = 2 end
         local cy2 = ly + (i - 1) * lineH
         if cy2 < 2 then cy2 = 2 elseif cy2 > h - lineH then cy2 = h - lineH end
+        reserveTopRight(inner, lx - 4, cy2 - 1, tw + 8)
         inner:drawRect(lx - 4, cy2 - 1, tw + 8, lineH, 0.6, 0, 0, 0)
         drawMapText(inner, ln.t, lx, cy2, ln.cr, ln.cg, ln.cb, 0.95, UIFont.Medium, tz) -- drawText＝ISUIElement.lua:1293
     end
@@ -327,6 +336,7 @@ local function drawNavIndicator(inner, tx, ty, r, g, b, label, dist, k, tz, arro
     local b1x, b1y = uxn * c - uyn * s, uxn * s + uyn * c
     local b2x, b2y = uxn * c + uyn * s, -uxn * s + uyn * c
     local wing, lw = 11 * k, 2 * k
+    reserveTopRight(inner, tipx - wing - lw, tipy - wing - lw, 2 * (wing + lw))
     inner:drawLine(nil, tipx, tipy, tipx - b1x * wing, tipy - b1y * wing, lw, 0.95, r, g, b)
     inner:drawLine(nil, tipx, tipy, tipx - b2x * wing, tipy - b2y * wing, lw, 0.95, r, g, b)
     local txt = label
@@ -341,6 +351,7 @@ local function drawNavIndicator(inner, tx, ty, r, g, b, label, dist, k, tz, arro
         if px < 2 then px = 2 end
         if py < 2 then py = 2 elseif py > h - lineH then py = h - lineH end
         -- 深色底墊字（同原版玩家名牌做法 UIWorldMap.java:509），淺色地圖上才清晰
+        reserveTopRight(inner, px - 4, py - 1, tw + 8)
         inner:drawRect(px - 4, py - 1, tw + 8, lineH, 0.6, 0, 0, 0)
         drawMapText(inner, txt, px, py, 1, 1, 1, 0.95, UIFont.Medium, tz)
     end

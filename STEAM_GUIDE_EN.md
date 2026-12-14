@@ -18,6 +18,7 @@ https://steamcommunity.com/sharedfiles/filedetails/?id=3763913359
 [*] Press [b]/[/b] to toggle the mini-map (rebind: Options → Key Bindings → [MinidoracatMiniMap]). Or use the Minimap button in the family toolbar (right edge of the screen, left of the moodles): left-click toggles the mini-map, right-click ghost mode.
 [*] Press [b]M[/b] for the world map.
 [*] Press [b];[/b] for the search / trip window: look up coordinates, street names or facilities; press Enter to navigate to the selected result, or add it to your trip.
+[*] Press the comma key ([b],[/b]) or click the eye to hide mini-map markers temporarily. Press again to bring them back.
 [*] Click the gear on the mini-map for Map Display Settings.
 [/olist]
 === 🧰 Map imagery
@@ -257,7 +258,7 @@ Draw freehand lines, straight lines and notes on the world map with a pen; the m
 [*] With an older Minidoracat UI Library it stays a draggable floating icon.
 [/list]
 [*] [b]Size[/b]: five presets (Mini, Small, Medium, Large, Extra Large), or drag an edge/corner to resize freely; it's remembered automatically. It can shrink until the button row holds just four buttons.
-[*] [b]"More" menu[/b]: when the mini-map is too narrow for the whole button row, the row keeps World Map, Settings, More (three dots) and Close. Click More to get the buttons that were folded away: zoom in, zoom out, center on player, search, go home, copy coordinates, toggle view. The menu stays open after zoom in and zoom out, so you can keep clicking.
+[*] [b]More menu[/b]: Toggle view and Clean mode move into More (three dots) first. At the narrowest size only World Map, Settings, More and Close remain. More also holds zoom in, zoom out, center on player, search, go home and copy coordinates. Zooming leaves the menu open so you can click again.
 [*] [b]Ghost mode[/b] (hotkey [b]'[/b]): clicks and wheel pass through to the game; the map turns semi-transparent with an amber border, so you can make it big and keep it on screen without it getting in the way.
 [*] [b]Free look[/b]: drag the map and it stays there; click once to snap back to the player.
 [*] [b]Coordinates[/b]:
@@ -268,6 +269,14 @@ Draw freehand lines, straight lines and notes on the world map with a pen; the m
 [*] You can paste them straight into /teleportto.
 [/list]
 [*] [b]Teleport Here[/b] (MP server staff only): right-click the mini-map → "Teleport Here" is the first item, same as on the world map; only roles that can use /teleportto (admin, moderator, GM, observer) see it.
+[/list]
+[h3]Clean mode[/h3]
+{{img:18-clean-mode.jpg}}
+[list]
+[*] [b]Hide or restore markers[/b]: press the comma key ([b],[/b]) or click the eye on the mini-map. Look for “Clean” or a crossed-out eye in the top right. Press again to restore the normal view. Hover over the eye to see the current hotkey. If it says “in use”, rebind it under Options → Key Bindings → MinidoracatMiniMap.
+[*] [b]Choose what to hide[/b]: click the gear → Map Display Settings → Clean mode. By default it hides favorite pins and names, resource points, parking lots and gas pumps. For favorites you can also pick “Hide names only” or “Show as usual”. Other options include sketches, custom zones, add-on markers, animals and vehicles, and zombie dots.
+[*] [b]What stays[/b]: home, your facing arrow and navigation stay visible. Clean mode only affects the mini-map. It leaves the world map and your layer settings alone and never deletes favorites or sketches. An empty list turns clean mode off.
+[*] [b]When you rejoin or respawn[/b], the mini-map returns to normal and remembers your list. In split-screen, each player toggles the mode separately. The hotkey controls player one.
 [/list]
 === 🧰 Facing arrows & floors
 {{img:12-player-facing.jpg}}
@@ -356,7 +365,7 @@ Draw freehand lines, straight lines and notes on the world map with a pen; the m
 [*] [b]Four groups[/b] in the side list:
 [list]
 [*] Map layers: Base map & text, Players & navigation, Remote Symbols (MP only), Custom roads, Sketches, Resource points, Parking lot, Gas pumps, Zombies, Animals, Vehicles, Safehouses
-[*] Window & controls: Mini-map window, Performance notes
+[*] Window & controls: Mini-map window, Clean mode, Performance notes
 [*] Add-ons
 [*] Admin: only when the server allows Tactical view and you have the permission
 [/list]

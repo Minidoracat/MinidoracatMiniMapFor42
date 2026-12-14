@@ -417,7 +417,7 @@ check(API.registerSettingsSection("Hidden", { label = "UI_Hidden", order = 5,
 env.policy.can, env.policy.allowTactical = true, true
 local s = env.open(0)
 checkEq(table.concat(s.sections, ","),
-    "base,places,roads,sketch,poicat,parking,pumps,zombie,animals,vehicles,safehouse,window,perf,addon_Watch,addon_AutoDrive,addon_AD2,"
+    "base,places,roads,sketch,poicat,parking,pumps,zombie,animals,vehicles,safehouse,window,clean,perf,addon_Watch,addon_AutoDrive,addon_AD2,"
     .. "addon_Econ,addon_VM,addon_Broken,addon_Plain,admin,addon_WatchAdmin",
     "W2 add-ons by (order, seq); hidden dropped; admin view first in the admin group")
 checkEq(calls.visiblePn, 0, "W2 visible(pn) receives the owner slot")
@@ -629,6 +629,33 @@ do
     local label
     for _, row in ipairs(s.nav._rows) do if row.id == "addon_Plain" then label = row.label .. "/" .. row.icon end end
     checkEq(label, "UI_PlainRenamed/star", "H1 re-registration while open refreshes the nav")
+end
+
+-- ── 清爽模式暫藏擴充標記：有圖層的分類在標題下寫 CleanMasked，控制項照常可用；沒圖層或沒暫藏不寫 ──────
+do
+    env.values.CleanMarkers = true
+    Core.cleanApply()
+    Core.toggleClean(0)
+    local function masked()
+        return env.controls(function(el)
+            return el._lines and el._lines[1] == T("UI_MinidoracatMiniMap_CleanMasked")
+        end)[1] ~= nil
+    end
+    s.selectSection("addon_VM")
+    check(masked(), "CM1 layer section says the clean mode hides it")
+    local sw = env.byKey("layer:bound")
+    check(sw and sw._enabled ~= false, "CM1 layer switch stays usable while masked")
+    s.selectSection("addon_Watch")
+    check(not masked(), "CM1 section without layers has no masked note")
+    env.values.CleanMarkers = false
+    Core.cleanApply()
+    s.selectSection("addon_VM")
+    check(not masked(), "CM2 markers not in the list: no note")
+    env.values.CleanMarkers = true
+    Core.cleanApply()
+    Core.toggleClean(0)
+    s.rebuild()
+    check(not masked(), "CM2 clean mode off: no note")
 end
 
 io.write(string.format("test_addon_settings: %d assertions, %d failures\n", assertions, failures))

@@ -104,6 +104,19 @@ local lateAfter = 0
 for _, t in ipairs(e.tex) do if t.tex == "late" then lateAfter = lateAfter + 1 end end
 check(lateAfter == 0 and #e.tex == 1, "re-registering an owner replaces its provider instead of drawing twice")
 
+-- 清爽模式（_Clean.lua Core.cleanMask：只有開著的角落小地圖回表，這裡由元件 clean 欄位扮演）：藏擴充標記＝
+-- 這張小地圖不畫；恢復立刻畫回；只藏其他項目照畫；世界地圖沒有表照畫
+Core.cleanMask = function(el) return el.clean end
+local cm = inner(0); cm.el.clean = { markers = true }; Core.drawMarkers(cm.el, "mini")
+check(#cm.tex == 0 and #cm.text == 0, "clean mode hides addon markers on that minimap")
+cm.el.clean = nil; Core.drawMarkers(cm.el, "mini")
+check(#cm.tex == 1, "markers come back when clean mode ends")
+local cmo = inner(0); cmo.el.clean = { markers = false, zombie = true }; Core.drawMarkers(cmo.el, "mini")
+check(#cmo.tex == 1, "hiding other items keeps addon markers")
+local cmw = inner(1); Core.drawMarkers(cmw.el, "world")
+check(#cmw.tex == 1, "world map (no clean mask) still draws markers")
+Core.cleanMask = nil
+
 -- v2：slot 2 專用名單（VM provider 依 pn 取 buckets；其餘 provider 已空或每場只 log 一次）
 local function draw2(surface, list)
     buckets[2] = { revision = 1, markers = list }

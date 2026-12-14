@@ -198,6 +198,25 @@ mini.polys = {}
 Core.drawSketch(mini)
 check(#mini.polys > 0, "G4 兩格預設都開")
 
+-- 清爽模式（_Clean.lua Core.cleanMask：只有開著的角落小地圖回表，這裡由元件 clean 欄位扮演）：藏手繪＝這張小地圖不畫，
+-- 候選快取不動（恢復時不重建）；只藏其他項目照畫
+do
+    Core.cleanMask = function(m) return m.clean end
+    local drawn = #mini.polys
+    local rb = SK.rebuilds
+    mini.polys, mini.clean = {}, { sketch = true }
+    Core.drawSketch(mini)
+    check(#mini.polys == 0, "CL1 清爽藏手繪：小地圖不畫")
+    mini.polys, mini.clean = {}, nil
+    Core.drawSketch(mini)
+    check(#mini.polys == drawn and SK.rebuilds == rb, "CL2 清爽關閉：立刻畫回、候選快取沿用")
+    mini.polys, mini.clean = {}, { sketch = false, poi = true, zones = true }
+    Core.drawSketch(mini)
+    check(#mini.polys == drawn, "CL3 只藏其他項目：手繪照畫")
+    mini.clean = nil
+    Core.cleanMask = nil
+end
+
 -- 收到的分享：SketchReceived 關掉不畫
 do
     local before

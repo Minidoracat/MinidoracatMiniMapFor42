@@ -249,8 +249,12 @@ function H.load(opts)
             getFontHeight = function(_, font) return env.fontH[font] or 14 end,
         }
     end
+    env.keyName = ","
+    MainOptions = { keys = { { value = "MinidoracatMiniMap_Clean", key = 51 } } }
+    getKeyName = function() return env.keyName end
     getCore = function()
-        return { getScreenWidth = function() return 1920 end, getScreenHeight = function() return 1080 end }
+        return { getScreenWidth = function() return 1920 end, getScreenHeight = function() return 1080 end,
+            getKey = function() return 51 end, getAltKey = function() return 0 end }
     end
     getMouseX = function() return 0 end
     getMouseY = function() return 0 end
@@ -311,7 +315,9 @@ function H.load(opts)
 
     local boots, starts = {}, {}
     Events = { OnGameBoot = { Add = function(fn) boots[#boots + 1] = fn end },
-        OnGameStart = { Add = function(fn) starts[#starts + 1] = fn end } }
+        OnGameStart = { Add = function(fn) starts[#starts + 1] = fn end },
+        OnKeyStartPressed = { Add = function(fn) env.keyPressed = fn end },
+        OnCreatePlayer = { Add = function(fn) env.createPlayer = fn end } }
 
     -- ModOptions（PZAPI 介面）：getOption 對任何 id 都有，值存 env.values；apply 照主檔尾端呼叫
     -- Core.settingsAfterApply；addTickBox 等只記錄 ESC 頁註冊
@@ -332,10 +338,12 @@ function H.load(opts)
         getOption = function(_, id) return option(id) end,
         apply = function()
             env.applies = env.applies + 1
+            Core.cleanApply()
             if Core.settingsAfterApply then Core.settingsAfterApply() end
         end,
         addSeparator = function() end,
         addTitle = function() end,
+        addDescription = function() end,
         addTickBox = function(_, id) env.registered[#env.registered + 1] = id; return option(id) end,
         addSlider = function(_, id) env.registered[#env.registered + 1] = id; return option(id) end,
         addTextEntry = function(_, id) env.registered[#env.registered + 1] = id; return option(id) end,
@@ -558,6 +566,7 @@ function H.load(opts)
             "missing player-facing test block")
         assert(compile("local Core, getBoolOption = ...\n" .. facing, "@_Nav.lua player-facing"))(Core, Core.getBoolOption)
     end
+    dofile(REPO_CLIENT .. "MinidoracatMiniMap_Clean.lua")
     -- 真的 _Markers.lua（圖層偏好 MarkerLayers 與 drawMarkerAt）
     assert(compile(assert(readFile(REPO_CLIENT .. "MinidoracatMiniMap_Markers.lua")), "@_Markers.lua"))()
     if not MinidoracatMiniMapPOICategories then dofile(REPO_SHARED .. "MinidoracatMiniMapPOICategories.lua") end
