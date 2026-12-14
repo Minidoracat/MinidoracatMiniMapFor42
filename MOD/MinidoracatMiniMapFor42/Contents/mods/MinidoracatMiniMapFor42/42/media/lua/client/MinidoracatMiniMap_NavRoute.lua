@@ -2418,8 +2418,8 @@ end
 -- industry_railroad 鐵軌 tile（同南方鐵路對照組），42.21 起納入。
 -- 已知限制：地圖 MOD 自帶鐵路且非英文 Railroad／Branch Line 命名者漏剔（原設計即如此）
 local RAILROAD_SIGS = {
-    ["25396:5323"] = true,   -- Louisville Railroad (Doe Valley - Louisville)
-    ["25329:8953"] = true,   -- Northern Railroad (Muldraugh - Doe Valley)
+    ["25396:5323"] = true,   -- Louisville Railroad (Valley Station - Louisville)（42.22.2 及以前叫 Doe Valley - Louisville）
+    ["25329:8953"] = true,   -- Northern Railroad (Muldraugh - Valley Station)（42.22.2 及以前叫 Muldraugh - Doe Valley）
     ["23472:20392"] = true,  -- Southern Railroad (Muldraugh - Fort Knox)
     ["22371:27600"] = true,  -- Southern Railroad (Muldraugh - Fort Knox) 南段
     ["20284:28261"] = true,  -- Southwestern Railroad (Fort Knox - Irvington)

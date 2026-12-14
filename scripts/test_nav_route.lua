@@ -812,7 +812,7 @@ end
 -- 十四、Railroad 謂詞（英文 token／幾何簽名／真街道不誤殺）
 --------------------------------------------------------------------------------
 do
-    assert(mod.isRailroadStreet("Northern Railroad (Muldraugh - Doe Valley)", 0, 0),
+    assert(mod.isRailroadStreet("Northern Railroad (Muldraugh - Valley Station)", 0, 0),
         "railroad：英文 token 命中")
     assert(mod.isRailroadStreet("南方鐵路（馬爾卓）", 12664.5, 4476.5),
         "railroad：譯名下幾何簽名命中（vanilla 首點）")
