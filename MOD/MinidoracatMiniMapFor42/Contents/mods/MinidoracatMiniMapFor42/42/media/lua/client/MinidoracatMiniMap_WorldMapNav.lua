@@ -207,8 +207,69 @@ function Core.drawWorldMapPadHint(map)
 end
 
 if ISWorldMap and ISWorldMap.prerender then
+    -- UIWorldMap.render 先用上次 pick 畫高亮和 SdfBold 浮牌，才進 Lua prerender。
+    -- 只在這段期間關掉缺中文字的浮牌；不碰原版選路、路面文字或 HighlightStreet。
+    local labelMap, labelText
+    local function restoreStreetLabel()
+        if not labelMap then return end
+        labelMap.mapAPI:setBoolean("LargeStreetLabel", true)
+        local text = labelText
+        labelMap, labelText = nil, nil
+        return text
+    end
+
+    local lang = Translator.getLanguage():name()
+    if lang == "CH" or lang == "CN" then
+        Events.OnPreUIDraw.Add(function()
+            local map = ISWorldMap_instance
+            if not map or not map:isVisible() then return end
+            local api = map.mapAPI
+            if not api:getBoolean("LargeStreetLabel") then return end
+            local street = api:getStreetsAPI():getMouseOverStreet()
+            if not street then return end
+            local text = street:getTranslatedText()
+            if not text:find("[^ -~]") then return end
+            labelMap, labelText = map, text
+            api:setBoolean("LargeStreetLabel", false)
+        end)
+        Events.OnPostUIDraw.Add(restoreStreetLabel) -- UIManager 略過地圖時也要還原
+        local saveSettings = ISWorldMap.saveSettings
+        function ISWorldMap:saveSettings()
+            if labelMap == self then restoreStreetLabel() end -- 同幀稍早關圖
+            return saveSettings(self)
+        end
+    end
+
+    local function drawStreetLabel(map, text)
+        local api = map.mapAPI
+        if not api:getBoolean("ShowStreetNames") then return end
+        local streets = api:getStreetsAPI()
+        local wx, wy = streets:getMouseOverStreetWorldX(), streets:getMouseOverStreetWorldY()
+        local tm, font = getTextManager(), UIFont.Large
+        local w, h = tm:MeasureStringX(font, text), tm:getFontHeight(font)
+        local tip = math.floor(h / 3)
+        local x = math.floor(api:worldToUIX(wx, wy) - w / 2 + 0.5)
+        local y = math.floor(api:worldToUIY(wx, wy) - h * 1.5 + 0.5)
+        x = math.max(tip, math.min(x, map.width - w - tip))
+        y = math.max(0, math.min(y, map.height - h))
+        local r, g, b = 50/255, 130/255, 246/255
+        map:drawRect(x, y, w, h, 1, r, g, b)
+        map:drawPolygon(nil, x,y, x,y+h, x-tip,y+h-tip, x-tip,y+tip, r,g,b,1)
+        local right = x + w
+        map:drawPolygon(nil, right,y, right+tip,y+tip, right+tip,y+h-tip, right,y+h, r,g,b,1)
+        map:drawText(text, x, y, 1, 1, 1, 1, font)
+    end
+
     local originalWMNavPrerender = ISWorldMap.prerender
     function ISWorldMap:prerender()
+        if labelMap == self then
+            local text = restoreStreetLabel()
+            local ok, err = pcall(drawStreetLabel, self, text)
+            if not ok and not self._minidoracatWMStreetErrLogged then
+                self._minidoracatWMStreetErrLogged = true
+                print("[MinidoracatMiniMap] worldmap street label draw failed: " .. tostring(err))
+            end
+        end
         originalWMNavPrerender(self)
         local ok, err = pcall(Core.drawPlayerCoords, self)
         if not ok and not self._minidoracatWMCoordsErrLogged then

@@ -109,6 +109,11 @@ end
 function ISContextMenu:getNew(parent) return mkContext(parent.pn) end
 
 local ISWorldMap = {}
+local ISWorldMap_instance
+local Translator = { getLanguage = function() return { name = function() return "CH" end } end }
+function ISWorldMap:saveSettings()
+    self.savedLabel = self.mapAPI:getBoolean("LargeStreetLabel")
+end
 function ISWorldMap.onRightMouseUp(self, x, y)
     calls[#calls + 1] = "orig-rmb"
     if origMode == "debug" then
@@ -139,7 +144,7 @@ local Joypad = {
     AButton = 1, BButton = 2, XButton = 3, YButton = 4,
     Texture = { AButton = { name = "JoypadAButton" } },
 }
-local UIFont = { Small = "Small" }
+local UIFont = { Small = "Small", Large = "Large" }
 local function getTextManager()
     return {
         getFontHeight = function() return 16 end,
@@ -271,6 +276,9 @@ local gameStartHandlers = {}
 local Events = { OnGameStart = { Add = function(fn)
     gameStartHandlers[#gameStartHandlers + 1] = fn
 end } }
+local preUI, postUI
+Events.OnPreUIDraw = { Add = function(fn) preUI = fn end }
+Events.OnPostUIDraw = { Add = function(fn) postUI = fn end }
 -- PZ 的 Kahlua rawget 會沿 metatable 一路往上找（只有 pairs 只列 class 自己的 key），
 -- 靠 rawget 判斷「這個 class 自己有沒有設過」在遊戲裡會恆為非 nil＝永遠不會包
 local realRawget = rawget
@@ -304,6 +312,11 @@ local suffix = [=[
 return {
     ISWorldMap = ISWorldMap,
     ISContextMenu = ISContextMenu,
+    preUI = function(map)
+        ISWorldMap_instance = map
+        if preUI then preUI() end
+    end,
+    postUI = function() if postUI then postUI() end end,
     calls = calls,
     printed = printed,
     clearCalls = function() for i = #calls, 1, -1 do calls[i] = nil end end,
@@ -824,6 +837,58 @@ assert(#mod.printed == before + 1 and mod.printed[#mod.printed]:find("worldmap n
     "R8: 導航繪製失敗須 log-once（實得 " .. (#mod.printed - before) .. " 筆）")
 mod.setDrawFail(false, false)
 mod.clearCalls()
+
+-- Java 用上次 pick 的街畫浮牌和高亮，之後才進 Lua prerender 做下一次 pick。
+do
+    local map = mkWM(0)
+    local opts = { LargeStreetLabel = true, HighlightStreet = true, ShowStreetNames = true }
+    local api, street = map.mapAPI, nil
+    function map:isVisible() return true end
+    function map:drawPolygon() end
+    function api:getBoolean(k) return opts[k] end
+    function api:setBoolean(k, v) assert(k == "LargeStreetLabel"); opts[k] = v end
+    function api:getStreetsAPI() return self end
+    function api:getMouseOverStreet() return street end
+    function api:getMouseOverStreetWorldX() return 17 end
+    function api:getMouseOverStreetWorldY() return 29 end
+    function api:worldToUIX(x, y) assert(x == 17 and y == 29); return 500 end
+    function api:worldToUIY(x, y) assert(x == 17 and y == 29); return 300 end
+
+    local function frame(name, on, highlight, replace)
+        opts.LargeStreetLabel, opts.HighlightStreet = on, highlight
+        street = name and { getTranslatedText = function() return name end }
+        map.draws = {}
+        mod.preUI(map)
+        assert(opts.LargeStreetLabel == (on and not replace), "原版浮牌與中文浮牌不能雙繪")
+        assert(opts.HighlightStreet == highlight and api:getMouseOverStreet() == street, "保留原版高亮和選路")
+        map:prerender()
+        map:saveSettings()
+        assert(map.savedLabel == on, "原版儲存時不可看到暫時關閉值")
+        mod.postUI()
+        assert(opts.LargeStreetLabel == on)
+        if replace then
+            local bg, text = map.draws[1], map.draws[2]
+            assert(#map.draws == 2 and bg.kind == "rect" and text.text == name and text.font == "Large")
+            assert(bg.w >= #name * 8 and text.x + #name * 4 == 500 and text.y < 300, "牌底容納完整譯名並對正高亮")
+        else
+            assert(#map.draws == 0, "關閉、移開、英文路名不另畫浮牌")
+        end
+    end
+    frame("316號公路", true, true, true)
+    frame("316號公路", false, true, false)
+    frame(nil, true, true, false)
+    frame("常春藤湖鎮 04 號路（小地圖補）", true, false, true)
+    frame("KY-316", true, true, false)
+    frame("316号公路", true, true, true)
+    mod.preUI(map)
+    mod.postUI() -- 此幀 UIManager 跳過地圖
+    assert(opts.LargeStreetLabel, "沒有 prerender 也要歸還開關")
+    mod.preUI(map)
+    map:saveSettings() -- 比地圖早畫的元件關掉地圖
+    mod.postUI()
+    assert(map.savedLabel and opts.LargeStreetLabel, "中途關圖也不能存下暫時值")
+    mod.clearCalls()
+end
 
 -- K1: 工具作用中，工具要的鍵（道路工具的 Enter／Backspace）不讓遊戲收到；沒有工具＝照原版（只認原版的鍵）
 local wmK = mkWM(0)
