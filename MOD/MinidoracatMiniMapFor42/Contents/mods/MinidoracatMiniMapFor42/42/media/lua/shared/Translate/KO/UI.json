@@ -784,7 +784,7 @@
     "UI_MinidoracatMiniMap_SketchShareWhy_savefailed": "서버 저장에 실패했습니다. 다음 접속 때 다시 보냅니다.",
     "UI_MinidoracatMiniMap_SketchShareWhy_readonly": "서버의 손그림 파일을 읽을 수 없어 공유를 멈췄습니다.",
     "UI_MinidoracatMiniMap_SketchShareWhy_identity": "화면 분할 2~4번째 플레이어는 신원을 확인할 수 없어 손그림을 공유할 수 없습니다.",
-    "UI_MinidoracatMiniMap_WhatsNew": "미니맵에 간결 모드가 추가됐습니다. 쉼표 키나 눈 아이콘으로 전환하세요.",
+    "UI_MinidoracatMiniMap_WhatsNew": "운전 중에는 직접 그린 도로의 입구로 안내합니다. 끝점은 노면 위에서만 붙습니다.",
     "UI_MinidoracatMiniMap_PoiBlockMethod": "표시 방식",
     "UI_MinidoracatMiniMap_PoiBlockCats": "분류",
     "UI_MinidoracatMiniMap_PoiBlockVisited": "방문과 파밍 완료",

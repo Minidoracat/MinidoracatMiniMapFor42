@@ -784,7 +784,7 @@
     "UI_MinidoracatMiniMap_SketchShareWhy_savefailed": "The server couldn't save; it will be sent again next time you log in.",
     "UI_MinidoracatMiniMap_SketchShareWhy_readonly": "The server's sketch file can't be read; sharing is paused.",
     "UI_MinidoracatMiniMap_SketchShareWhy_identity": "Split-screen players 2-4 can't be verified, so they can't share sketches.",
-    "UI_MinidoracatMiniMap_WhatsNew": "Press the comma key or click the eye to toggle clean mode on the mini-map.",
+    "UI_MinidoracatMiniMap_WhatsNew": "Driving routes now use custom driveway entrances. Endpoints snap only on the road.",
     "UI_MinidoracatMiniMap_PoiBlockMethod": "Marking method",
     "UI_MinidoracatMiniMap_PoiBlockCats": "Categories",
     "UI_MinidoracatMiniMap_PoiBlockVisited": "Visited and cleared",

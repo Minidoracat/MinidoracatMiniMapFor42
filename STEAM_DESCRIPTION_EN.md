@@ -27,7 +27,7 @@ Keep every Minidoracat MiniMap series mod up to date and restart the game after 
 [*] [b]Image-based maps[/b]: full-color maps with resource points, parking lots and gas pumps. Use clean mode to hide markers temporarily
 [*] [b]Search[/b]: coordinates, street names and facilities, filter by type, press Enter to navigate
 [*] [b]Navigation, trips & home[/b]: up to 16 targets on road-following routes that replan when you go off course; one-click Go home
-[*] [b]Custom roads[/b]: where the map has no road data, use the road button at the bottom right of the world map to draw a road or record one while driving, and navigation uses it
+[*] [b]Custom roads[/b]: draw or record a driveway and connect it to the main road so driving directions can lead you to its entrance
 [*] [b]World map sketches[/b]: carry a pen to draw lines and write notes on the world map; the mini-map shows them too
 [*] [b]Visited & cleared[/b]: resource points remember where you've been and what you've looted, and can be shared with teammates
 [*] [b]Icons & facing[/b]: zombies, NPCs, animals, vehicles, street names and safehouses, plus which way your teammates face and who is on another floor

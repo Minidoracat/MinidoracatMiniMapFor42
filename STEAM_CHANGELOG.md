@@ -1,14 +1,16 @@
-[h1]Minidoracat MiniMap for B42 42.23.0-0.63.1[/h1]
-[i]2026-12-15[/i]
+[h1]Minidoracat MiniMap for B42 42.23.0-0.64.0[/h1]
+[i]2026-12-16[/i]
 
 [b]English summary[/b]
 [list]
-[*] Hover over a road on the world map to see its Chinese name on the blue label instead of question marks.
-[*] The label now fits the full street name in both Traditional and Simplified Chinese.
-[*] You can still switch the label and street highlighting on or off independently in the gear menu.
+[*] Driving directions now look for the entrance to a custom driveway instead of stopping on a nearby main road.
+[*] When drawing or dragging an endpoint, place it on the road surface to snap it into place. Zooming out no longer increases the snap distance. Hold Shift to skip snapping.
+[*] An endpoint marked "Don't connect this end to roads" stays disconnected when moved. Right-click it and choose "Connect this end to roads" to reconnect it.
 [/list]
 
 [h3]🔧 修正[/h3]
 [list]
-[*] [b]世界地圖的中文路名不再變成問號[/b]：滑鼠移到道路上時，藍色浮牌會顯示完整中文路名，仍可在齒輪選單分別開關浮牌和街道高亮。
+[*] [b]開車導航不再把隔壁主路當成車道入口[/b]：目的地在自訂車道上時，導航會找接得上的入口，不再因為主路離目的地比較近，就把路線畫到主路為止。
+[*] [b]畫路時拉遠地圖，端點不再跳到遠處的路上[/b]：新增或拖曳端點時，要落在路面上才會吸附。按住 Shift 可以暫停吸附。
+[*] [b]不想接上的路口會保持分開[/b]：設為「這端不接道路」的端點，拖到路面上也不會自動接上。要接回去，可在端點按右鍵選「這端接上道路」。
 [/list]

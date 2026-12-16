@@ -784,7 +784,7 @@
     "UI_MinidoracatMiniMap_SketchShareWhy_savefailed": "O servidor não conseguiu salvar; será enviado de novo na próxima vez que você entrar.",
     "UI_MinidoracatMiniMap_SketchShareWhy_readonly": "O arquivo de desenhos do servidor não pode ser lido; o compartilhamento está pausado.",
     "UI_MinidoracatMiniMap_SketchShareWhy_identity": "Os jogadores 2-4 da tela dividida não podem ser verificados, então não podem compartilhar.",
-    "UI_MinidoracatMiniMap_WhatsNew": "Pressione a vírgula ou clique no olho para ativar ou desativar o modo limpo do minimapa.",
+    "UI_MinidoracatMiniMap_WhatsNew": "Ao dirigir, o GPS indica a entrada da estrada que você desenhou.",
     "UI_MinidoracatMiniMap_PoiBlockMethod": "Método de marcação",
     "UI_MinidoracatMiniMap_PoiBlockCats": "Categorias",
     "UI_MinidoracatMiniMap_PoiBlockVisited": "Visitados e saqueados",

@@ -61,7 +61,7 @@ do
         and ui.CAPABILITIES and ui.CAPABILITIES.whatsNew and ui.WhatsNew then
         ui.WhatsNew.register({
             modId = "MinidoracatMiniMapFor42",
-            since = "0.63.0",
+            since = "0.64.0",
             name = "UI_MinidoracatMiniMap_DockLabel",
             text = "UI_MinidoracatMiniMap_WhatsNew",
         })

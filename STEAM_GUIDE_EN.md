@@ -191,7 +191,9 @@ Where a mod map has no road data, on roads players built themselves, or on dirt 
 [*] [b]Leaving midway[/b]: Esc exits and keeps the line; continue or discard it from the Roads tab.
 [*] [b]Recording[/b]: drive (or walk) along the road you want to keep, then press "Stop recording" to check and trim it on the world map before saving.
 [*] [b]Width and surface[/b]: measured while recording where possible; widths that couldn't be measured are marked as estimated. The save form has four sections you can change: name, surface (paved, gravel, dirt), width and ends.
-[*] [b]Joining roads[/b]: ends snap to nearby roads while drawing; the "Ends" section of the save form says whether each end is connected, and for an end within 30 tiles of a road it says how far away the road is; "Connect to road" joins it. Dead ends are fine.
+[*] [b]Joining roads[/b]: place or drag an endpoint onto the road surface to snap it into place. Zooming out no longer increases the snap distance. Check "Ends" before saving. If an unconnected end is within 30 tiles of a road, you can see the distance and click "Connect" to bridge the gap.
+[*] [b]Keeping just one entrance[/b]: right-click the other end and choose "Don't connect this end to roads" to keep it a dead end even near a main road. Choose "Connect this end to roads" to undo that choice.
+[*] [b]Driving directions[/b]: when your destination is on a custom driveway, navigation looks for a connected entrance. If the route ends on the main road instead, check that the entrance is connected and the driveway isn't marked "Not used for navigation". Drawing a road doesn't remove walls or open gates.
 [*] [b]Toolbar[/b]: while drawing or recording, the toolbar at the top is a single row, and the help under it only covers the keyboard or the gamepad, whichever you are using; it wraps when it doesn't fit. Discarding an unsaved road asks first.
 [*] [b]Warnings[/b]: sharp turns and possible buildings in the way are only flagged; they don't block saving.
 [*] [b]Editing the shape[/b]: drag a point to move it, click a small circle to add one, right-click a point for its menu.
