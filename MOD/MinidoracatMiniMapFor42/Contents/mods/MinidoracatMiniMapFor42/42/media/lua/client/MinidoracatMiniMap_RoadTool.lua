@@ -19,8 +19,6 @@ local RT = {
     DRAG_PX = 4,         -- 拖曳門檻（任一軸，原版要兩軸都超過，ISWorldMapSymbols.lua:36）
     HIT_PX = 9,          -- 點的命中半徑（畫面 px）
     MID_PX = 7,          -- 中段小圓的命中半徑
-    SNAP_PX = 18,        -- 吸附範圍（畫面 px，換成格再夾在 SNAP_MIN..SNAP_MAX）
-    SNAP_MIN = 2, SNAP_MAX = 30,
     CONNECT_NEAR = 30,   -- 存檔提醒：端點 30 格內有路才提醒沒接上（使用者 2026-10-23 確認）
     CONNECTED = 1.5,     -- 端點離道路這麼近就算接上（NavCore 建圖另有自己的容差）
     SHARP_DEG = 100,     -- 急彎門檻（轉向角，0＝直行）
@@ -275,27 +273,15 @@ local function segRemove(t, k)
     if t and t[k] ~= nil then table.remove(t, k) end
 end
 
--- 吸附：Shift 按著不吸；不是端點不吸；navNearestRoad 沒有或沒路回 nil。編輯既有的路時跳過它自己
--- （navNearestRoad 第 5 參 skipRoadId，NavCore），不然端點會吸回這條路的舊形狀
-function Tool:snapFor(wx, wy, isEnd)
-    if not isEnd or not Core.navNearestRoad then return nil end
-    if isShiftKeyDown and isShiftKeyDown() then return nil end
-    local ppu = self:ppu()
-    local maxDist = ppu > 0 and RT.SNAP_PX / ppu or RT.SNAP_MAX
-    if maxDist < RT.SNAP_MIN then maxDist = RT.SNAP_MIN elseif maxDist > RT.SNAP_MAX then maxDist = RT.SNAP_MAX end
-    local ok, near = pcall(Core.navNearestRoad, self.pn, wx, wy, maxDist, self.roadId)
-    if ok and type(near) == "table" and type(near.x) == "number" and type(near.y) == "number" then
-        return near
-    end
+-- 預覽、加點與拖曳都看實際路幅，縮遠不能把隔街的路自動接上。路外缺口交給表單「接上」。
+function Tool:snapFor(wx, wy, i, n)
+    if not Core.navNearestRoad or (isShiftKeyDown and isShiftKeyDown()) then return nil end
+    local e = i == 1 and 1 or (i == n and 2 or nil)
+    if not e or self.ends[e] == "free" then return nil end
+    local ok, near = pcall(Core.navNearestRoad, self.pn, wx, wy, RT.CONNECT_NEAR, self.roadId)
+    if ok and type(near) == "table" and near.onRoad == true
+        and type(near.x) == "number" and type(near.y) == "number" then return near end
     return nil
-end
-
-function Tool:ppu()
-    local api = self.mapAPI
-    local cx, cy = api:getCenterWorldX(), api:getCenterWorldY()
-    local ax, ay = api:worldToUIX(cx, cy), api:worldToUIY(cx, cy)
-    local bx, by = api:worldToUIX(cx + 8, cy), api:worldToUIY(cx + 8, cy)
-    return math.sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay)) / 8
 end
 
 -- 畫線加點（新點一定是終點，吸附）。上一個終點不再是端點：吸附過就放回原位（中間點不吸附）
@@ -306,7 +292,7 @@ function Tool:addPoint(wx, wy)
         return false
     end
     local rx, ry = RT.half(wx), RT.half(wy)
-    local snap = self:snapFor(wx, wy, true)
+    local snap = self:snapFor(wx, wy, n + 1, n + 1)
     local x, y = rx, ry
     if snap then x, y = RT.half(snap.x), RT.half(snap.y) end
     -- 跟上一點重合＝零長度段（RoadData 拒存）：不加
@@ -360,7 +346,7 @@ end
 -- 把第 i 點放到 (wx, wy)；端點吸附，中間點不吸附
 function Tool:setPoint(i, wx, wy)
     local n = self:count()
-    local snap = self:snapFor(wx, wy, i == 1 or i == n)
+    local snap = self:snapFor(wx, wy, i, n)
     if snap then wx, wy = snap.x, snap.y end
     self.pts[i * 2 - 1], self.pts[i * 2] = RT.half(wx), RT.half(wy)
     if i == n then self.lastRaw = nil end
@@ -968,11 +954,10 @@ function Tool:drawOverlay()
     if self.form == nil and (self.mode == "draw" and not self:pointAt(cx, cy) or self.moving or self.moveIdx) then
         local wx, wy = self:toWorld(cx, cy)
         local idx = self.moving or self.moveIdx
-        local isEnd = idx == nil or idx == 1 or idx == n
-        local key = string.format("%.1f,%.1f,%s", wx, wy, tostring(isShiftKeyDown and isShiftKeyDown()))
+        local key = string.format("%.1f,%.1f,%s,%s", wx, wy, tostring(idx), tostring(isShiftKeyDown and isShiftKeyDown()))
         if self.snapKey ~= key then
             self.snapKey = key
-            self.snapHit = self:snapFor(wx, wy, isEnd)
+            self.snapHit = self:snapFor(wx, wy, idx or n + 1, idx and n or n + 1)
         end
         local hit = self.snapHit
         if hit then snapX, snapY, snapName = api:worldToUIX(hit.x, hit.y), api:worldToUIY(hit.x, hit.y), hit.name end

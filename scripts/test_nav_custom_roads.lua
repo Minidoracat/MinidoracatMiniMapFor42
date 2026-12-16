@@ -304,6 +304,61 @@ do
         "車上：沿自訂道路開到目標")
 end
 
+-- Riverside：東口連通，西口 free。不能從西邊跳上車道，也不能只圖近停在主路。
+do
+    local x = 6220.5
+    local streets = { official({ 6000, 5283, 6315, 5283 }, 10), official({ 6243, 5288, 6243, 5396 }, 8) }
+    local function graph(pts, ends, mask)
+        return build(streets, { road(pts, { ends = ends, mask = mask }) }, function(_, _, src) return src end)
+    end
+    local function east(y)
+        return graph({ 6278.5, 5283, 6278.5, y, x, y, x, 5275 }, { "snap", "free" })
+    end
+    local g = east(5246)
+    local function viaEast(r)
+        assert(r.snapDist == 0 and passes(r, 6278.5, 5283) and r.ey == 5275 and customCount(r) > 0,
+            "車從東口進，停在距站點一格的西端")
+    end
+    viaEast(assert(find(g, 6243, 5380, x, 5276, 0)))
+    viaEast(assert(find(g, x, 5283, x, 5276, 0))) -- 同段直達也是候選
+    local q = mod.routeQuery(g, 6243, 5380, x, 5276, nil, nil, nil, 12, nil, 2, 0)
+    while not mod.queryRun(q, 1) do end
+    viaEast(assert(q.route))
+    local function onMain(r)
+        assert(r.ey == 5283 and customCount(r) == 0, "保留主路而非硬鎖自訂路")
+    end
+    onMain(assert(mod.findRoute(g, 6243, 5380, x, 5276, nil, nil, nil, 3, nil, nil, 0)))
+    onMain(assert(mod.findRoute(g, 6243, 5380, x, 5276, 6278.5, 5260, 6, 12, nil, nil, 0)))
+    onMain(assert(find(east(4900), 6243, 5380, x, 5276, 0)))
+    onMain(assert(find(g, 6243, 5380, x, 5276.5, 0)))
+    onMain(assert(find(g, 6243, 5380, x, 5276, 1)))
+    local r = assert(find(g, x, 5283, x, 5245, 0))
+    assert(r.snapDist == 0 and passes(r, 6278.5, 5283), "不能從西端起步抄近路")
+    for _, y in ipairs({ 5283, 5275.5, 5275 }) do
+        local joined = graph({ x, y, x, 5240 })
+        assert(find(joined, 6243, 5380, x, 5245, 0).ey == 5245, "中線、7.5、8 格合法入口")
+    end
+    local short = graph({ x, 5283, x, 5260 })
+    assert(find(short, 6243, 5380, x, 5245, 0).ey == 5260, "只畫到半途不自動延伸")
+    for _, island in ipairs({
+        graph({ x, 5273.5, x, 5240 }), graph({ x, 5278, x, 5240 }, { "free", "snap" }),
+        graph({ x, 5283, x, 5240 }, nil, 2),
+        graph({ x - 50, 5273.5, x + 50, 5273.5 }, { "free", "free" }),
+    }) do
+        onMain(assert(find(island, x, 5283, x, 5245, 0)))
+        onMain(assert(find(island, 6243, 5380, x, 5245, 0)))
+    end
+    assert(mod.nearestRoad(g, 0, 6100, 5278, 30).onRoad, "寬路路緣仍在路面")
+    assert(not mod.nearestRoad(g, 0, 6100, 5273.5, 30).onRoad, "不能自動跨過路緣外的缺口")
+    assert(not mod.nearestRoad(g, 0, 5997, 5283, 30).onRoad, "不延長官方死巷")
+    local deadEnd = build({ official({ 10950, 9744, 11002, 9744 }) })
+    local len = math.sqrt(76^2 + 28^2)
+    local function diagonal(d)
+        return mod.nearestRoad(deadEnd, 0, 11002 + d * 76 / len, 9744 + d * 28 / len, 30).onRoad
+    end
+    assert(diagonal(1) and not diagonal(1.000001), "斜向點在端點外正好一格才吸附")
+end
+
 -- 甲十三、6000 段自訂道路擠在鎮上也建得出圖（2026-10-23 RoadsPerfE2E：實機建圖一律
 -- pair scan work limit exceeded）。外框預篩只處理真的靠近的段對；每 tick 預算 900 下，
 -- 建圖 tick 數要和官方路網同一量級（沒預篩要 2593 tick≈60fps 43 秒，預篩後 430）。
@@ -530,6 +585,7 @@ local function world(records, list, src)
         assert(load(src or source, "navroute-full", "t", env))()
     end
     W.core, W.api, W.gameStart = env.MinidoracatMiniMapCore, env.MinidoracatMiniMapAPI, gameStart
+    W.env = env
     function W.run(n) for _ = 1, n or 1 do tick.fire() end end
     function W.wait(pred)
         for _ = 1, 600 do
@@ -703,5 +759,123 @@ assert(kept == l1 and keptState == "ok", "換圖後先照回舊表、state ok，
 assert(L.wait(function() return routeTo(L) ~= l1 end), "背景照新圖算完換新表")
 local l2 = routeTo(L)
 assert(passes(l2, 3250, 3200) and not passes(l1, 3250, 3200), "新表照新形狀")
+
+-- v15：真行程、真路網與快取。站點在路外時，只有從原終錨出發、不碰其他道路才可交給自駕驗鋪面。
+do
+    local f = assert(io.open((srcPath:gsub("_NavRoute.lua$", "_Itinerary.lua")), "rb"))
+    local itinerary = f:read("*a")
+    f:close()
+    local function approach(active, visible, extra, main, startY)
+        local records = { record(main or { 3100, 3100, 3400, 3100 }, "Main"), extra }
+        local w = world(records, active)
+        local env, core, api = w.env, w.core, w.api
+        local player, md = env.getSpecificPlayer(0), {}
+        if startY then player.getX, player.getY = function() return 3200 end, function() return startY end end
+        player.getModData, player.isDead = function() return md end, function() return false end
+        player.getVehicle = function() return { isStopped = function() return true end } end
+        env.rawget, env.isClient, env.Events.OnCreatePlayer = rawget, function() return false end, event()
+        core.navGateAllows = function() return true end
+        core.roadsReady = function() return true end
+        core.roadsVisible = function() return visible end
+        local chunk
+        if setfenv then chunk = assert(compile(itinerary)); setfenv(chunk, env)
+        else chunk = assert(load(itinerary, "itinerary", "t", env)) end
+        chunk()
+        assert(api.navApiVersion >= 15 and core.navLoadItinerary(0))
+        assert(core.navSetTarget(0, 3200, 3140))
+        core.navKickEngine(w.surface)
+        assert(w.wait(function() return w.state() == "ready" end))
+        local r = assert(api.requestRoute(0, 3200, 3140))
+        return w, r, api.canApproachNavLeg
+    end
+    local _, _, straight = approach({}, {}, nil, { 3100, 3100, 3200, 3100, 3300, 3100, 3400, 3100 })
+    assert(straight(0, 3200, 3100, 3200, 3140, 3), "同一直路的形狀點不是路口")
+    local _, _, gap = approach({}, {}, record({ 3210, 3100, 3400, 3100 }, "Main"), { 3100, 3100, 3200, 3100 })
+    assert(gap(0, 3200, 3100, 3200, 3140, 7) and not gap(0, 3200, 3100, 3200, 3140, 8),
+        "同名同寬直路斷開 10 格：掃到對面路段就不能當作相鄰切點")
+    for _, points in ipairs({
+        { 3100, 3100, 3198, 3100, 3400, 3100 },
+        { 3100, 3100, 3202, 3100, 3400, 3100 },
+        { 3100, 3100, 3195, 3100, 3198, 3100, 3202, 3100, 3400, 3100 },
+    }) do
+        local shape, at, near = approach({}, {}, nil, points)
+        if at.ex ~= 3200 then
+            assert(not near(0, at.ex, at.ey, 3200, 3140, 8), "錯開垂足後斜距超過 40 格仍要拒絕")
+        end
+        assert(shape.core.navSetTarget(0, 3200, 3138))
+        local anchor = assert(shape.api.requestRoute(0, 3200, 3138))
+        assert(near(0, anchor.ex, anchor.ey, 3200, 3138, 8), "掃掠帶內的相鄰直線切點不是別條道路")
+    end
+    local crossing, _, branch = approach({}, {}, record({ 3198, 3100, 3198, 3060 }, "Main"))
+    assert(crossing.core.navSetTarget(0, 3200, 3138))
+    local junction = assert(crossing.api.requestRoute(0, 3200, 3138))
+    assert(not branch(0, junction.ex, junction.ey, 3200, 3138, 8), "同名支路也不能穿過")
+    local _, _, turn = approach({}, {}, nil, { 3100, 3100, 3200, 3100, 3300, 3070 })
+    assert(not turn(0, 3200, 3100, 3200, 3140, 3), "轉角不能視為同一直路")
+    local w, r, ask = approach({}, {})
+    local token, _, _, _, phase, rev = w.api.getNavLeg(0)
+    local ok, proof = ask(0, 3200, 3100, 3200, 3140, 3)
+    assert(r.ey == 3100 and ok and proof, "40 格、未畫道路的純查詢")
+    assert(w.api.requestRoute(0, 3200, 3140) == r and w.api.getNavLeg(0) == token
+        and phase == "navigating" and w.api.getNavItinerary(0).revision == rev, "不改快取、站點、到站或版本")
+    for _, pad in ipairs({ 0, -1, 8.1, 0/0, math.huge, "3" }) do
+        assert(not ask(0, 3200, 3100, 3200, 3140, pad))
+    end
+    assert(not ask(1, 3200, 3100, 3200, 3140, 3) and not ask(0, 3201, 3100, 3200, 3140, 3))
+    assert(not ask(0, 3200, 3100, 3200, 3139, 3) and not ask(0, 3200, 3100, 3200, 3140, 4, proof))
+    assert(not ask(0, 3200, 3100, 3200, 3140, 3, {}))
+    w.core.roadsReady = function() return false end
+    assert(not ask(0, 3200, 3100, 3200, 3140, 3) and not ask(0, 3200, 3100, 3200, 3140, 3, proof),
+        "道路未就緒時首查與既有憑據都不放行")
+    w.core.roadsReady = function() return true end
+    w.api.requestRoute(0, 3300, 3100)
+    assert(not ask(0, 3200, 3100, 3200, 3140, 3) and ask(0, 3200, 3100, 3200, 3140, 3, proof),
+        "同站重算仍可用原錨，新的查詢不能借別人的快取")
+    w.change({})
+    assert(not ask(0, 3200, 3100, 3200, 3140, 3, proof), "異動當下就失效，不等防抖")
+    local g = w.graph()
+    w.clock = w.clock + 1000
+    assert(w.wait(function() return w.graph() ~= g end))
+    w.api.requestRoute(0, 3200, 3140)
+    assert(not ask(0, 3200, 3100, 3200, 3140, 3, proof), "換圖後原憑據不能復活")
+    local _, fresh = ask(0, 3200, 3100, 3200, 3140, 3)
+    assert(fresh and w.core.navSetTarget(0, 3200, 3140))
+    assert(not ask(0, 3200, 3100, 3200, 3140, 3, fresh), "同座標新站也要重驗")
+    assert(w.core.navSetTarget(0, 3200, 3141))
+    w.api.requestRoute(0, 3200, 3141)
+    assert(not ask(0, 3200, 3100, 3200, 3141, 3), "超過 40 格不放行")
+    for _, e in ipairs({ "snap", "free" }) do
+        local half = road({ 3200, 3100, 3200, 3125 }, { ends = { "snap", e } })
+        local _, endAt, check = approach({ half }, { { road = half.road, enabled = true } })
+        assert(endAt.ey == 3125 and check(0, 3200, 3125, 3200, 3140, 3) == (e == "snap"),
+            "已沿連通車道開到半途，只有非 free 的盡頭可續行")
+    end
+    local unpinned = road({ 3200, 3100, 3200, 3125 }, { ends = { "free", "snap" } })
+    local _, coincident, noEntry = approach({ unpinned }, { { road = unpinned.road, enabled = true } })
+    assert(coincident.ey == 3125 and not noEntry(0, 3200, 3125, 3200, 3140, 3), "free 端恰與中線重合也不自動續行")
+    for _, y in ipairs({ 3100, 3104.5, 3105.5 }) do
+        local half = road({ 3200, y, 3200, 3125 })
+        local visible = { { road = half.road, enabled = true } }
+        local _, endAt, check = approach({ half }, visible)
+        assert(endAt.ey == 3125 and check(0, 3200, 3125, 3200, 3140, 6), "入口吸到主路後仍能辨認原稿末端")
+        local _, mid, again = approach({ half }, visible, nil, nil, 3112)
+        assert(mid.ey == 3125 and again(0, 3200, 3125, 3200, 3140, 6), "重算只剩車道仍能證明入口連通")
+    end
+    local alone = road({ 3200, 3110, 3200, 3125 })
+    local private = road({ 3200, 3100, 3200, 3110 }, { mask = 2 })
+    for _, list in ipairs({ { alone }, { alone, private } }) do
+        local _, mid, check = approach(list, { { road = alone.road, enabled = true } }, nil, nil, 3112)
+        assert(mid.ey == 3125 and not check(0, 3200, 3125, 3200, 3140, 3), "孤島或借別人的入口都不放行")
+    end
+    local island = road({ 3200, 3110, 3200, 3140 })
+    local _, stopped, disconnected = approach({ island }, { { road = island.road, enabled = true } })
+    assert(stopped.ey == 3100 and not disconnected(0, 3200, 3100, 3200, 3140, 3), "不得穿過孤島")
+    local blocked = { { road = road({ 3150, 3120, 3250, 3120 }).road, enabled = false } }
+    local _, _, disabled = approach({}, blocked)
+    assert(not disabled(0, 3200, 3100, 3200, 3140, 3), "停用道路中間相交也擋")
+    local _, _, parallel = approach({}, {}, record({ 3206, 3115, 3206, 3155 }, "Side"))
+    assert(parallel(0, 3200, 3100, 3200, 3140, 3) and not parallel(0, 3200, 3100, 3200, 3140, 4),
+        "平行道路看路幅加車身半徑")
+end
 
 print("test_nav_custom_roads: OK")

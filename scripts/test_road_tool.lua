@@ -333,7 +333,7 @@ end
 -- S. 吸附：端點靠近道路吸過去；Shift 這一點不吸；上一個終點變成中間點時放回原位
 --------------------------------------------------------------------------------
 nearest = function(pn, x, y, maxDist)
-    if y > 8 and y < 12 then return { x = x, y = 10, dist = math.abs(y - 10), name = "Mabel St" } end
+    if y > 8 and y < 12 then return { x = x, y = 10, dist = math.abs(y - 10), name = "Mabel St", onRoad = true } end
 end
 do
     local t = newTool()
@@ -349,6 +349,28 @@ do
     click(t, 80, 60)
     check(t.pts[4] == 11 and t.pts[2] == 10, "S4 終點變中間點後放回畫的位置，起點仍接著道路")
     check(t:count() == 3 and t.segW == nil, "S5 畫的路不帶每段資料（存檔時才填）")
+    reset()
+end
+do
+    nearest = function(_, x, y, maxDist)
+        local d = math.abs(y - 5283)
+        if d <= maxDist then return { x = x, y = 5283, dist = d, name = "Main", onRoad = d <= 5 } end
+    end
+    local t = newTool()
+    S = 12
+    click(t, 6220.5, 5278); click(t, 6220.5, 5245)
+    check(t.pts[2] == 5283, "S6 放大時點寬路路緣仍吸到中線")
+    t:setEnd(1, "free")
+    t:setPoint(1, 6220.5, 5282)
+    check(t.pts[2] == 5282, "S7 不接道路的端點拖動後仍不吸")
+    t:setEnd(1, "snap")
+    S = 0.5
+    t:setPoint(1, 6220.5, 5273.5)
+    local row = RT.saveIssues(0, t.pts, t.ends)[1]
+    check(t.pts[2] == 5273.5 and row.kind == "endGap" and row.dist == 9.5, "S8 縮遠後缺口仍只提醒")
+    RT.connectEnd(t, row)
+    check(t.pts[2] == 5283 and t.pts[4] == 5273.5, "S9 手動接上才補點")
+    S = 2
     reset()
 end
 
@@ -849,5 +871,5 @@ end
 
 print(("test_road_tool: %d checks, %d failures"):format(total, failures))
 if failures > 0 then os.exit(1) end
-print("test_road_tool: PASS (drag D1-D3, undo U1-U4, point menu M1-M8, snap S1-S5, issues I1-I8, draft F1-F5, "
+print("test_road_tool: PASS (drag D1-D3, undo U1-U4, point menu M1-M8, snap S1-S9, issues I1-I8, draft F1-F5, "
     .. "road shape R1-R5, discard confirm C1-C5, edit skip/received menu E1-E6, parts P1-P2, toolbar B0-B15, form G0-G9)")

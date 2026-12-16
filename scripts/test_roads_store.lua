@@ -25,6 +25,7 @@ local function fixture(fs)
         roadShareDrop = function(pn, sid) log.drop[#log.drop + 1] = { pn = pn, sid = sid } end }
     local env = setmetatable({ MinidoracatMiniMapCore = core, Events = events,
         getSpecificPlayer = function(pn) return players[pn] end,
+        isClient = function() return fs.mp == true end,
         getTimestampMs = function() return 1700000000123 end,
         ZombRand = function() return 4660 end,
         getText = function(key, arg) if arg ~= nil then return key .. "|" .. tostring(arg) end return key end,
@@ -125,6 +126,31 @@ do
     assert(ok2); eq(id2, "r2", "重開後編號接續 nextId")
 end
 
+do
+    local t = fixture()
+    assert(not t.core.roadsReady(0))
+    t.player(0)
+    assert(t.core.roadsReady(0), "SP 空檔可查")
+    t.fs.mp = true
+    assert(not t.core.roadsReady(0), "MP 還沒收到首份分享快照")
+    t.core.roadsUpsertReceived(0, received("s1", 0, 2))
+    assert(not t.core.roadsReady(0), "單筆更新不是完整快照")
+    t.core.roadsReplaceReceived(0, {})
+    assert(t.core.roadsReady(0), "收齊空快照後才能判斷沒有路")
+    local n = t.log.nav
+    t.core.roadsReplaceReceived(0, {})
+    eq(t.log.nav, n, "重送空快照不重建")
+    t.core.roadsReplaceReceived(0, { received("s1", 0, 2) })
+    t.core.roadsReplaceReceived(0, { received("s1", 0, 2) })
+    eq(t.log.nav, n + 1, "安全屋變動但道路相同，憑據不失效")
+    t.core.roadsReplaceReceived(0, { received("s1", 1, 2) })
+    eq(t.log.nav, n + 2, "同編號同版本但路線不同，立即重建")
+    local moved = received("s1", 1, 2)
+    moved.ends[1] = "free"
+    t.core.roadsReplaceReceived(0, { moved })
+    eq(t.log.nav, n + 3, "只改端點也要重建")
+end
+
 -- 只讀：版本較新與打不開都拒寫，檔不動
 do
     local newer = "MMROADS\t9\t3\nFUTURE\nEND\t0"
@@ -132,6 +158,7 @@ do
     local C = t.core
     local list, reason = C.roadsList(0)
     eq(#list, 0, "只讀清單空"); eq(reason, "unsupported", "版本較新＝unsupported")
+    assert(not C.roadsReady(0), "無法讀取不能當作沒有自訂道路")
     local ok, why = C.roadsSave(0, road(0, 1))
     eq(ok, false, "只讀拒寫"); eq(why, "readonly", "原因 readonly")
     eq(select(2, C.roadsSetReceivedOff(0, "s1", true)), "readonly", "只讀拒寫 OFF")

@@ -485,9 +485,25 @@ Core.roadsCopyReceived = function(pn, sid)
     if not ok then return nil, id end
     return id
 end
+-- 安全屋或派系變動會重送完整快照。只略過內容相同的快照，不能只憑 sid、rev 沿用舊路網。
+function M.sameSnapshot(a, b)
+    if not a or not a.synced or not b.synced or a.count ~= b.count then return false end
+    for i = 1, a.count do
+        local x, y = a.list[i], b.list[i]
+        if x.sid ~= y.sid or x.rev ~= y.rev or x.author ~= y.author or x.name ~= y.name or x.id ~= y.id
+            or x.origin ~= y.origin or x.source ~= y.source or x.enabled ~= y.enabled
+            or x.share.faction ~= y.share.faction or x.share.safehouse ~= y.share.safehouse
+            or x.ends[1] ~= y.ends[1] or x.ends[2] ~= y.ends[2] or #x.pts ~= #y.pts then return false end
+        for k = 1, #x.pts do if x.pts[k] ~= y.pts[k] then return false end end
+        for k = 1, #x.segWidth do
+            if x.segWidth[k] ~= y.segWidth[k] or x.segSurface[k] ~= y.segSurface[k] then return false end
+        end
+    end
+    return true
+end
 Core.roadsReplaceReceived = function(pn, list)
     if not M.validPn(pn) or type(list) ~= "table" then return 0 end
-    local r = { count = 0, list = {} }
+    local r = { count = 0, list = {}, synced = true }
     local i = 1
     while list[i] ~= nil do
         local road = list[i]
@@ -499,12 +515,15 @@ Core.roadsReplaceReceived = function(pn, list)
             end
             r.list[j] = M.copyRoad(road)
         else
+            r.synced = false
             M.warn(pn, "received", "rejected road")
         end
         i = i + 1
     end
-    M.received[pn] = r
-    M.recvChanged()
+    if not M.sameSnapshot(M.received[pn], r) then
+        M.received[pn] = r
+        M.recvChanged()
+    end
     return r.count
 end
 Core.roadsUpsertReceived = function(pn, road)
@@ -542,6 +561,12 @@ Core.roadsClearDraft = function(pn)
     M.bump()
 end
 Core.roadsActive = M.active
+-- 尾段查詢不能把讀檔失敗、登入後尚未收齊的分享清單當成「沒畫路」。
+Core.roadsReady = function(pn)
+    local slot = M.slots[pn]
+    if not slot or slot.error or slot.player ~= getSpecificPlayer(pn) then return false end
+    return pn ~= 0 or not isClient() or (M.received[pn] and M.received[pn].synced == true) or false
+end
 Core.roadsAt = function(pn, wx, wy, radius)
     local slot = M.ensure(pn)
     if not slot or type(wx) ~= "number" or type(wy) ~= "number" or type(radius) ~= "number" then return nil end

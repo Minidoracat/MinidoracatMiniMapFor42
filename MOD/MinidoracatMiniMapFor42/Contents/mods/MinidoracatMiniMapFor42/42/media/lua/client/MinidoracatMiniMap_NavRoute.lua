@@ -1246,7 +1246,7 @@ local function stepCut(b, budget)
     local g = b.graph
     if not g then
         g = {
-            nodeCount = 0, edgeCount = 0, segCount = 0,
+            nodeCount = 0, edgeCount = 0, segCount = 0, approachRev = b.approachRev, approachId = {},
             nx = {}, ny = {}, nodeByKey = {},
             adjHead = {}, adjNext = {}, adjTo = {}, adjLen = {},
             adjSurface = {}, adjWidth = {}, adjBridge = {}, adjCustom = {}, edgeSeen = {},
@@ -1955,7 +1955,7 @@ function NavCore.astarBegin(g, q)
     local eqx, eqy, ewa = {}, {}, {}
     for k = 1, nEnd do
         local ec = ends[k]
-        eqx[k], eqy[k], ewa[k] = ec.qx, ec.qy, w * sqrt(dist2(tx, ty, ec.qx, ec.qy))
+        eqx[k], eqy[k], ewa[k] = ec.qx, ec.qy, w * sqrt(dist2(tx, ty, ec.qx, ec.qy)) + (ec.miss or 0)
     end
     q.eqx, q.eqy, q.ewa = eqx, eqy, ewa
     local useAlt = g.altD ~= nil
@@ -2158,14 +2158,52 @@ function NavCore.astarRoute(q)
     }
 end
 
--- 候選 objective＝surface cost＋獨立 avoid penalty＋兩端 approach×權重；route.len 保持純幾何長，供既有 v1-v3
--- 消費者沿用。最便宜的留在 q.best。
-function NavCore.considerRoute(q, r)
-    local cost = r.cost + r.avoidPenalty
+-- 同段直達和 A* 要用同一筆終點代價；不寫進路段 cost、len 或避讓懲罰。
+function NavCore.considerRoute(q, r, ec)
+    local cost = r.cost + r.avoidPenalty + (ec.miss or 0)
         + q.w * (sqrt(dist2(q.sx, q.sy, r.sx, r.sy)) + sqrt(dist2(q.tx, q.ty, r.ex, r.ey)))
     if not q.best or cost < q.best._cost then
         r._cost = cost
         q.best = r
+    end
+end
+
+-- 垂足在段內才用路幅；死路盡頭外不能把半寬當成可往前開的距離。
+function NavCore.onRoad(g, c)
+    local width = g.sWidth[c.seg]
+    -- 世界座標相減有捨入誤差，沿斜向正好一格時距離平方可能略大於 1。
+    local d2 = c.d2 - 1e-9
+    return d2 <= width * width * 0.25 and (d2 <= 1 or (c.t > 0 and c.t < 1))
+end
+
+function NavCore.vehicleSnaps(g, starts, ends, w)
+    local origin
+    for i = 1, #starts do
+        if NavCore.onRoad(g, starts[i]) then origin = starts[i].seg; break end
+    end
+    if not origin then return end
+    local comp = g.comp and g.comp[g.sA[origin]]
+    local driveway = false
+    for i = 1, #ends do
+        local c = ends[i]
+        if g.sCustom[c.seg] and NavCore.onRoad(g, c) and comp and g.comp[g.sA[c.seg]] == comp then
+            driveway = true
+            break
+        end
+    end
+    -- 不從路外的自訂段起步；找車道入口時也不借旁邊的平行路抄近路。
+    for i = #starts, 1, -1 do
+        local c = starts[i]
+        if (driveway or g.sCustom[c.seg]) and not NavCore.onRoad(g, c) then table.remove(starts, i) end
+    end
+    if not driveway then return end
+    -- 只對附近卻停不到站的候選補到 20 格越野成本（自駕接線上限），不強制長繞或穿避讓圈。
+    for i = 1, #ends do
+        local c = ends[i]
+        local reach = math.max(5, g.sWidth[c.seg] * 0.5 + 1)
+        if c.d2 > reach * reach and c.d2 < 400 and g.comp[g.sA[c.seg]] == comp then
+            c.miss = w * (20 - sqrt(c.d2))
+        end
     end
 end
 
@@ -2219,6 +2257,7 @@ function NavCore.queryBegin(q, g, sx, sy, tx, ty, avoidX, avoidY, avoidR, approa
     end
     local xe = officialExtras(g, ends, tx, ty, query)
     for i = 1, xe and #xe or 0 do ends[#ends + 1] = xe[i] end
+    if pn ~= nil and q.w == 12 then NavCore.vehicleSnaps(g, starts, ends, q.w) end
     q.starts, q.ends = starts, ends
     -- 起終 snap 同一路段：段內直達（A* 圖上無段中點間的邊，會繞經段端折返成 U 形——測試「gate 勝者段」
     -- 抓到的路徑膨脹）。直達吃到避讓懲罰時，繞行由下面的 A* 比出來（同段的兩端也是種子與終點）
@@ -2237,7 +2276,7 @@ function NavCore.queryBegin(q, g, sx, sy, tx, ty, avoidX, avoidY, avoidR, approa
                     approachSurface = "unknown",
                     sx = sc.qx, sy = sc.qy, ex = ec.qx, ey = ec.qy,
                     tx = tx, ty = ty,
-                })
+                }, ec)
             end
         end
     end
@@ -2272,7 +2311,7 @@ end
 function NavCore.queryAdvance(q, budget)
     if q.phase == "astar" then
         if not NavCore.astarStep(q, budget) then return end
-        if q.reached then NavCore.considerRoute(q, NavCore.astarRoute(q)) end
+        if q.reached then NavCore.considerRoute(q, NavCore.astarRoute(q), q.ends[q.reached - q.nodeCount]) end
     end
     -- snapDist（nav API v4 additive）＝查詢起點到路線首點（起點 snap 投影點）的
     -- 直線距離，即消費者必須越野走完的接線長度；路線品質的單一數字判準。
@@ -2324,6 +2363,120 @@ function NavCore.findRoute(g, sx, sy, tx, ty, avoidX, avoidY, avoidR, approachWe
     return q.route, q.err
 end
 
+-- 車身掃過的膠囊與路幅相交：中間交叉，或任一端點到另一段的距離在兩半寬和以內。
+function NavCore.touchesApproach(ex, ey, tx, ty, ax, ay, bx, by, radius)
+    if math.max(ax, bx) < math.min(ex, tx) - radius or math.min(ax, bx) > math.max(ex, tx) + radius
+        or math.max(ay, by) < math.min(ey, ty) - radius or math.min(ay, by) > math.max(ey, ty) + radius
+    then return false end
+    local r2 = radius * radius
+    return projPointSeg(ex, ey, ax, ay, bx, by) <= r2 or projPointSeg(tx, ty, ax, ay, bx, by) <= r2
+        or projPointSeg(ax, ay, ex, ey, tx, ty) <= r2 or projPointSeg(bx, by, ex, ey, tx, ty) <= r2
+        or segCross(ex, ey, tx, ty, ax, ay, bx, by) ~= nil
+end
+
+-- 形狀點或圖格邊界可把同一路切成多段。沿終段方向串起節點，斷口、平行路與分岔都不能豁免。
+function NavCore.oneStraightRoad(g, hits, count, origin)
+    if count == 1 then return true end
+    local x, y = g.sx1[origin], g.sy1[origin]
+    local dx, dy = g.sx2[origin] - x, g.sy2[origin] - y
+    local links, first, lo = {}, nil, huge
+    for s in pairs(hits) do
+        if g.sName[s] ~= g.sName[origin] or g.sWidth[s] ~= g.sWidth[origin]
+            or g.sSurface[s] ~= g.sSurface[origin] then return false end
+        local ax, ay, bx, by = g.sx1[s] - x, g.sy1[s] - y, g.sx2[s] - x, g.sy2[s] - y
+        if math.abs(dx * ay - dy * ax) > 1e-6 or math.abs(dx * by - dy * bx) > 1e-6 then return false end
+        local a, b, u, v = g.sA[s], g.sB[s], dx * ax + dy * ay, dx * bx + dy * by
+        if u > v then a, b, u = b, a, v end
+        if links[a] then return false end
+        links[a] = b
+        if u < lo then first, lo = a, u end
+    end
+    for i = 1, count do
+        first = links[first]
+        if not first then return false end
+    end
+    return true
+end
+
+-- 車道上重算可能只剩自訂段。只走本機玩家有權使用的邊找官方入口，不能用不分玩家的 comp。
+function NavCore.hasStreetExit(g, node, pn)
+    local queue, seen = { node }, { [node] = true }
+    local i = 1
+    while queue[i] do
+        local edge = g.adjHead[queue[i]]
+        while edge ~= 0 do
+            local nextNode, mask = g.adjTo[edge], g.adjCustom[edge]
+            if not mask and not g.adjBridge[edge] then return true end
+            if mask and maskHas(mask, pn) and not seen[nextNode] then
+                queue[#queue + 1], seen[nextNode] = nextNode, true
+            end
+            edge = g.adjNext[edge]
+        end
+        i = i + 1
+    end
+    return false
+end
+
+-- 只豁免實際駛來的末段，且目標投影必須留在終錨。
+function NavCore.clearApproach(g, route, visible, pad, pn)
+    local pts, n = route.pts, #route.pts
+    if n < 4 then return false end
+    local ex, ey, tx, ty = route.ex, route.ey, route.tx, route.ty
+    local px, py = pts[n - 3], pts[n - 2]
+    local last = n / 2 - 1
+    local custom = route.segCustom[last] == true
+    local bx1, bx2, by1, by2 = bucketRange(ex, ey, tx, ty, pad + MAX_WIDTH * 0.5)
+    local hits, count, origin = {}, 0, nil
+    local remaining = dist2(ex, ey, tx, ty)
+    for bx = bx1, bx2 do
+        for by = by1, by2 do
+            local list = g.sbuck[bucketKey(bx, by)]
+            for i = 1, list and #list or 0 do
+                local s = list[i]
+                local ax, ay, dx, dy = g.sx1[s], g.sy1[s], g.sx2[s], g.sy2[s]
+                if not hits[s] and NavCore.touchesApproach(ex, ey, tx, ty, ax, ay, dx, dy, pad + g.sWidth[s] * 0.5) then
+                    local mask = g.sCustom[s]
+                    if g.sBridge[s] or (mask ~= nil) ~= custom or not maskHas(mask, pn) then return false end
+                    local d2, _, qx, qy = projPointSeg(tx, ty, ax, ay, dx, dy)
+                    -- 成本較低的終錨可能落在垂足前一個形狀點；同一直路上只容許起點圓頭內的偏移。
+                    local offset = dist2(qx, qy, ex, ey)
+                    if d2 + 1e-8 < remaining and (custom or offset > pad * pad) then return false end
+                    hits[s], count = true, count + 1
+                    if offset <= 1e-8 and projPointSeg(px, py, ax, ay, dx, dy) <= 0.25 then
+                        origin = s
+                    end
+                end
+            end
+        end
+    end
+    if not origin or not NavCore.oneStraightRoad(g, hits, count, origin) then return false end
+    if custom then
+        local i = last - 1
+        while i > 0 and route.segCustom[i] do i = i - 1 end
+        if i == 0 and not NavCore.hasStreetExit(g, g.sA[origin], pn) then return false end
+    end
+    -- 原始線另查：停用、超額、斷開都不能視為空地；只認真正畫到終錨的非 free 末端。
+    local ownEnd = false
+    for i = 1, #visible do
+        local entry = visible[i]
+        local road = entry.road
+        local p = road.pts
+        for k = 1, #p - 2, 2 do
+            local ax, ay, bx, by = p[k], p[k + 1], p[k + 2], p[k + 3]
+            if NavCore.touchesApproach(ex, ey, tx, ty, ax, ay, bx, by, pad + road.segWidth[(k + 1) / 2] * 0.5) then
+                -- 入口會被建圖吸到中線；來向已由圖驗證，不再拿吸附後的點去對原稿。
+                if not custom or not entry.enabled or road.overBudget or (ownEnd and ownEnd ~= road) then return false end
+                if not ownEnd then
+                    if road.ends[1] ~= "snap" or road.ends[2] ~= "snap" then return false end
+                    if dist2(p[1], p[2], ex, ey) >= 1e-8 and dist2(p[#p - 1], p[#p], ex, ey) >= 1e-8 then return false end
+                    ownEnd = road
+                end
+            end
+        end
+    end
+    return not custom or ownEnd ~= false
+end
+
 -- 路網上離 (x, y) 最近、pn 用得到的一點（畫線吸附、存檔「接上」、找不到道路時的起點）。
 -- 超過 maxDist 回 nil；name＝該段街名（自訂道路是道路名），custom＝該段只屬自訂道路。
 -- skipRoadId（可省）：跳過 pn 自己那條 id 的路（編輯形狀時端點不吸回舊版本）；別人的同名 id 不受影響。
@@ -2334,7 +2487,7 @@ function NavCore.nearestRoad(g, pn, x, y, maxDist, skipRoadId)
     if not c and maxDist > SNAP_RING[#SNAP_RING] then c = nearestSnap(g, x, y, query, pn, skipRoadId) end
     if not c or c.d2 > maxDist * maxDist then return nil end
     return { x = c.qx, y = c.qy, dist = sqrt(c.d2), name = g.sName[c.seg] or "",
-        custom = g.sCustom[c.seg] ~= nil }
+        custom = g.sCustom[c.seg] ~= nil, onRoad = not g.sBridge[c.seg] and c.d2 <= 8 * 8 and NavCore.onRoad(g, c) }
 end
 
 -- Core.roadsActive 的 { road=, usableBy= } 轉成建圖街道，接在 out 後面（out 是官方街道的副本）。
@@ -2889,10 +3042,11 @@ end
 -- 開一個 builder（錯誤往上拋，呼叫端 pcall）。withCustom＝false：只建官方街道（自訂道路害
 -- 建圖失敗時的退路，不記 attemptRev）。roadsActive 的段數上限＝建圖硬上限扣掉官方段數。
 local function newGraphBuilder(withCustom)
-    local streets, custom = engine.baseStreets, 0
+    local streets, custom, approachRev = engine.baseStreets, 0, nil
     if withCustom then
         engine.attemptRev = engine.customRev
         local entries = Core.roadsActive and Core.roadsActive(MAX_RAW_SEGMENTS - engine.baseSegments)
+        if type(entries) == "table" then approachRev = engine.customRev end
         if type(entries) == "table" and entries[1] ~= nil then
             local base = streets
             streets = {}
@@ -2900,6 +3054,7 @@ local function newGraphBuilder(withCustom)
             local skipped
             custom, skipped = NavCore.customStreets(entries, streets)
             if skipped > 0 then
+                approachRev = nil
                 logf("customskip" .. engine.customRev, string.format(
                     "skipped %d invalid custom roads", skipped))
             end
@@ -2907,6 +3062,7 @@ local function newGraphBuilder(withCustom)
     end
     local b = NavCore.newBuild(streets, engine.baseWof)
     b.customRev, b.customCount = engine.customRev, custom
+    b.approachRev = approachRev -- 只有完整建圖才可放行；失敗時仍服務的舊圖或純官方退路不行
     if b.noJunctionMissing > 0 then
         logf("nojunction", string.format("street repair noJunction: %d listed streets have no matching repair;"
             .. " those pairs stay connected", b.noJunctionMissing))
@@ -3421,6 +3577,28 @@ local function routeEnd(key, tx, ty)
 end
 -- test:nav-cache:end
 Core.navRouteEnd = routeEnd
+
+-- 第一次核對當前終錨；同一站偏航重算可以換路線，不能換站、換圖、換掃過的範圍。
+do
+    local seal = {}
+    Core.navApproachClear = function(pn, token, stopId, ex, ey, tx, ty, pad, proof)
+        local g = engine.graph
+        if not token or engine.state ~= "ready" or not g or g.approachRev ~= engine.customRev
+            or not Core.roadsReady or not Core.roadsReady(pn) or not Core.roadsVisible then return false end
+        if proof ~= nil then
+            if type(proof) ~= "table" or proof[seal] ~= g.approachId or proof.token ~= token or proof.pn ~= pn or proof.stopId ~= stopId
+                or proof.ex ~= ex or proof.ey ~= ey or proof.tx ~= tx or proof.ty ~= ty or proof.pad ~= pad
+            then return false end
+            return true, proof
+        end
+        local rs = navRoutes[pn]
+        local route = rs and not rs.stale and rs.route
+        if not route or route.ex ~= ex or route.ey ~= ey or route.tx ~= tx or route.ty ~= ty then return false end
+        local visible = Core.roadsVisible(pn)
+        if not visible or not NavCore.clearApproach(g, route, visible, pad, pn) then return false end
+        return true, { [seal] = g.approachId, token = token, stopId = stopId, pn = pn, ex = ex, ey = ey, tx = tx, ty = ty, pad = pad }
+    end
+end
 
 -- 大路網的背景計算（純計算，SP 暫停看圖時也要推進）：先 ALT 地標，再路線查詢。地標算完才掛上 g.altD；
 -- 失敗只是長程算路慢，不停用導航。換了路網的舊工作直接丟掉（換圖時另開新的）。

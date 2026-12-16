@@ -717,7 +717,19 @@ API.getNavTarget, API.isNavLegReached = getTarget, legReached
 API.setNavContinuation = function(pn, expectedRevision, enabled)
     return edit(pn, expectedRevision, "mode", enabled)
 end
-API.navApiVersion = 14 -- v14：requestDetour 第 10 參／requestDetourFrom 第 11 參 allowPending（大路網改道分幀，_NavRoute.lua）；v13：requestRouteFrom／requestDetourFrom（_NavRoute.lua）；v12：setNavTarget（_Places.lua）；v11：requestDetour 第 9 參 deferCommit＋commitDetour（_NavRoute.lua）；v10：第 8 參 maxSnap；v9：第 7 參多避讓圈；v8：getNavHome／goNavHome（_Places.lua）
+-- 只判道路資料是否允許離開終錨；車道鋪面、淨空與停車仍由呼叫端確認。
+API.canApproachNavLeg = function(pn, ex, ey, tx, ty, pad, proof)
+    if not validPlayerNum(pn) or not coordinate(ex) or not coordinate(ey)
+        or type(pad) ~= "number" or not (pad > 0 and pad <= 8) or not Core.navApproachClear then return false end
+    local slot = slots[pn]
+    local current = target(slot)
+    if not current or slot.trip.phase ~= "navigating" or current.x ~= tx or current.y ~= ty
+        or slot.player ~= getSpecificPlayer(pn) then return false end
+    local dx, dy = tx - ex, ty - ey
+    if dx * dx + dy * dy > 40 * 40 or (dx == 0 and dy == 0) then return false end
+    return Core.navApproachClear(pn, slot.token, current.id, ex, ey, tx, ty, pad, proof)
+end
+API.navApiVersion = 15 -- v15：canApproachNavLeg；v14：requestDetour／requestDetourFrom 的 allowPending
 
 Events.OnCreatePlayer.Add(function(pn) loadPlayer(pn) end)
 Events.OnGameStart.Add(function()
