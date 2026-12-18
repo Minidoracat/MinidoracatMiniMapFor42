@@ -463,8 +463,10 @@ end
 --------------------------------------------------------------------------------
 local searchWin = nil
 
-function Core.searchOpen(pn)
-    return searchWin and (searchWin.playerNum or 0) == pn and searchWin:isVisible() and not searchWin.collapsed
+function Core.searchOpen(pn, ...)
+    local includeCollapsed = ...
+    return searchWin and (searchWin.playerNum or 0) == pn and searchWin:isVisible()
+        and (includeCollapsed or not searchWin.collapsed)
 end
 
 local HEAD_LINES = 2 -- 狀態列與預覽列各自預留的行數（版面先留位，文字按實寬換行）
@@ -3590,6 +3592,10 @@ end
 -- 不誤關別人的視窗
 Core.toggleSearchWindow = function(pn, page, toggle)
     pn = pn or 0
+    if Core.symbolEditor and Core.symbolEditor.playerNum == pn then
+        Core.symbolEditor:notice(getText("UI_MinidoracatMiniMap_SymbolBusy"))
+        return
+    end
     if not (page and PAGE_TITLES[page]) then page = nil end -- nil 鍵查表在 Kahlua 不保證安全，先擋
     if searchWin and searchWin:isVisible() then
         if (searchWin.playerNum or 0) == pn then

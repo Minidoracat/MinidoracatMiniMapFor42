@@ -477,6 +477,7 @@ if ISMiniMapOuter and ISMiniMapOuter.prerender and ISMiniMapOuter.render then
     -- 在子元件（1604）之後呼叫，畫在整個小地圖最上層。
     local originalOuterRender = ISMiniMapOuter.render
     function ISMiniMapOuter:render()
+        if self.inner and self.inner._minidoracatClusters then Core.restoreRemoteClusters() end
         originalOuterRender(self)
         if not modOptions then return end -- 縮放未啟用就不畫把手
         local st = (resizeState ~= nil and resizeState.outer == self) and resizeState or nil

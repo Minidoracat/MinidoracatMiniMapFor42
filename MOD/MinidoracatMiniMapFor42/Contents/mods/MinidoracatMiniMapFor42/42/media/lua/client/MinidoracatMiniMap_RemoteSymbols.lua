@@ -441,14 +441,32 @@ local function rgPut(ix, k, author, f)
     return true
 end
 
+-- 收合只記格內的索引，不持有可能被回收的別張地圖的 V2 包裝。增量掃描會重讀最後兩筆。
+local function rgPoint(ix, k, i)
+    local cell = ix.points[k]
+    if not cell then cell = {}; ix.points[k] = cell end
+    cell[i] = true
+end
+
 -- [i1, i2) 的標記記進 ix（可為 nil）與用中的索引；回這段最大的標記邊長
 local function rgScan(api, i1, i2, ix)
     local me, live, px = RG.me, RG.live, 0
     for i = i1, i2 - 1 do
         local s = api:getSymbolByIndex(i)
-        local f = s:isShared() and not s:isAuthorLocalPlayer() and not s:isText() and rgShare(s, me)
+        local remote = s:isShared() and not s:isAuthorLocalPlayer()
+        local text = remote and s:isText()
+        local f = remote and not text and rgShare(s, me)
+        local k
+        if text or f then
+            k = rgKey(s:getWorldX(), s:getWorldY())
+            -- TwisTonFire 的一筆線由許多貼圖組成，不拆成數量標籤。
+            if text or s:getSymbolID() ~= "TTF_mapInkDot" then
+                if ix then rgPoint(ix, k, i) end
+                if live then rgPoint(live, k, i) end
+            end
+        end
         if f then
-            local k, author = rgKey(s:getWorldX(), s:getWorldY()), s:getAuthor()
+            local author = s:getAuthor()
             if ix then rgPut(ix, k, author, f) end
             if live and rgPut(live, k, author, f) then RG.ver = RG.ver + 1 end
             local w, h = s:getDisplayWidth(), s:getDisplayHeight()
@@ -509,7 +527,7 @@ local function rgStep(api, now)
         -- 落後一輪以上就這一幀整輪掃完
         local at = due and math.min(math.max(due, now - RG_STEPS * RG_STEP_MS), now) or now
         if not RG.count then rgMark(api, n) end -- 剛重來：從這一輪開始核對
-        sc = { i = n, top = n, ix = { vis = {}, grp = {} }, px = 0, startAt = at }
+        sc = { i = n, top = n, ix = { vis = {}, grp = {}, points = {} }, px = 0, startAt = at }
         RG.scan = sc
     elseif now < sc.startAt then
         sc.startAt = now -- 時鐘倒退
@@ -645,7 +663,7 @@ local function rgCheck(inner, mapAPI, gate)
         end
     end
     if not mapAPI:getBoolean("Symbols") or (Core.miniMapCovered and Core.miniMapCovered(inner)) then return false end
-    if not mapAPI:getBoolean("MiniMapSymbols") then return true end
+    if inner.parent and inner.parent._minidoracatEditing then return true end
     local panel = inner.parent and inner.parent.optionsUI
     if panel and panel:isVisible() then return true end
     local own = mapAPI:getSymbolsAPIv2()
@@ -656,17 +674,177 @@ local function rgCheck(inner, mapAPI, gate)
     if own == RG.api then RG.seenAt = now end
     rgStep(RG.api, now)
     -- frame＝0：沒收到 UI 幀事件，認不出漏掉的幀，照想要值
-    return moving or RG.live == nil or RG.frame == 0 or rgNear(inner)
+    if moving or not RG.live or RG.frame == 0 then return true end
+    return not mapAPI:getBoolean("MiniMapSymbols") or rgNear(inner), now
+end
+
+-- 以第一筆為圓心，不把一整條路上的標記串起來。16 px 格的對角線 < 24 px，
+-- 每格最多一個圓心；查左右各兩格，跨格也能收合，密集時不做兩兩比較。
+local function clusterAt(grid, x, y)
+    local key = math.floor(x / 16) * 65536 + math.floor(y / 16)
+    if grid[key] then return grid[key] end
+    for i = -2, 2 do
+        for j = -2, 2 do
+            local g = grid[key + i * 65536 + j]
+            if g then
+                local dx, dy = g.x - x, g.y - y
+                if dx * dx + dy * dy <= 24 * 24 then return g end
+            end
+        end
+    end
+    local g = { x = x, y = y }
+    grid[key] = g
+    return g
+end
+
+-- 位置及可見性都取本張圖，不把索引中的「可能可見」當成授權。按原版清單順序選代表。
+local function clusterGroups(inner, api, zoom, compact)
+    local x1, x2, y1, y2 = Core.visibleWorldAABB(inner)
+    local first, last = rgKey(x1, y1), rgKey(x2, y2)
+    local indices, groups = {}, {}
+    local left, right = first - first % 65536, last - last % 65536
+    local top, bottom = first % 65536, last % 65536
+    local cells = RG.live.points
+    if ((right - left) / 65536 + 1) * (bottom - top + 1) > RG_MAX_CELLS then
+        -- 極遠視野改走有標記的格，不逐格查大片空地。
+        for key, cell in pairs(cells) do
+            if key >= first and key <= last and key % 65536 >= top and key % 65536 <= bottom then
+                for i in pairs(cell) do indices[#indices + 1] = i end
+            end
+        end
+    else
+        for bx = left, right, 65536 do
+            for by = top, bottom do
+                local cell = cells[bx + by]
+                if cell then
+                    for i in pairs(cell) do indices[#indices + 1] = i end
+                end
+            end
+        end
+    end
+    if #indices < 3 then return groups end
+    -- Kahlua 遞迴快排有堆疊上限，改用不配置暫存陣列的 Shell 排序。
+    local gap = 1
+    while gap * 3 + 1 < #indices do gap = gap * 3 + 1 end
+    while gap >= 1 do
+        for i = gap + 1, #indices do
+            local v, j = indices[i], i
+            while j > gap and indices[j - gap] > v do
+                indices[j] = indices[j - gap]
+                j = j - gap
+            end
+            indices[j] = v
+        end
+        gap = (gap - 1) / 3
+    end
+    local authors = {}
+    for n = 1, #indices do
+        local i = indices[n]
+        if i ~= indices[n - 1] then -- 移動中的標記可能同時在新舊格
+            local s = api:getSymbolByIndex(i)
+            local wx, wy = s:getWorldX(), s:getWorldY()
+            if wx >= x1 and wx <= x2 and wy >= y1 and wy <= y2 and s:isShared() and not s:isAuthorLocalPlayer()
+                and (not compact or not s:isText()) and (s:isText() or s:getSymbolID() ~= "TTF_mapInkDot") then
+                local x, y = inner.mapAPI:worldToUIX(wx, wy), inner.mapAPI:worldToUIY(wx, wy)
+                if x >= 0 and x < inner.width and y >= 0 and y < inner.height
+                    and s:getDisplayWidth() >= 10 and s:getDisplayHeight() >= 10 and s:isVisible()
+                    and s:getAlpha() > 0 and s:getMinZoom() <= zoom and s:getMaxZoom() >= zoom then
+                    local author = s:getAuthor()
+                    if author and author ~= "" then
+                        local grid = authors[author]
+                        if not grid then grid = {}; authors[author] = grid end
+                        local g = clusterAt(grid, x, y)
+                        g[#g + 1] = { i = i, s = s, wx = wx, wy = wy, dx = x - g.x, dy = y - g.y }
+                        if #g == 3 then
+                            g.author = author
+                            groups[#groups + 1] = g
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return groups
+end
+
+-- UIWorldMap 先複製可見標記才進 inner 的 Lua prerender。只在這段同步呼叫內暫藏，
+-- 還原早於任何加繪、命中或下一張地圖；子元件沒畫到時由外框 render 兜底。
+local hidden = {}
+function Core.restoreRemoteClusters()
+    for i = #hidden, 1, -1 do
+        hidden[i]:setVisible(true)
+        hidden[i] = nil
+    end
+end
+
+local function clusterVisible(inner, api, g)
+    -- 開著原版分享設定時 isVisible 會放行隱藏作者，數量仍不該洩漏。
+    if api:isAuthorHidden(g.author) then return false end
+    local first = g[1]
+    g.x, g.y = inner.mapAPI:worldToUIX(first.wx, first.wy), inner.mapAPI:worldToUIY(first.wx, first.wy)
+    for i = 1, #g do
+        local p = g[i]
+        local x, y = g.x + p.dx, g.y + p.dy
+        if x < 0 or x >= inner.width or y < 0 or y >= inner.height
+            or not rgSame(api, p.i, p.s, p.wx, p.wy, g.author)
+            or not p.s:isShared() or p.s:isAuthorLocalPlayer() or not p.s:isVisible() then return false end
+    end
+    return true
+end
+
+local function prepareClusters(inner, now)
+    local q = inner._minidoracatRSGate
+    local api = inner.mapAPI:getSymbolsAPIv2()
+    local compact = inner.mapAPI:getBoolean("MiniMapSymbols")
+    local c = q.clusters
+    if not c or c.index ~= RG.live or c.count ~= RG.count or c.compact ~= compact or now >= c.expires then
+        c = { index = RG.live, count = RG.count, compact = compact, expires = now + 250,
+            groups = clusterGroups(inner, api, q.z, compact) }
+        q.clusters = c
+    end
+    for i = 1, #c.groups do
+        local g = c.groups[i]
+        g.show = clusterVisible(inner, api, g)
+        if g.show then
+            for j = 2, #g do
+                local s = g[j].s
+                hidden[#hidden + 1] = s
+                s:setVisible(false)
+            end
+        else
+            q.clusters = nil
+        end
+    end
+    if #hidden > 0 then inner._minidoracatClusters = c.groups end
+end
+
+function Core.drawRemoteClusters(inner)
+    local tm, font, tz = getTextManager(), UIFont.Small, Core.mapTextZoom()
+    local h = tm:getFontHeight(font) * tz + 2
+    local bottom = inner.height - (inner._minidoracatNavBarH or 0)
+    for _, g in ipairs(inner._minidoracatClusters) do
+        if g.show then
+            local label = "x" .. tostring(#g)
+            local w = tm:MeasureStringX(font, label) * tz + 8
+            if w <= inner.width and h <= bottom then
+                local x = math.floor(math.max(0, math.min(inner.width - w, g.x + 7)))
+                local y = math.floor(math.max(0, math.min(bottom - h, g.y - h - 4)))
+                inner:drawRect(x, y, w, h, 0.93, 0.07, 0.09, 0.11)
+                Core.drawMapText(inner, label, x + 4, y + 1, 1, 0.85, 0.4, 1, font, tz)
+            end
+        end
+    end
 end
 
 -- 小地圖外框 prerender 每幀呼叫（主檔的實例 prerender、_Resize.lua 的類別包裝），在回中（prerenderHack）之後。
 -- Core.remoteGateOff＝E2E 對照用，照想要值。索引或查詢出錯＝照想要值（只會多畫），log 一次
 function Core.remoteSymbolsGate(inner)
+    inner._minidoracatClusters = nil
     if not (isClient() and Core.modOptions) then return end
     local mapAPI = inner.mapAPI
     local want = Core.getBoolOption("RemoteSymbols", true) == true
     local gate = want and not Core.remoteGateOff
-    local ok, near = pcall(rgCheck, inner, mapAPI, gate)
+    local ok, near, now = pcall(rgCheck, inner, mapAPI, gate)
     if not ok then
         rgDirty()
         if not RG.errLogged then
@@ -677,6 +855,20 @@ function Core.remoteSymbolsGate(inner)
     end
     local eff = want and (not gate or near)
     if mapAPI:getBoolean("RemoteSymbols") ~= eff then mapAPI:setBoolean("RemoteSymbols", eff) end
+    -- remoteClusterOff：實機 A/B 僅停收合，原版可見性閘門照跑。
+    if not (ok and eff and now and RG.count >= 3 and not Core.remoteClusterOff and inner:isVisible()) then
+        if inner._minidoracatRSGate then inner._minidoracatRSGate.clusters = nil end
+        return
+    end
+    local ready, err = pcall(prepareClusters, inner, now)
+    if not ready then
+        Core.restoreRemoteClusters()
+        inner._minidoracatRSGate.clusters = nil
+        if not RG.clusterError then
+            RG.clusterError = true
+            print("[MinidoracatMiniMap] remote symbol clustering failed: " .. tostring(err))
+        end
+    end
 end
 
 -- 齒輪面板的勾選框讀引擎值（synchUI＝ISMiniMap.lua:128-153，打開面板時先 synchUI 再顯示，:585-599）：

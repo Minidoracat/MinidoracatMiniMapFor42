@@ -29,6 +29,11 @@ local function symbol(t)
     function s:isShared() return not t.private end
     function s:isAuthorLocalPlayer() return t.own == true end
     function s:isText() return t.text == true end
+    function s:getSymbolID() return t.id or "ArrowNorth" end
+    function s:getMinZoom() return t.min or 0 end
+    function s:getMaxZoom() return t.max or 24 end
+    function s:getAlpha() return t.alpha or 1 end
+    function s:isVisible() return t.visible ~= false and t.everyone and not t.blocked end
     function s:getWorldX() return t.x or 0 end
     function s:getWorldY() return t.y or 0 end
     function s:getAuthor() return t.author end
@@ -458,7 +463,10 @@ do
     local function miniMap(v, api)
         local m = { values = { RemoteSymbols = true, Symbols = true, MiniMapSymbols = true, Isometric = true }, parent = {},
             view = v, width = 200, height = 200, zoom = 19 }
+        function m:isVisible() return true end
         m.mapAPI = { getBoolean = function(_, n) return m.values[n] end,
+            worldToUIX = function(_, x) return (x - v.vMinX) * 2 ^ (m.zoom - 18) end,
+            worldToUIY = function(_, _, y) return (y - v.vMinY) * 2 ^ (m.zoom - 18) end,
             setBoolean = function(_, n, value) m.values[n] = value end,
             getZoomF = function() return m.zoom end, -- 顯示縮放（UIWorldMapV1.java:270-272）
             getSymbolsAPIv2 = function() return api or gapi end }
@@ -1274,6 +1282,143 @@ do
     checkEq(mm.values.RemoteSymbols, false, "G37b settled: off")
     mm.values.Isometric = not mm.values.Isometric
     settle()
+    -- 收合只跨過 Java 取副本；原件仍可用作 P0 的命中目標。
+    do
+        gapi.list = {}
+        local function mark(x, t)
+            t = t or {}
+            t.author, t.everyone, t.x, t.y = t.author or "bob", not t.faction, x, 1050
+            return add(t)
+        end
+        local a, b = mark(1055), mark(1058)
+        local other = mark(1056, { author = "carol" })
+        local filtered = mark(1057, { visible = false })
+        mark(1058, { faction = true })
+        mark(1056, { w = 9 })
+        mark(1056, { h = 9 })
+        mark(1056, { min = 20 })
+        mark(1056, { max = 18 })
+        mark(1056, { alpha = 0 })
+        mark(1056, { id = "TTF_mapInkDot" })
+        mark(1056, { private = true })
+        for i = 1, 3 do mark(1056, { own = true, author = "me" }) end
+        local c = mark(1067.5)
+        local function shown() return mm._minidoracatClusters ~= nil end
+        local function restore()
+            Core.restoreRemoteClusters()
+            check(a.t.visible == nil, "representative has no visibility override")
+            check(filtered.t.visible == false, "never restore pre-hidden symbols")
+        end
+        mm.zoom = 19 -- 前一組縮放動畫停在 18.5；本組固定每格 2 px
+        frame(2050)
+        frame()
+        check(not shown() and b:isVisible() and other:isVisible(), "2 + another author, own, private, filtered, ink, small or 25 px: no badge")
+        c.t.x = 1067
+        frame(300)
+        check(shown() and a:isVisible() and not b:isVisible() and not c:isVisible() and other:isVisible(),
+            "24 px includes a third point across a bin boundary, leaves the first and other author")
+        restore()
+        check(b:isVisible() and c:isVisible(), "world map and hitTest see both originals after render")
+        local label
+        UIFont = { Small = "test" }
+        function getTextManager() return { getFontHeight = function() return 12 end, MeasureStringX = function() return 15 end } end
+        function Core.mapTextZoom() return 1 end
+        function Core.drawMapText(_, text) label = text end
+        function mm:drawRect(x, y, w, h) assert(x >= 0 and x+w <= self.width and y >= 0 and y+h <= self.height) end
+        if shown() then Core.drawRemoteClusters(mm) end
+        checkEq(label, "x3", "badge is the total, not the number removed")
+        gapi.hidden.bob = true
+        frame()
+        check(not shown() and b:isVisible(), "native sharing panel may reveal hidden authors but no count")
+        gapi.hidden.bob = nil
+        frame(300)
+        restore()
+        c.t.blocked = true
+        frame()
+        check(not shown() and b:isVisible(), "visibility revoked between scans, no stale count")
+        restore()
+        c.t.blocked = false
+        frame(300)
+        check(shown(), "unhide restores a dense group")
+        restore()
+        b.t.visible = false
+        frame()
+        restore()
+        check(not shown() and not b:isVisible(), "another layer hides a member during cache lifetime")
+        b.t.visible = true
+        frame(300)
+        restore()
+        mm.zoom = 20
+        frame(); frame()
+        check(not shown() and b:isVisible() and c:isVisible(), "zoom apart")
+        mm.zoom = 19
+        frame(); frame()
+        check(shown(), "zoom back")
+        restore()
+        mm.parent._minidoracatEditing = true
+        frame()
+        check(not shown() and b:isVisible(), "P0 editor exposes originals")
+        mm.parent._minidoracatEditing = nil
+        frame(300, true)
+        check(not shown(), "world map covers the mini-map")
+        env.opts.RemoteSymbols = false
+        frame()
+        check(not shown(), "master off")
+        env.opts.RemoteSymbols = nil
+        mm.values.Symbols = false
+        frame()
+        check(not shown(), "symbol layer off")
+        mm.values.Symbols = true
+        frame(300)
+        restore()
+        c.t.author = "carol"
+        frame()
+        check(not shown() and c:isVisible(), "a recycled wrapper cannot be counted under the previous author")
+        c.t.author = "bob"
+        frame(300)
+        restore()
+        table.remove(gapi.list, #gapi.list)
+        frame(60)
+        check(not shown() and b:isVisible(), "deletion discards membership")
+        local text = mark(1060, { text = true })
+        mm.values.MiniMapSymbols = false
+        frame(300)
+        check(shown() and not text:isVisible(), "a visible note joins the icons when annotations are enabled")
+        restore()
+        mm.values.MiniMapSymbols = true
+        frame()
+        check(not shown() and text:isVisible(), "compact mode never includes a note")
+        local d = mark(1060)
+        frame(300)
+        check(shown(), "cluster is visible before panning")
+        restore()
+        view.vMinX = 1056
+        frame()
+        check(not shown() and d:isVisible(), "off-screen member is no longer counted while panning")
+        view.vMinX = 1000
+        frame(300)
+        restore()
+        d.t.x = 1090
+        frame()
+        check(not shown() and d:isVisible(), "same-count move invalidates cached group immediately")
+        d.t.x = 1060
+        local set = d.setVisible
+        d.setVisible = function(s, v) if not v then error("paint") end; set(s, v) end
+        local oldPrint, warned = print, false
+        print = function(line) warned = line:find("paint", 1, true) ~= nil end
+        frame(300)
+        print, d.setVisible = oldPrint, set
+        check(warned and not shown() and b:isVisible(), "partial hide recovers earlier flags and warns")
+        gapi.list = {}
+        for i = 1, 1000 do mark(1052, { author = "bulk" }) end
+        frame(2050)
+        for i = 1, 8 do Core.restoreRemoteClusters(); frame(50) end
+        label = nil
+        if shown() then Core.drawRemoteClusters(mm) end
+        checkEq(label, "x1000", "one thousand identical markers yield one exact count")
+        restore()
+        check(gapi.list[1000]:isVisible(), "last symbol restored")
+    end
     Core.visibleWorldAABB, Core.miniMapCovered = nil, nil
 end
 

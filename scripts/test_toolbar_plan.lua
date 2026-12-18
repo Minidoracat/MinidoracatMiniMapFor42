@@ -1,4 +1,4 @@
--- 小地圖按鈕列收納（Core.toolbarPlan／toolbarMenuItems／toolbarMenuRun）離線回歸測試。
+-- 小地圖按鈕列收納（Core.toolbarPlan／toolbarMenuItems／toolbarMenuRun／toolbarJoypadInsert）離線回歸測試。
 -- 抽主檔標記區段離線跑（純函式）。核心不變量：關閉鈕永遠在、放不下時多一顆「更多」、
 -- 顯示的按鈕不超出 inner 寬、每顆可收納的按鈕恰好在按鈕列或「更多」選單其中一處。
 -- 用法：lua scripts/test_toolbar_plan.lua
@@ -19,7 +19,8 @@ end
 
 local SHORT = { button1 = "M", button2 = "-", button3 = "+", _minidoracatPerspBtn = "V",
     _minidoracatCenterBtn = "C", _minidoracatCopyBtn = "XY", _minidoracatSearchBtn = "S",
-    _minidoracatHomeBtn = "H", _minidoracatCleanBtn = "E", button4 = "G", _minidoracatMoreBtn = "...", button6 = "X" }
+    _minidoracatHomeBtn = "H", _minidoracatSymbolBtn = "P", _minidoracatCleanBtn = "E", button4 = "G",
+    _minidoracatMoreBtn = "...", button6 = "X" }
 local function allButtons(noPersp)
     local has = {}
     for name in pairs(SHORT) do has[name] = true end
@@ -45,16 +46,18 @@ local function layout(outerW, bw, has)
     return table.concat(row, " "), table.concat(menu, " "), count, shown, more
 end
 
--- 1x 字級（bw=25）：放得下時眼睛在家和齒輪之間；放不下時留在「更多」末項。
+-- 1x 字級（bw=25）：圖釘在回家右邊、10 格起才在列上，否則是「更多」第一項；放得下時眼睛在圖釘和齒輪之間，
+-- 放不下時留在「更多」末項。
 local has = allButtons()
 local cases = {
-    { 288, "M - + C XY S H G ... X", "V E" },
-    { 257, "M - + C S H G ... X", "XY V E" },
-    { 240, "M C S H G ... X", "+ - XY V E" }, -- 8 格只放得下「+」：放大、縮小成對收，空一格
-    { 226, "M C S H G ... X", "+ - XY V E" },
-    { 180, "M C S G ... X", "+ - H XY V E" },
-    { 126, "M G ... X", "+ - C S H XY V E" },
-    { 311, "M - + V C XY S H E G X", "" },
+    { 338, "M - + V C XY S H P E G X", "" }, -- 12 格：全部顯示
+    { 311, "M - + C XY S H P G ... X", "V E" }, -- 11 格：收起視角與清爽模式
+    { 288, "M - + C S H P G ... X", "XY V E" }, -- 10 格：圖釘出現，複製座標收進「更多」
+    { 257, "M - + C S H G ... X", "P XY V E" }, -- 9 格：圖釘在「更多」第一項
+    { 240, "M C S H G ... X", "P + - XY V E" }, -- 8 格只放得下「+」：放大、縮小成對收，空一格（不補圖釘）
+    { 226, "M C S H G ... X", "P + - XY V E" },
+    { 180, "M C S G ... X", "P + - H XY V E" },
+    { 126, "M G ... X", "P + - C S H XY V E" },
 }
 for i = 1, #cases do
     local row, menu = layout(cases[i][1], 25, has)
@@ -62,17 +65,17 @@ for i = 1, #cases do
     check(menu == cases[i][3], "P" .. i .. " menu at " .. cases[i][1] .. " px: " .. menu)
 end
 
--- 視角鈕缺材質（不存在）：少一顆，284 px 就全部顯示；選單不列視角
-local row, menu = layout(284, 25, allButtons(true))
-check(row == "M - + C XY S H E G X" and menu == "", "no perspective button: all shown at 284 px: " .. row)
+-- 視角鈕缺材質（不存在）：少一顆，311 px 就全部顯示；選單不列視角
+local row, menu = layout(311, 25, allButtons(true))
+check(row == "M - + C XY S H P E G X" and menu == "", "no perspective button: all shown at 311 px: " .. row)
 row, menu = layout(126, 25, allButtons(true))
-check(row == "M G ... X" and menu == "+ - C S H XY E", "no perspective button: menu omits it: " .. menu)
+check(row == "M G ... X" and menu == "P + - C S H XY E", "no perspective button: menu omits it: " .. menu)
 
 -- P8: 五個字級，從最小寬（4 格）到全顯寬逐像素：最小寬恰好 4 顆；顯示的不溢出；
--- 每顆可收納的按鈕恰好在按鈕列或選單其中一處；11 顆以 2px 間距放得下（fitW）起沒有「更多」。
+-- 每顆可收納的按鈕恰好在按鈕列或選單其中一處；12 顆以 2px 間距放得下（fitW）起沒有「更多」。
 for _, bw in ipairs({ 22, 25, 32, 39, 44 }) do
     local minW = 4 * bw + 26
-    local fitW = 11 * bw + 10 * 2 + BORDER * 2
+    local fitW = 12 * bw + 11 * 2 + BORDER * 2
     local okFit, okOnce, okMin, okFull = true, true, true, true
     for w = minW, fitW + 40 do
         local _, _, count, shown, more = layout(w, bw, has)
@@ -91,14 +94,94 @@ for _, bw in ipairs({ 22, 25, 32, 39, 44 }) do
             if not menuable and not shown[name] then okOnce = false end
         end
         if w == minW and count ~= 4 then okMin = false end
-        if w >= fitW and (more or count ~= 11) then okFull = false end
+        if w >= fitW and (more or count ~= 12) then okFull = false end
         if w < fitW and not more then okFull = false end
     end
     check(okFit, "P8 bw=" .. bw .. " shown buttons fit the inner width")
     check(okOnce, "P8 bw=" .. bw .. " every button is on the row or in the menu, never both or neither")
     check(okMin, "P8 bw=" .. bw .. " minimum width shows exactly 4 buttons")
-    check(okFull, "P8 bw=" .. bw .. " the more button appears exactly when 11 buttons do not fit")
+    check(okFull, "P8 bw=" .. bw .. " the more button appears exactly when 12 buttons do not fit")
 end
+
+-- P12: 五個字級，恰好 k 格（inner＝k 鈕＋(k-1)×2px）時圖釘與成對縮放：8 格留空一格且不補圖釘、
+-- 9 格圖釘是「更多」第一項、10 格圖釘上列而複製座標收起、11 格只收視角與清爽、12 格全顯
+for _, bw in ipairs({ 22, 25, 32, 39, 44 }) do
+    local function at(k) return layout(k * bw + (k - 1) * 2 + BORDER * 2, bw, has) end
+    local _, menu8, count8, shown8 = at(8)
+    check(count8 == 7 and not shown8._minidoracatSymbolBtn and not shown8.button3 and not shown8.button2
+        and menu8:sub(1, 1) == "P", "P12 bw=" .. bw .. " 8 slots: zoom pair folded, slot left empty, pin stays in the menu")
+    local _, menu9, count9, shown9 = at(9)
+    check(count9 == 9 and shown9.button3 and shown9.button2 and not shown9._minidoracatSymbolBtn
+        and menu9 == "P XY V E", "P12 bw=" .. bw .. " 9 slots: pin is the first menu item: " .. menu9)
+    local row10, menu10, count10 = at(10)
+    check(count10 == 10 and row10 == "M - + C S H P G ... X" and menu10 == "XY V E",
+        "P12 bw=" .. bw .. " 10 slots: pin shown before copy: " .. row10)
+    local row11, menu11 = at(11)
+    check(row11 == "M - + C XY S H P G ... X" and menu11 == "V E", "P12 bw=" .. bw .. " 11 slots: " .. row11)
+    local row12, menu12, _, _, more12 = at(12)
+    check(row12 == "M - + V C XY S H P E G X" and menu12 == "" and not more12, "P12 bw=" .. bw .. " 12 slots: " .. row12)
+    -- 最窄 4 格不因多一顆而增寬：下限仍是 4 鈕＋3 間距＋外框×2＋4（主檔 Core.toolbarMinWidth）
+    local row4, menu4, count4 = at(4)
+    check(count4 == 4 and row4 == "M G ... X" and menu4 == "P + - C S H XY V E",
+        "P12 bw=" .. bw .. " 4 slots: pin heads the full menu: " .. menu4)
+end
+
+-- P13: 三張表不漏不重：排列與收納順序各列一次；除了世界地圖、設定外，每顆收納鈕在選單表恰好一項，
+-- 選單表不列表外的鈕；排列表＝收納表＋「更多」＋關閉
+local function counts(list, pick)
+    local seen, dup = {}, false
+    for i = 1, #list do
+        local name = pick and list[i][1] or list[i]
+        if seen[name] then dup = true end
+        seen[name] = true
+    end
+    return seen, dup
+end
+local keepSet, keepDup = counts(Core.TOOLBAR_KEEP)
+local orderSet, orderDup = counts(Core.TOOLBAR_ORDER)
+local menuSet, menuDup = counts(Core.TOOLBAR_MENU, true)
+check(not keepDup and not orderDup and not menuDup, "P13 no table lists a button twice")
+local okSets = #Core.TOOLBAR_ORDER == #Core.TOOLBAR_KEEP + 2 and orderSet._minidoracatMoreBtn and orderSet.button6
+for name in pairs(keepSet) do
+    if not orderSet[name] then okSets = false end
+    if (name == "button1" or name == "button4") == (menuSet[name] == true) then okSets = false end
+end
+for name in pairs(menuSet) do
+    if not keepSet[name] then okSets = false end
+end
+for name in pairs(SHORT) do
+    if not orderSet[name] then okSets = false end
+end
+check(okSets, "P13 order = keep + more + close; menu = keep minus world map and settings")
+check(Core.TOOLBAR_MENU[1][1] == "_minidoracatSymbolBtn" and Core.TOOLBAR_MENU[1][2] == "IGUI_Map_MapSymbol"
+    and not Core.TOOLBAR_MENU[1][3], "P13 the map symbol item is first, reuses the vanilla label, and closes the menu")
+
+-- P14: 手把列：圖釘、眼睛插在設定前，「更多」在關閉前；方向鍵鄰居表每顆恰好一次（眼睛缺席也一樣）
+local function joypad(withClean)
+    local pad = {}
+    for name in pairs(SHORT) do pad[name] = { name = SHORT[name] } end
+    if not withClean then pad._minidoracatCleanBtn = nil end
+    local line = { pad.button1, pad.button2, pad.button3, pad.button4, pad.button6 }
+    pad.joypadButtonsY = { line }
+    pad.allJoypadButtons = { pad.button1, pad.button2, pad.button3, pad.button4, pad.button6 }
+    Core.toolbarJoypadInsert(pad)
+    local names = {}
+    for i = 1, #line do names[i] = line[i].name end
+    local seen, okAll = {}, true
+    for i = 1, #pad.allJoypadButtons do
+        local b = pad.allJoypadButtons[i]
+        if seen[b] then okAll = false end
+        seen[b] = true
+    end
+    for i = 1, #line do
+        if not seen[line[i]] then okAll = false end
+    end
+    return table.concat(names, " "), okAll and #pad.allJoypadButtons == #line
+end
+local padRow, padAll = joypad(true)
+check(padRow == "M - + P E G ... X" and padAll, "P14 joypad row with clean mode: " .. padRow)
+padRow, padAll = joypad(false)
+check(padRow == "M - + P G ... X" and padAll, "P14 joypad row without clean mode: " .. padRow)
 
 -- P9: 寬到連兩格都沒有也不報錯（下限擋在前面，這裡只防算出負數），關閉鈕仍在列上
 local ok, row9 = pcall(layout, 30, 25, has)
