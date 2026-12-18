@@ -137,6 +137,7 @@ Both go by the room names inside buildings, which are also what decides the loot
 [*] [b]Gamepad[/b]: the D-pad picks a result; going past the end of the list moves to the buttons. X changes tab, B closes.
 [*] [b]Longer languages[/b]: in English, German and similar languages the window gets a little wider so the bottom buttons fit on one row.
 [*] [b]"MOD map: name" tag[/b]: a street result with this tag only marks a confirmed data source — not an error, and not an AutoDrive certification.
+[*] [b]Dirkerdam[/b]: Update both MiniMap and MOD Maps. If the world doesn't load Dirkerdam Map Fix, search for numbered roads such as "Dirkerdam Rd 34". If it does, use the street names and roads from Map Fix. Both include Rd 01–33. MiniMap switches automatically when you change saves or servers. Near a median, check which side the route ends on.
 [/list]
 {{img:11-search-basement.jpg}}
 === 🧰 Multi-target navigation

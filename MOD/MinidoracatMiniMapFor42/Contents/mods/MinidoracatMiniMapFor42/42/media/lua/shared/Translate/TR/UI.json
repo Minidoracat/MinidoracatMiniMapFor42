@@ -784,7 +784,7 @@
     "UI_MinidoracatMiniMap_SketchShareWhy_savefailed": "Sunucu kaydedemedi; bir sonraki girişinizde yeniden gönderilecek.",
     "UI_MinidoracatMiniMap_SketchShareWhy_readonly": "Sunucunun çizim dosyası okunamıyor; paylaşım duraklatıldı.",
     "UI_MinidoracatMiniMap_SketchShareWhy_identity": "Bölünmüş ekrandaki 2-4. oyuncuların kimliği doğrulanamaz, bu yüzden paylaşamazlar.",
-    "UI_MinidoracatMiniMap_WhatsNew": "Mini haritadaki raptiyeyle simge ve not ekle. Paylaşana kadar yalnızca sen görürsün.",
+    "UI_MinidoracatMiniMap_WhatsNew": "MOD Maps'i güncelle. Dirkerdam'da Map Fix olmadan da yol numarasıyla rota bul.",
     "UI_MinidoracatMiniMap_PoiBlockMethod": "İşaretleme yöntemi",
     "UI_MinidoracatMiniMap_PoiBlockCats": "Kategoriler",
     "UI_MinidoracatMiniMap_PoiBlockVisited": "Ziyaret edildi ve yağmalandı",

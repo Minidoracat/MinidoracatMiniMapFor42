@@ -95,7 +95,7 @@ local function world(opts)
     local env = setmetatable({
         print = function(line) prints[#prints + 1] = line end,
         MinidoracatMiniMapCore = core, MinidoracatMiniMapAPI = {}, MinidoracatMiniMapRoadPatches = patch,
-        Events = { OnTick = event(), OnTickEvenPaused = event(), OnGameStart = event() },
+        Events = { OnTick = event(), OnTickEvenPaused = event(), OnGameStart = event(), OnInitWorld = event() },
         Translator = { getLanguage = function() return { name = function() return "CH" end } end },
         getTextOrNull = function() return nil end,
         getActivatedMods = function() return javaList(opts.active == false and {} or { "B42Trans_CN" }) end,

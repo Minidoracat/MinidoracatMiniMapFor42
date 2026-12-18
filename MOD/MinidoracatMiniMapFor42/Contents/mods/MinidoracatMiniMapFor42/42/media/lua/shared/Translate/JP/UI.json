@@ -784,7 +784,7 @@
     "UI_MinidoracatMiniMap_SketchShareWhy_savefailed": "サーバーで保存に失敗しました。次にログインしたときにもう一度送ります。",
     "UI_MinidoracatMiniMap_SketchShareWhy_readonly": "サーバーの手描きファイルを読めないため、共有を止めています。",
     "UI_MinidoracatMiniMap_SketchShareWhy_identity": "画面分割の 2～4 人目は本人確認ができないため、手描きを共有できません。",
-    "UI_MinidoracatMiniMap_WhatsNew": "ミニマップのピンから記号やメモを追加できます。共有するまでは自分だけに見えます。",
+    "UI_MinidoracatMiniMap_WhatsNew": "MOD Maps も更新すると、Map Fix なしでも Dirkerdam で道路番号を使ってナビができます。",
     "UI_MinidoracatMiniMap_PoiBlockMethod": "表示方法",
     "UI_MinidoracatMiniMap_PoiBlockCats": "カテゴリ",
     "UI_MinidoracatMiniMap_PoiBlockVisited": "訪問済みと漁り済み",

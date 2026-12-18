@@ -784,7 +784,7 @@
     "UI_MinidoracatMiniMap_SketchShareWhy_savefailed": "El servidor no pudo guardar; se enviará de nuevo la próxima vez que entres.",
     "UI_MinidoracatMiniMap_SketchShareWhy_readonly": "No se puede leer el archivo de dibujos del servidor; compartir está en pausa.",
     "UI_MinidoracatMiniMap_SketchShareWhy_identity": "Los jugadores 2-4 de pantalla dividida no se pueden verificar, así que no pueden compartir.",
-    "UI_MinidoracatMiniMap_WhatsNew": "Usa la chincheta del minimapa para añadir símbolos y notas. Solo tú los ves hasta compartirlos.",
+    "UI_MinidoracatMiniMap_WhatsNew": "Actualiza MOD Maps para buscar carreteras de Dirkerdam por número sin Map Fix.",
     "UI_MinidoracatMiniMap_PoiBlockMethod": "Método de marcado",
     "UI_MinidoracatMiniMap_PoiBlockCats": "Categorías",
     "UI_MinidoracatMiniMap_PoiBlockVisited": "Visitados y saqueados",

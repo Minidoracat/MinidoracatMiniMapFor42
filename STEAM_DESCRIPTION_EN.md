@@ -25,7 +25,7 @@ Keep every Minidoracat MiniMap series mod up to date and restart the game after 
 [h2]✨ Main features[/h2]
 [list]
 [*] [b]Image-based maps[/b]: full-color maps with resource points, parking lots and gas pumps. Use clean mode to hide markers temporarily
-[*] [b]Search[/b]: coordinates, street names and facilities, filter by type, press Enter to navigate
+[*] [b]Search[/b]: find coordinates, streets and facilities, plus numbered roads added by MOD Maps
 [*] [b]Navigation, trips & home[/b]: up to 16 targets on road-following routes that replan when you go off course; one-click Go home
 [*] [b]Custom roads[/b]: draw or record a driveway and connect it to the main road so driving directions can lead you to its entrance
 [*] [b]Symbols & sketches[/b]: place symbols and write notes directly on the mini-map, where you can also see your world map sketches

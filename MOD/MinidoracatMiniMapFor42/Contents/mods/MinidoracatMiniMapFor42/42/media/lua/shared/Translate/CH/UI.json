@@ -784,7 +784,7 @@
     "UI_MinidoracatMiniMap_SketchShareWhy_savefailed": "伺服器存檔失敗，下次登入會再送一次。",
     "UI_MinidoracatMiniMap_SketchShareWhy_readonly": "伺服器的手繪檔讀不懂，暫時不能分享。",
     "UI_MinidoracatMiniMap_SketchShareWhy_identity": "分割畫面的第 2～4 位玩家無法確認身分，不能分享手繪。",
-    "UI_MinidoracatMiniMap_WhatsNew": "按小地圖的圖釘就能放圖示、寫備註。新標記只有自己看得到，想分享再選對象。",
+    "UI_MinidoracatMiniMap_WhatsNew": "請一起更新地圖包。德克丹沒載入 Map Fix 時，也能用路號搜尋和導航。",
     "UI_MinidoracatMiniMap_PoiBlockMethod": "標示方式",
     "UI_MinidoracatMiniMap_PoiBlockCats": "分類",
     "UI_MinidoracatMiniMap_PoiBlockVisited": "去過與已清空",

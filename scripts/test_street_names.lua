@@ -48,6 +48,7 @@ local function setup(packs)
     visibleClears, scratchClears, created = 0, 0, 0
     loaderEffect = nil
     MinidoracatMiniMapCore = { ready = true, registeredPacks = packs }
+    Events = { OnInitWorld = { Add = function() end } }
     MapUtils = { initDirectoryStreetData = function(ui, dir)
         ui.javaObject:getAPIv3():getStreetsAPI():addStreetData(dir .. "/streets.xml")
         if loaderEffect then loaderEffect() end

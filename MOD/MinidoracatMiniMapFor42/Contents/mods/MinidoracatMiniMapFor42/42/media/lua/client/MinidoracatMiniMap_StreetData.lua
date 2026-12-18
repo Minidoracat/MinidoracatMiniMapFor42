@@ -146,11 +146,8 @@ Core.streetSource = function(dir)
     return source or nil
 end
 
--- 作者自己的街道數：沒有 streets.xml＝0；有檔時用一次性 scratch 讀原生 raw 快取計數
--- （同下方顯示窗口的 scratch 用法，只讀不改）。讀不到回 nil＝狀態未知，補充道路不套。
-local function upstreamStreetCount(dir)
-    local rel = "media/maps/" .. dir .. "/streets.xml"
-    if not fileExists(rel) then return 0 end
+-- 用一次性 scratch 讀原生 raw 快取計數（同下方顯示窗口的 scratch 用法，只讀不改）；讀不到回 nil。
+local function scratchStreetCount(rel)
     local api
     local ok, count = pcall(function()
         api = UIWorldMap.new({}):getAPIv3():getStreetsAPI()
@@ -162,35 +159,153 @@ local function upstreamStreetCount(dir)
     return ok and count or nil
 end
 
--- 已啟用、結構合法、且作者街道數仍等於 addon 綁定值的補充道路；否則 nil。
--- 作者一改 streets.xml（街道數不同）整份停用，改回作者資料。每目錄只判一次。
-local supplementState = {}
+-- 作者自己的街道數：沒有 streets.xml＝0。讀不到回 nil＝狀態未知，補充道路不套。
+local function upstreamStreetCount(dir)
+    local rel = "media/maps/" .. dir .. "/streets.xml"
+    if not fileExists(rel) then return 0 end
+    return scratchStreetCount(rel)
+end
+
+-- 世界實際載入的地圖目錄（主檔 getLoadedMapDirs＝引擎 lot dirs）→ 優先序（1＝最高），鍵轉小寫；
+-- 只差大小寫的目錄取較高的那個。拿不到＝目錄未就緒，回 nil。
+local function loadedDirPriority()
+    if type(Core.getLoadedMapDirs) ~= "function" then return nil end
+    local ok, dirs = pcall(Core.getLoadedMapDirs)
+    if not ok or type(dirs) ~= "table" then return nil end
+    local out, any = {}, false
+    for d, idx in pairs(dirs) do
+        if type(d) == "string" and type(idx) == "number" then
+            local low = d:lower()
+            if not out[low] or idx < out[low] then out[low] = idx end
+            any = true
+        end
+    end
+    return any and out or nil
+end
+
+-- 預設補充道路可附一份 alternate：另一份完整補線（含預設那些路），同目錄、同作者街道數，
+-- 不可巢狀；absentMapDir＝它要替代的另一張地圖目錄。
+local function validAlternate(alt, sup, mapMod, dir)
+    return validSupplement(alt, mapMod, dir) and alt.alternate == nil
+        and alt.upstreamStreetCount == sup.upstreamStreetCount
+        and alt.file:lower() ~= sup.file:lower()
+        and type(alt.absentMapDir) == "string" and alt.absentMapDir ~= ""
+        and alt.absentMapDir:lower() ~= dir:lower()
+end
+
+-- 每個目錄只驗一次（檔案與啟用清單在同一次 Lua 載入內不變；回主選單引擎會重載 Lua，快取隨之重建）：false＝整份不套；
+-- 否則 { default＝sup 或 false（缺檔）, alternate＝alt 或 false, altCounted＝alt 條數已核對 }。
+-- 作者一改 streets.xml（街道數不同）整份停用（alternate 綁同一街道數），改回作者資料。
+local function checkSupplement(dir, key)
+    local source = Core.streetSource(dir)
+    local sup = source and source.supplement
+    if sup == nil then return false end
+    if not validSupplement(sup, source.mapMod, dir) then
+        logOnce("supplement-invalid:" .. key, "street supplement invalid for " .. dir .. "; ignored")
+        return false
+    end
+    local count = upstreamStreetCount(dir)
+    if count ~= sup.upstreamStreetCount then
+        logOnce("supplement-pin:" .. key, "street supplement disabled for " .. dir
+            .. ": author street data changed (expected " .. sup.upstreamStreetCount
+            .. " streets, found " .. tostring(count) .. ")")
+        return false
+    end
+    local default, alt = sup, sup.alternate
+    if not fileExists(sup.file) then
+        logOnce("supplement-file:" .. sup.file:lower(), "street supplement file missing: " .. sup.file)
+        default = false
+    end
+    if alt ~= nil and not validAlternate(alt, sup, source.mapMod, dir) then
+        logOnce("supplement-alt-invalid:" .. key, "street supplement alternate invalid for " .. dir .. "; ignored")
+        alt = nil
+    elseif alt ~= nil and not fileExists(alt.file) then
+        logOnce("supplement-file:" .. alt.file:lower(), "street supplement file missing: " .. alt.file)
+        alt = nil
+    end
+    if not default and not alt then return false end
+    return { default = default, alternate = alt or false, altCounted = false }
+end
+
+-- 這個世界要掛的補充道路（只會是 default 或 alternate 其中一份，不混用）；否則 nil。
+-- alternate 只在世界確實載了本目錄、且沒載 absentMapDir 時整份取代預設；判定只看世界實際載入的
+-- 目錄，不看訂閱、啟用清單或檔案存在（啟用了但 Map= 沒載＝沒載）。目錄未就緒先回預設、不記住，
+-- 下次再判；判定每個世界記一次，換世界由 OnInitWorld 清掉。
+local supplementChecked, supplementState = {}, {}
 Core.streetSupplement = function(dir)
     if type(dir) ~= "string" then return nil end
     local key = dir:lower()
     local state = supplementState[key]
     if state ~= nil then return state or nil end
-    state = false
-    local source = Core.streetSource(dir)
-    local sup = source and source.supplement
-    if sup ~= nil then
-        if not validSupplement(sup, source.mapMod, dir) then
-            logOnce("supplement-invalid:" .. key, "street supplement invalid for " .. dir .. "; ignored")
-        else
-            local count = upstreamStreetCount(dir)
-            if count ~= sup.upstreamStreetCount then
-                logOnce("supplement-pin:" .. key, "street supplement disabled for " .. dir
-                    .. ": author street data changed (expected " .. sup.upstreamStreetCount
-                    .. " streets, found " .. tostring(count) .. ")")
-            elseif not fileExists(sup.file) then
-                logOnce("supplement-file:" .. key, "street supplement file missing: " .. sup.file)
-            else
-                state = sup
+    local checked = supplementChecked[key]
+    if checked == nil then
+        checked = checkSupplement(dir, key)
+        supplementChecked[key] = checked
+    end
+    if not checked then
+        supplementState[key] = false
+        return nil
+    end
+    state = checked.default
+    local alt = checked.alternate
+    if alt then
+        local loaded = loadedDirPriority()
+        if not loaded then return state or nil end
+        if loaded[key] and not loaded[alt.absentMapDir:lower()] then
+            -- 條數只在第一次選到時核對（多數玩家兩張都載、用不到它）；不符＝整份不用，維持預設。
+            if not checked.altCounted then
+                checked.altCounted = true
+                local count = scratchStreetCount(alt.file)
+                if count ~= alt.roadCount then
+                    logOnce("supplement-alt-count:" .. key, "street supplement alternate skipped for " .. dir
+                        .. ": expected " .. alt.roadCount .. " roads, file has " .. tostring(count))
+                    checked.alternate = false
+                end
+            end
+            if checked.alternate then state = alt end
+        end
+        logOnce("supplement-choice:" .. key .. ":" .. tostring(state and state.file),
+            "street supplement for " .. dir .. ": " .. (state == alt and ("alternate (" .. alt.absentMapDir
+            .. " not loaded)") or "default") .. " " .. tostring(state and state.file))
+    end
+    supplementState[key] = state or false
+    return state or nil
+end
+-- 判定以世界為界：回主選單時 IngameState.exit 會 LuaManager.init()＋LoadDirBase() 重載 Lua
+-- （IngameState.java:999、1068，42.23.0），快取本來就隨之重建；這裡仍在每個世界開始時清一次，
+-- 不靠重載時機。OnInitWorld 在引擎定好地圖目錄之後、建玩家與小地圖之前（IsoWorld.java:1918）；
+-- OnGameStart 晚於小地圖 InitPlayer，會清掉新世界已用的判定。
+Events.OnInitWorld.Add(function()
+    for key in pairs(supplementState) do supplementState[key] = nil end
+end)
+
+-- 完整補線互斥：alternate 使用中時，它取代的 absentMapDir 沒列在世界目錄裡，第三方 loader 仍可能經
+-- MapUtils.initDirectoryStreetData 替它補載作者街道（Dirkerdam Map Fix 的 OnGameBoot wrapper：Fix 目錄沒列進
+-- Map= 就在本體之後載 Fix 的 streets.xml）。兩份同掛＝hover 撿到作者舊線、導航把它當未知容器併進路網。
+-- 回傳選了 alternate 的本體目錄＝這個目錄的街道不載（選得到 alternate 就表示這個目錄不在世界目錄裡）。
+-- 只有被登記為 absentMapDir 的目錄才讀世界目錄（地圖初始化逐目錄呼叫，不為每個目錄問引擎）；
+-- 目錄讀不到照常載入（streetSupplement 同樣先用預設）。
+local function replacedByAlternate(dir)
+    local low = dir:lower()
+    Core.streetSource(dir) -- 建來源索引
+    local declared = false
+    for _, candidates in pairs(index or {}) do
+        for _, c in ipairs(candidates) do
+            local alt = type(c.supplement) == "table" and c.supplement.alternate
+            if type(alt) == "table" and type(alt.absentMapDir) == "string" and alt.absentMapDir:lower() == low then
+                declared = true
             end
         end
     end
-    supplementState[key] = state
-    return state or nil
+    if not declared or type(Core.getLoadedMapDirs) ~= "function" then return nil end
+    local ok, dirs = pcall(Core.getLoadedMapDirs)
+    if not ok or type(dirs) ~= "table" then return nil end
+    for d in pairs(dirs) do
+        local sup = type(d) == "string" and Core.streetSupplement(d)
+        local checked = sup and supplementChecked[d:lower()]
+        if checked and rawequal(sup, checked.alternate) and sup.absentMapDir:lower() == low then return d end
+    end
+    return nil
 end
 
 -- 顯示譯名不影響 raw 原名與道路型別辨識。
@@ -341,7 +456,9 @@ end
 -- （WorldMapStreets.initObscuredCells 以檔案絕對路徑判定所屬地圖目錄）。外框涉及的
 -- 300 格只要有一格被別的地圖勝出，就把路名退化成不產生副本的點（同 hideLabel 手法）；
 -- 導航另由路網建置的 cell winner 以 src 裁切，不受這裡影響。
-local function supplementVisible(street, dir, winner)
+-- priority（只有 alternate 完整檔傳）＝小寫目錄→優先序：本目錄缺該格對角 lot 時 winner 會落到
+-- 優先序更低的地圖（常是原版），那不是真的被蓋住，不藏；優先序高於本目錄的地圖照樣藏。
+local function supplementVisible(street, dir, winner, priority)
     if not winner then return true end
     local x0, y0 = street:getPointX(0), street:getPointY(0)
     local x1, y1 = x0, y0
@@ -351,10 +468,14 @@ local function supplementVisible(street, dir, winner)
         if y < y0 then y0 = y elseif y > y1 then y1 = y end
     end
     local low = dir:lower()
+    local own = priority and priority[low]
     for cy = math.floor(y0 / 300), math.floor(y1 / 300) do
         for cx = math.floor(x0 / 300), math.floor(x1 / 300) do
             local owner = winner(cx, cy)
-            if owner and owner:lower() ~= low then return false end
+            if owner and owner:lower() ~= low then
+                local rank = own and priority[owner:lower()]
+                if not (rank and rank > own) then return false end
+            end
         end
     end
     return true
@@ -368,12 +489,18 @@ local function loadStreetSupplement(mapUI, directory, lang)
     local sup = dir and Core.streetSupplement(dir)
     if not sup then return end
     local targetAPI = mapUI.javaObject:getAPIv3():getStreetsAPI()
-    if targetAPI:getStreetDataByRelativeFileName(sup.file) then return end
+    -- 已掛過任一份（預設或 alternate）就不再掛：同一張地圖不能兩份混用。
+    local checked = supplementChecked[dir:lower()]
+    for _, variant in ipairs({ checked.default, checked.alternate }) do
+        if variant and targetAPI:getStreetDataByRelativeFileName(variant.file) then return end
+    end
     local winner = mapUI._minidoracatStreetReferenceWinner
     if not winner and Core.makeStreetWinner then
         winner = Core.makeStreetWinner()
         mapUI._minidoracatStreetReferenceWinner = winner
     end
+    -- 只有 alternate 完整檔放寬低優先序地圖的遮蔽；目錄每次掛載讀一次，不逐條讀。
+    local priority = winner and sup == checked.alternate and loadedDirPriority() or nil
     local translate = lang == "CH" or lang == "CN" or lang == "JP"
     local changes, scratchAPI, hidden = {}, nil, 0
     local ok, err = pcall(function()
@@ -391,7 +518,7 @@ local function loadStreetSupplement(mapUI, directory, lang)
             local translated = translate
                 and translateStreetName(original, sup.names[original], getTextOrNull) or original
             local replacement, originalPoints
-            if not supplementVisible(street, dir, winner) then
+            if not supplementVisible(street, dir, winner, priority) then
                 originalPoints = streetPoints(street)
                 replacement = { originalPoints[1], originalPoints[2], originalPoints[1], originalPoints[2] }
                 hidden = hidden + 1
@@ -411,7 +538,7 @@ local function loadStreetSupplement(mapUI, directory, lang)
     restoreChanges(changes)
     if scratchAPI then pcall(function() scratchAPI:clearStreetData() end) end
     if ok then
-        logOnce("supplement:" .. dir .. ":" .. lang, "street supplement loaded: " .. dir .. " ("
+        logOnce("supplement:" .. dir .. ":" .. sup.file .. ":" .. lang, "street supplement loaded: " .. dir .. " ("
             .. sup.roadCount .. " roads, " .. lang
             .. (hidden > 0 and (", " .. hidden .. " labels under other maps") or "") .. ")")
     else
@@ -420,6 +547,17 @@ local function loadStreetSupplement(mapUI, directory, lang)
 end
 
 function MapUtils.initDirectoryStreetData(mapUI, directory)
+    local mapDir = type(directory) == "string" and directory:match("^media/maps/(.+)$") or nil
+    if mapDir then
+        local okReplaced, replacedBy = pcall(replacedByAlternate, mapDir)
+        if not okReplaced then
+            logOnce("supplement-replaced-error", "street supplement exclusivity check failed: " .. tostring(replacedBy))
+        elseif replacedBy then
+            logOnce("supplement-replaced:" .. mapDir:lower(), "street data skipped: " .. mapDir
+                .. " (not a loaded map directory; the alternate supplement of " .. replacedBy .. " replaces it)")
+            return
+        end
+    end
     local lang = Translator.getLanguage():name()
     local translate = lang == "CH" or lang == "CN" or lang == "JP"
     local changes, scratchAPI, window, parent, suspended = {}, nil, nil, nil, nil

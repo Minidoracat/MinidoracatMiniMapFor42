@@ -784,7 +784,7 @@
     "UI_MinidoracatMiniMap_SketchShareWhy_savefailed": "The server couldn't save; it will be sent again next time you log in.",
     "UI_MinidoracatMiniMap_SketchShareWhy_readonly": "The server's sketch file can't be read; sharing is paused.",
     "UI_MinidoracatMiniMap_SketchShareWhy_identity": "Split-screen players 2-4 can't be verified, so they can't share sketches.",
-    "UI_MinidoracatMiniMap_WhatsNew": "Click the mini-map pin to add symbols and notes. They stay private until you share them.",
+    "UI_MinidoracatMiniMap_WhatsNew": "Update MOD Maps too. You can now navigate Dirkerdam by road number without Map Fix.",
     "UI_MinidoracatMiniMap_PoiBlockMethod": "Marking method",
     "UI_MinidoracatMiniMap_PoiBlockCats": "Categories",
     "UI_MinidoracatMiniMap_PoiBlockVisited": "Visited and cleared",
