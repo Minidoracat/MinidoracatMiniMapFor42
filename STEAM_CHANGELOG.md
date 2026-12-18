@@ -1,16 +1,18 @@
-[h1]Minidoracat MiniMap for B42 42.23.0-0.64.0[/h1]
-[i]2026-12-16[/i]
+[h1]Minidoracat MiniMap for B42 42.23.0-0.65.0[/h1]
+[i]2026-12-18[/i]
 
 [b]English summary[/b]
 [list]
-[*] Driving directions now look for the entrance to a custom driveway instead of stopping on a nearby main road.
-[*] When drawing or dragging an endpoint, place it on the road surface to snap it into place. Zooming out no longer increases the snap distance. Hold Shift to skip snapping.
-[*] An endpoint marked "Don't connect this end to roads" stays disconnected when moved. Right-click it and choose "Connect this end to roads" to reconnect it.
+[*] Click the pin next to Go home to add symbols and notes without opening the world map. On narrow mini-maps, choose the first item in More.
+[*] New mini-map markings stay private until you choose who to share them with and click Apply.
+[*] To hide someone's markings on both of your maps, choose Sharing, click their marking, check the name and click Apply. You can undo this.
+[*] The mini-map groups three or more nearby markings from the same other player and shows a count. Zoom in or open the pin tools to see each one.
 [/list]
 
-[h3]🔧 修正[/h3]
+[h3]✨ 新增[/h3]
 [list]
-[*] [b]開車導航不再把隔壁主路當成車道入口[/b]：目的地在自訂車道上時，導航會找接得上的入口，不再因為主路離目的地比較近，就把路線畫到主路為止。
-[*] [b]畫路時拉遠地圖，端點不再跳到遠處的路上[/b]：新增或拖曳端點時，要落在路面上才會吸附。按住 Shift 可以暫停吸附。
-[*] [b]不想接上的路口會保持分開[/b]：設為「這端不接道路」的端點，拖到路面上也不會自動接上。要接回去，可在端點按右鍵選「這端接上道路」。
+[*] [b]不開世界地圖也能做標記[/b]：按小地圖「回家」右邊的圖釘，窄版從「更多」第一項開啟。放好圖示或備註就回到工具選單，也可以直接編輯、移動、旋轉或刪除自己的標記。
+[*] [b]小地圖新標記先存私人[/b]：多人遊戲要分享時，逐筆選好對象再按「套用」。世界地圖的分享預設不變。
+[*] [b]從小地圖隱藏某位玩家的標記[/b]：選「分享」後點對方的標記，確認作者再按「套用」。只在你的兩張地圖上隱藏，按「復原」就能取消。
+[*] [b]小地圖自動收合密集標記[/b]：其他玩家分享的標記中，同一人有 3 筆以上擠在一起時，只顯示一筆和總數。放大到標記分開或打開圖釘工具，就能逐筆查看。自己的標記和世界地圖不收合。
 [/list]

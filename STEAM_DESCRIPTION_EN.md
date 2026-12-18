@@ -28,7 +28,7 @@ Keep every Minidoracat MiniMap series mod up to date and restart the game after 
 [*] [b]Search[/b]: coordinates, street names and facilities, filter by type, press Enter to navigate
 [*] [b]Navigation, trips & home[/b]: up to 16 targets on road-following routes that replan when you go off course; one-click Go home
 [*] [b]Custom roads[/b]: draw or record a driveway and connect it to the main road so driving directions can lead you to its entrance
-[*] [b]World map sketches[/b]: carry a pen to draw lines and write notes on the world map; the mini-map shows them too
+[*] [b]Symbols & sketches[/b]: place symbols and write notes directly on the mini-map, where you can also see your world map sketches
 [*] [b]Visited & cleared[/b]: resource points remember where you've been and what you've looted, and can be shared with teammates
 [*] [b]Icons & facing[/b]: zombies, NPCs, animals, vehicles, street names and safehouses, plus which way your teammates face and who is on another floor
 [*] [b]Server sandbox controls[/b]: disable icons and cap display distances; only data the client already receives is drawn

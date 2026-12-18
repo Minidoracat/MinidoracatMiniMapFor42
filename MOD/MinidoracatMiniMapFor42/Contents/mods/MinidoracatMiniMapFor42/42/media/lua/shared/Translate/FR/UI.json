@@ -784,7 +784,7 @@
     "UI_MinidoracatMiniMap_SketchShareWhy_savefailed": "Le serveur n'a pas pu enregistrer ; l'envoi sera refait à votre prochaine connexion.",
     "UI_MinidoracatMiniMap_SketchShareWhy_readonly": "Le fichier de croquis du serveur est illisible ; le partage est suspendu.",
     "UI_MinidoracatMiniMap_SketchShareWhy_identity": "Les joueurs 2 à 4 en écran partagé ne peuvent pas être vérifiés, ils ne peuvent donc pas partager.",
-    "UI_MinidoracatMiniMap_WhatsNew": "En voiture, le GPS vous guide vers l’entrée de la route que vous avez tracée.",
+    "UI_MinidoracatMiniMap_WhatsNew": "Cliquez sur l’épingle de la mini-carte pour ajouter des symboles et des notes privés.",
     "UI_MinidoracatMiniMap_PoiBlockMethod": "Méthode de marquage",
     "UI_MinidoracatMiniMap_PoiBlockCats": "Catégories",
     "UI_MinidoracatMiniMap_PoiBlockVisited": "Visités et pillés",

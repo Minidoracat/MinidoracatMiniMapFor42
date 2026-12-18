@@ -784,7 +784,7 @@
     "UI_MinidoracatMiniMap_SketchShareWhy_savefailed": "服务器保存失败，下次登录会再发送一次。",
     "UI_MinidoracatMiniMap_SketchShareWhy_readonly": "服务器的手绘文件无法读取，暂时不能分享。",
     "UI_MinidoracatMiniMap_SketchShareWhy_identity": "分屏的第 2～4 位玩家无法确认身份，不能分享手绘。",
-    "UI_MinidoracatMiniMap_WhatsNew": "开车导航会找自定义车道的入口。画路时，把端点放在路面上才会吸附。",
+    "UI_MinidoracatMiniMap_WhatsNew": "点小地图的图钉就能放图标、写备注。新标记仅自己可见，想分享再选对象。",
     "UI_MinidoracatMiniMap_PoiBlockMethod": "标示方式",
     "UI_MinidoracatMiniMap_PoiBlockCats": "分类",
     "UI_MinidoracatMiniMap_PoiBlockVisited": "去过与已清空",

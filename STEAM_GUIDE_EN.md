@@ -17,6 +17,7 @@ https://steamcommunity.com/sharedfiles/filedetails/?id=3763913359
 [olist]
 [*] Press [b]/[/b] to toggle the mini-map (rebind: Options → Key Bindings → [MinidoracatMiniMap]). Or use the Minimap button in the family toolbar (right edge of the screen, left of the moodles): left-click toggles the mini-map, right-click ghost mode.
 [*] Press [b]M[/b] for the world map.
+[*] To mark a spot without opening the world map, click the pin next to Go home on the mini-map. If the pin isn't visible, choose the first item in More (three dots).
 [*] Press [b];[/b] for the search / trip window: look up coordinates, street names or facilities; press Enter to navigate to the selected result, or add it to your trip.
 [*] Press the comma key ([b],[/b]) or click the eye to hide mini-map markers temporarily. Press again to bring them back.
 [*] Click the gear on the mini-map for Map Display Settings.
@@ -272,6 +273,13 @@ Draw freehand lines, straight lines and notes on the world map with a pen; the m
 [/list]
 [*] [b]Teleport Here[/b] (MP server staff only): right-click the mini-map → "Teleport Here" is the first item, same as on the world map; only roles that can use /teleportto (admin, moderator, GM, observer) see it.
 [/list]
+[h3]Mark a spot on the mini-map[/h3]
+[list]
+[*] [b]Add a symbol or note[/b]: carry a pen or pencil and click the pin to the right of Go home. On narrow maps, choose the first item in More. Pick a symbol or Add Note, then click a spot. Saving takes you back to the tools so you won't stamp another copy. The game keeps running.
+[*] [b]Change your own markings[/b]: choose edit, move, rotate or remove, then click the marking. To move it, click again at the new spot. Dragging just pans the map. Right-click or press Esc to cancel, then again to close the tools.
+[*] [b]Both maps use the same markings[/b]. To keep seeing notes after you close the tools, turn on "Symbols" and "Text annotations on mini-map".
+[*] [b]Sharing in multiplayer[/b]: new mini-map markings start private, regardless of your world map sharing setting. Choose "Sharing", click your marking, choose who can see it and click "Apply". In split-screen, only the main player can manage sharing.
+[/list]
 [h3]Clean mode[/h3]
 {{img:18-clean-mode.jpg}}
 [list]
@@ -339,6 +347,8 @@ Draw freehand lines, straight lines and notes on the world map with a pen; the m
 [h3]Remote Symbols (MP only)[/h3]
 [list]
 [*] [b]Hide[/b]: the "Remote Symbols" category hides every map symbol other players share with you, or only certain authors (the same list as "Hide Author's Symbols" in the vanilla Sharing panel, stored on the server).
+[*] [b]Hide an author from the mini-map[/b]: click the pin, choose "Sharing" and click another player's marking. Check the name and click "Apply". This hides that player's markings on both of your maps without deleting them. Click "Undo" right away or reselect the author in "Remote Symbols" later.
+[*] [b]Crowded markings[/b]: when at least 3 markings from the same other player fall within 24 pixels of the first, the mini-map shows one and a count. Zoom in until they separate or open the pin tools to see each one. Your own markings and the world map stay unchanged.
 [*] [b]Right-click[/b]: right-click someone's symbol on the world map → "Hide X's map symbols".
 [*] [b]Only faction and safehouse members' symbols[/b]: keeps only shares from your faction and safehouse.
 [*] [b]Show all[/b]: brings everything back.

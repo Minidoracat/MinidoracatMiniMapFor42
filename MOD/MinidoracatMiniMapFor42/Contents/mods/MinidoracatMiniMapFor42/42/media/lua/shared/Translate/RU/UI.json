@@ -784,7 +784,7 @@
     "UI_MinidoracatMiniMap_SketchShareWhy_savefailed": "Сервер не смог сохранить; при следующем входе данные будут отправлены снова.",
     "UI_MinidoracatMiniMap_SketchShareWhy_readonly": "Файл рисунков на сервере не читается; обмен приостановлен.",
     "UI_MinidoracatMiniMap_SketchShareWhy_identity": "Игроков 2–4 на разделённом экране нельзя проверить, поэтому они не могут делиться.",
-    "UI_MinidoracatMiniMap_WhatsNew": "За рулём навигатор ведёт к въезду на нарисованную дорогу.",
+    "UI_MinidoracatMiniMap_WhatsNew": "Нажмите на булавку на мини-карте, чтобы добавить личные значки и заметки.",
     "UI_MinidoracatMiniMap_PoiBlockMethod": "Способ отметки",
     "UI_MinidoracatMiniMap_PoiBlockCats": "Категории",
     "UI_MinidoracatMiniMap_PoiBlockVisited": "Посещено и обчищено",

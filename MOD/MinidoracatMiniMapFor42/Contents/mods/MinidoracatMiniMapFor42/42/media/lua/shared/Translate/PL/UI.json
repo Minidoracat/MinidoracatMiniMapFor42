@@ -784,7 +784,7 @@
     "UI_MinidoracatMiniMap_SketchShareWhy_savefailed": "Serwer nie zdołał zapisać; dane zostaną wysłane ponownie przy następnym logowaniu.",
     "UI_MinidoracatMiniMap_SketchShareWhy_readonly": "Nie można odczytać pliku szkiców na serwerze; udostępnianie wstrzymane.",
     "UI_MinidoracatMiniMap_SketchShareWhy_identity": "Graczy 2–4 na podzielonym ekranie nie da się zweryfikować, więc nie mogą udostępniać.",
-    "UI_MinidoracatMiniMap_WhatsNew": "Podczas jazdy nawigacja prowadzi do wjazdu na narysowaną drogę.",
+    "UI_MinidoracatMiniMap_WhatsNew": "Kliknij pinezkę na minimapie, by dodać prywatne symbole i notatki.",
     "UI_MinidoracatMiniMap_PoiBlockMethod": "Sposób oznaczania",
     "UI_MinidoracatMiniMap_PoiBlockCats": "Kategorie",
     "UI_MinidoracatMiniMap_PoiBlockVisited": "Odwiedzone i splądrowane",
