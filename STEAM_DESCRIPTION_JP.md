@@ -1,55 +1,50 @@
-[h1]🗺️ Minidoracat MiniMap[/h1]
-[h3]By Minidoracat[/h3]
+[b]歩きでも車でも、フルカラーのミニマップが目的地まで道案内します。[/b]
+通りや施設を検索でき、漁り終えた場所も記録してくれます。
 
-[hr][/hr]
+[img]https://images.steamusercontent.com/ugc/17874384914549914743/4D877D5AD7CF46B0EF2AADB524EF5549E52180E7/[/img]
+[i]ミニマップの家のボタンを押すと、青い線が道沿いに自宅まで案内します。[/i] ▶ [url=https://youtu.be/bF8t4u4YtCM]紹介動画を見る[/url]
 
-ワールドマップと画面隅のミニマップをフルカラーの俯瞰画像に置き換え、検索・複数目的地ナビ・各種アイコンで物資探しとルート計画を手助けします。
+必須：[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3789836701]Minidoracat UI Library[/url]｜シングル・マルチ両対応｜単体で使う場合は、途中からの追加も削除もできます
 
-[h2]📦 必要な MOD[/h2]
-[list]
-[*] 必須：[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3789836701]Minidoracat UI Library[/url]（Required Items に表示されます。未導入では読み込めません）
-[*] 任意：下のシリーズ MOD を必要に応じて追加。本 MOD だけでもすべての機能を使えます
-[*] [b]途中追加・削除：[/b]どちらも可能。削除するときはミニマップ シリーズのアドオンも一緒に外してください
-[*] [b]対応言語：[/b]繁體中文、简体中文、English、日本語、한국어、Русский、Español、Português、Türkçe、Français、Polski、Deutsch（翻訳の問題はお知らせください）
-[/list]
-シリーズの MOD はすべて最新版に更新し、更新後はゲームを再起動してください。
+[h2]✨ 3つのポイント[/h2]
+[h3]地図全体がフルカラーに。物資のある場所も一目でわかる[/h3]
+[img]https://images.steamusercontent.com/ugc/14617466099981967652/A4E11B82ECCA7C0AEED14F1FE5F134E756300CCD/[/img]
+ワールドマップもミニマップもフルカラーの画像になり、資源ポイント、駐車場、ガスポンプが表示されます。元の地図にはいつでも戻せます。
 
-[h2]🚀 クイックスタート[/h2]
+[h3]探した場所まで、そのまま道案内[/h3]
+通り名、施設、座標で検索でき、1 回の行程に最大 16 か所まで登録できます。道を外れるとルートを自動で引き直します。地図にない道は、自分で描くか一度走って記録すれば、ナビが使ってくれます。
+
+[h3]どこを漁ったか、もう覚えなくていい[/h3]
+訪れた場所には小さな白い点が付き、漁り終えた場所はアイコンが薄くなって白いチェックが付きます。派閥やセーフハウスの仲間とも共有できます。
+
+[h2]🚀 はじめ方[/h2]
 [olist]
-[*] [b]/[/b] か画面右側のファミリーツールバーにあるミニマップボタンでミニマップを開閉します
-[*] [b]M[/b] でワールドマップを開きます
-[*] [b];[/b] で検索／行程ウィンドウを開き、座標・通り名・施設を探してナビの目的地に設定します
-[*] ミニマップの歯車ボタンで設定を開きます
+[*] [b]地図を開く：[/b][b]/[/b] でミニマップ、[b]M[/b] でワールドマップ
+[*] [b]自宅を決める：[/b]地図上のアイコンがない場所を右クリック →「お気に入り」→「自宅に設定」
+[*] [b]場所を探す：[/b][b];[/b] を押して通り名、施設、座標を入力し、選んで Enter でナビ開始
+[*] [b]見た目を変える：[/b]ミニマップの歯車から、表示するアイコンや大きさ、色を選べます
 [/olist]
 
-[h2]✨ 主な機能[/h2]
-[list]
-[*] [b]画像化マップ[/b]：フルカラーの地図に資源ポイント・駐車場・ガソリン給油機を表示。すっきりモードでマーカーを一時的に隠せます
-[*] [b]検索[/b]：座標・通り名・施設のほか、MOD Maps で追加された道路も番号で検索できます
-[*] [b]ナビ・行程・帰宅[/b]：最大 16 か所。道路沿いに案内し、外れると自動で再計算。ワンクリックで帰宅
-[*] [b]カスタム道路[/b]：手描きや走行記録で作った道を大通りにつなぐと、運転中のナビがその入口へ案内します
-[*] [b]記号と手描き[/b]：ミニマップに直接記号やメモを追加でき、ワールドマップに描いた線も表示されます
-[*] [b]訪問済みと漁り済み[/b]：行った場所・漁った資源ポイントを記録し、仲間と共有できます
-[*] [b]アイコンと向き[/b]：ゾンビ・NPC・動物・車両・通り名・セーフハウスに加え、仲間の向きや別の階にいることも分かります
-[*] [b]サーバーのサンドボックス管理[/b]：アイコンの無効化や表示距離の上限を設定でき、クライアントが元々受信しているデータだけを表示します
-[/list]
-📖 [b]各機能の詳しい説明・設定・よくある質問：[/b][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3817841972]MiniMap Mod Guide: Features, Navigation & Road Data[/url]（英語）
+[h2]❓ よくある質問[/h2]
+[b]サブスクライブしたのに / を押してもミニマップが出ない？[/b]既存のセーブでは手動で有効にします。「ロード」→ セーブを選ぶ →「詳細...」→「MODの選択...」で、この MOD と UI Library を有効にしてください。
+[b]行ったことのない場所は隠せる？[/b]ミニマップの歯車 →「資源ポイント」→「訪れた資源ポイントだけ表示」をオンにします。
+[b]ナビの始め方とやめ方は？[/b]地図を右クリック →「ナビ目標を設定」（行程があるときは「置き換えて案内」）。やめるときは ; を押し、「行程」タブの「案内を停止」を押します。「行程をクリア」は行程をすべて削除します。
+[b]置いた記号がフレンドに見えない？[/b]ミニマップのピン →「共有」→ 自分の記号を選び、相手を決めて「適用」を押します。今後ワールドマップに置く記号を自動で共有するには、歯車 →「他プレイヤーの記号」で「新しい記号の共有先」を変えます。
+[b]地図に仲間が表示されない？[/b]サーバー管理者に MapRemotePlayerVisibility を 2 にしてもらうと、同じ派閥とセーフハウスの仲間が見えます。3 と 4 は、より多くのプレイヤーの位置を公開します。
+[b]MOD マップの町が出ない、またはナビが使えない？[/b]下の「MOD マップ拡張」が対応しているか確認してください。地図画像があっても道路データがあるとは限りません。足りない道は自分で描くか、走って記録できます。
 
-[h2]🔗 Minidoracat の MOD 一覧[/h2]
-すべての MOD を[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3809297109]Minidoracat 全シリーズ コレクション[/url]にまとめています。必要なものを選んでサブスクライブしてください。
-作者のサーバー：[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3855020552]Minidoracat B42 PVE サーバー MOD コレクション[/url]（台湾ホスト・PVE 専用）。
+[h2]➕ ほかにもあります[/h2]
+ゾンビ、動物、車両も地図に表示できます（初期設定はオフ）／自分と仲間の向きを矢印で表示／ミニマップに直接記号を置けて、ワールドマップには手描きもできます／カンマキーでミニマップのアイコンを一時的に隠せます／ゴーストモードではクリックがミニマップを通り抜けてゲーム側に届きます／サーバー側でアイコンを無効にできます。
+📖 [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3817841972]詳しい説明：行程、カスタム道路、各設定、サーバー設定[/url]（英語）
 
-[h2]💬 フィードバック＆コミュニティ[/h2]
-[list]
-[*] GitHub Issues：https://github.com/Minidoracat/MinidoracatMiniMapFor42/issues
-[*] Discord：https://discord.gg/Gur2V67
-[/list]
+[h2]📦 任意MODと対応言語[/h2]
+任意：[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3763914102]MOD マップ拡張[/url]｜[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3765182411]MOD 互換パック[/url]（NPC、犬、馬、前哨基地）｜[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3792675881]オートドライブ[/url]｜[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3768276209]サーバー独自ゾーン[/url]｜[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3816406671]マップウォッチ[/url]
+シリーズの MOD はまとめて更新し、更新後はゲームを再起動してください。この MOD を外すときは、上のミニマップ用アドオンも一緒に外してください。オートドライブやマップウォッチを使っている場合は、アイテムを失わないよう、先に各 MOD の削除時の注意を読んでください。
+対応言語：繁體中文、简体中文、English、日本語、한국어、Русский、Español、Português、Türkçe、Français、Polski、Deutsch（翻訳の問題はお知らせください）
 
-[h2]☕ 作者を応援[/h2]
-常に無料、ソースはGitHubで公開。ご支援はサーバーとMOD開発に使います。
-[url=https://ko-fi.com/minidoracat][img]https://raw.githubusercontent.com/Minidoracat/workshop-resources/refs/heads/main/badges/badge_kofi.png[/img][/url] [url=https://github.com/Minidoracat/MinidoracatMiniMapFor42][img]https://raw.githubusercontent.com/Minidoracat/workshop-resources/refs/heads/main/badges/badge_github.png[/img][/url]
-
-[b]#Minidoracat[/b]
+🔗 [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3809297109]Minidoracat 全シリーズ[/url]｜[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3855020552]作者のサーバーのMODコレクション[/url]（台湾ホスト・PVE 専用）
+💬 [url=https://github.com/Minidoracat/MinidoracatMiniMapFor42/issues]不具合の報告（GitHub）[/url]｜[url=https://discord.gg/Gur2V67]Discord[/url]
+☕ 役に立ったら、このページで 👍 をお願いします。MODはずっと無料です。[url=https://ko-fi.com/minidoracat]コーヒーをおごる[/url]こともできます。
 
 Workshop ID: 3763913359
 Mod ID: MinidoracatMiniMapFor42

@@ -1,57 +1,50 @@
-[h1]🗺️ Minidoracat MiniMap[/h1]
-[h3]By Minidoracat[/h3]
+[b]走路、开车都看得到全彩小地图，选好地点就沿路带你去。[/b]
+搜街名、找设施，也帮你记住哪里搜过。
 
-[hr][/hr]
+[img]https://images.steamusercontent.com/ugc/16834236487960720525/069BA6DC8988078AB034BFD5C14F87DDF049F72F/[/img]
+[i]点小地图上的房子，蓝线就沿路带你回家。[/i] ▶ [url=https://www.bilibili.com/video/BV1PySwzREP6]看宣传视频[/url]
 
-把世界地图与角落小地图换成全彩顶视底图，再加上搜索、多目标导航与各种图标，找物资、规划路线更轻松。
+必装：[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3789836701]Minidoracat UI Library[/url]｜单人、多人都能用｜单独使用时，中途加入、移除都可以
 
-[h2]📦 需要安装[/h2]
-[list]
-[*] 必装：[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3789836701]Minidoracat UI Library[/url]（Required Items 会一并列出，缺少会无法加载）
-[*] 选装：下方系列 MOD 按需加装；本 MOD 单独就能完整使用
-[*] [b]中途加入／移除：[/b]都可以；移除时小地图系列的附加 MOD 也要一起移除
-[*] [b]界面语言：[/b]繁體中文、简体中文、English、日本語、한국어、Русский、Español、Português、Türkçe、Français、Polski、Deutsch（翻译有问题请反馈）
-[/list]
-系列 MOD 请都更新到最新版，更新后重启游戏。
+[h2]✨ 三个重点[/h2]
+[h3]整张地图变全彩，物资点也标好[/h3]
+[img]https://images.steamusercontent.com/ugc/9600538925889629448/5B3ADC64BCC62E7E4111CD3B9B0D5FD817B31884/[/img]
+世界地图和小地图都有，标出资源点、停车场和加油泵，随时能切回原版。
 
-[h2]🚀 快速上手[/h2]
+[h3]找得到地点，也带你走到[/h3]
+街名、设施、坐标都能搜，一趟最多 16 站，走偏会自动重找。地图上没有的路，自己画或开车录。
+
+[h3]哪里搜过，不用自己记[/h3]
+去过的地方有小白点，搜完的变淡打勾，能分享给阵营和安全屋队友。
+
+[h2]🚀 怎么开始[/h2]
 [olist]
-[*] 按 [b]/[/b] 开关小地图，也可点击屏幕右侧家族工具栏上的小地图按钮
-[*] 按 [b]M[/b] 打开世界地图
-[*] 按 [b];[/b] 打开搜索／行程窗口，查坐标、街名或设施并设为导航目标
-[*] 点击小地图上的齿轮按钮打开设置
+[*] [b]开地图：[/b]按 [b]/[/b] 开关小地图，按 [b]M[/b] 打开世界地图
+[*] [b]设家：[/b]在地图上没有图标的地方点右键 →「收藏」→「设为家」
+[*] [b]找地点：[/b]按 [b];[/b] 输入街名、设施或坐标，选好按 Enter 开始导航
+[*] [b]改设置：[/b]点小地图的齿轮，挑图标、大小和颜色
 [/olist]
 
-[h2]✨ 主要功能[/h2]
-[list]
-[*] [b]全彩底图[/b]：标出资源点、停车场和加油泵，清爽模式可暂时隐藏标记
-[*] [b]搜索[/b]：可查坐标、街名、设施，搭配地图包还能查补上的路号
-[*] [b]导航、行程与回家[/b]：最多 16 个目标沿路导航，偏离自动重算，一键回家
-[*] [b]自定义道路[/b]：画路或录路接上主路，开车导航会找车道入口
-[*] [b]标记与手绘[/b]：直接在小地图放图标、写备注，也能看世界地图的手绘线
-[*] [b]去过与已清空[/b]：资源点记住去过、搜刮过的地方，可分享给队友
-[*] [b]图标与朝向[/b]：丧尸、NPC、动物、载具、街名与安全屋，以及队友朝向和楼层
-[*] [b]服务器沙盒管理[/b]：可禁用图标、限制显示距离，只画客户端本来就收到的数据
-[/list]
-📖 [b]每项功能的详细说明、设置与常见问题：[/b][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3817841920]小地圖 MiniMap MOD 完整說明：功能、導航與道路資料[/url]（繁体中文）
+[h2]❓ 常被问的[/h2]
+[b]订阅了，按 / 却没有小地图？[/b]旧存档要另外启用：「载入游戏」→ 选存档 →「更多...」→「选择模组...」，勾本 MOD 和 UI Library。
+[b]不想一开始就看到所有物资点？[/b]齿轮 →「资源点」→ 打开「只显示去过的资源点」。
+[b]怎么导航？怎么停？[/b]在地图上点右键 →「设定导航目标」（有行程时是「替换并导航」）。要停就按 ; →「行程」→「停止导航」；「清空行程」会删掉整趟。
+[b]朋友看不到我放的标记？[/b]点小地图的图钉 →「分享」→ 点自己的标记，选好对象点「应用」。世界地图的新标记想自动分享，改齿轮 →「其他玩家标记」→「新标记默认分享给」。
+[b]地图上看不到队友？[/b]请服主把 MapRemotePlayerVisibility 改成 2，就能看到同阵营和同安全屋的人。3、4 会公开更多人的位置。
+[b]MOD 地图没显示，或不能导航？[/b]先看下面的 MOD 地图扩充支不支持。有底图不一定有道路，可以自己画或录。
 
-[h2]🔗 Minidoracat 全系列[/h2]
-其他作品都在[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3809297109]Minidoracat 全系列收藏[/url]，按需自选订阅。
-作者的服务器：[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3855020552]Minidoracat B42 PVE 服务器 MOD 合集[/url]（台湾主机、纯 PVE）。
+[h2]➕ 还有这些[/h2]
+可以显示丧尸、动物和载具（默认关闭）；箭头标出你和队友的朝向；小地图能放标记，世界地图能手绘；按逗号键暂时收起小地图图标；穿透模式让鼠标点得到小地图后面；服主可停用图标。
+📖 [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3817841920]完整图文说明[/url]（繁体中文）
 
-[h2]💬 反馈与交流[/h2]
-[list]
-[*] [b]QQ交流群：[/b]1131095572（MOD问题反馈、更新通知）
-[*] GitHub Issues：https://github.com/Minidoracat/MinidoracatMiniMapFor42/issues
-[*] Discord：https://discord.gg/Gur2V67
-[/list]
+[h2]📦 选装与语言[/h2]
+选装：[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3763914102]MOD 地图扩充[/url]｜[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3765182411]MOD 兼容包[/url]（NPC、狗、马、前哨站）｜[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3792675881]自动驾驶[/url]｜[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3768276209]服务器自定义区域[/url]｜[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3816406671]地图手表[/url]
+系列 MOD 请一起更新，再重启游戏。移除本 MOD 时，上面这些也要移除；自动驾驶和地图手表先看各自的移除警告，以免丢失物品。
+界面语言：繁體中文、简体中文、English、日本語、한국어、Русский、Español、Português、Türkçe、Français、Polski、Deutsch（翻译有问题请反馈）
 
-[h2]☕ 支持作者[/h2]
-觉得有帮助的话，请在这页点个 👍 赞、到 GitHub 给个 ⭐ 星星，让更多玩家找得到它。
-MOD 永远免费，源代码公开在 GitHub。赞助用于服务器与 MOD 开发。
-[url=https://ko-fi.com/minidoracat][img]https://raw.githubusercontent.com/Minidoracat/workshop-resources/refs/heads/main/badges/badge_kofi.png[/img][/url] [url=https://github.com/Minidoracat/MinidoracatMiniMapFor42][img]https://raw.githubusercontent.com/Minidoracat/workshop-resources/refs/heads/main/badges/badge_github.png[/img][/url]
-
-[b]#Minidoracat[/b]
+🔗 [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3809297109]Minidoracat 全系列合集[/url]｜[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3855020552]作者的服务器 MOD 合集[/url]（台湾主机、纯 PVE）
+💬 QQ交流群：1131095572（MOD问题反馈、更新通知）｜[url=https://github.com/Minidoracat/MinidoracatMiniMapFor42/issues]反馈问题（GitHub）[/url]｜[url=https://discord.gg/Gur2V67]Discord[/url]
+☕ 觉得有帮助，请在这页点个 👍 赞。MOD 永远免费，也可以[url=https://ko-fi.com/minidoracat]请我喝杯咖啡[/url]。
 
 Workshop ID: 3763913359
 Mod ID: MinidoracatMiniMapFor42
