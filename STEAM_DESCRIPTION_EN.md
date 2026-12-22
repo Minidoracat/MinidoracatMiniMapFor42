@@ -2,7 +2,7 @@
 Look up streets and facilities, and see at a glance where you have already looted.
 
 [img]https://images.steamusercontent.com/ugc/17874384914549914743/4D877D5AD7CF46B0EF2AADB524EF5549E52180E7/[/img]
-[i]Click the house on the mini-map and a blue line leads you home along the roads.[/i] ▶ [url=https://youtu.be/Hixh5W1C5Lo]Watch the trailer[/url]
+[i]Click the house on the mini-map and a blue line leads you home along the roads.[/i] ▶ [url=https://youtu.be/Hixh5W1C5Lo]Watch the trailer[/url] | [url=https://youtu.be/DoPfoReDBQE]한국어[/url] | [url=https://youtu.be/kJQ7Xj2itqk]Español[/url]
 
 Required: [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3789836701]Minidoracat UI Library[/url] | Single player and multiplayer | Can be added or removed mid-save when used on its own
 
