@@ -119,7 +119,7 @@ Both go by the room names inside buildings, which are also what decides the loot
 [/list]
 === 🧰 Search & trip window
 {{img:search-go-en.gif}}
-[i]Type "Gas station" and the ones around you are listed by distance. Pick one and press Enter: the mini-map draws the route, and you follow it there (the walk is sped up).[/i]
+[i]Type "Gas station", pick one and press Enter: the mini-map draws the route, and you follow it there (the walk is sped up).[/i]
 [list]
 [*] [b]Open[/b]: the magnifier in the mini-map or world map button row, right-click the map → "Search, favorites, itinerary & roads...", or [b];[/b]. The window has four tabs: Search, Favorites, Itinerary and Roads (←/→ on the keyboard, X on a gamepad); the road button in the world map button row opens the Roads tab directly.
 [*] [b]Type[/b]:
