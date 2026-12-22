@@ -119,7 +119,7 @@ Both go by the room names inside buildings, which are also what decides the loot
 [/list]
 === 🧰 Search & trip window
 {{img:search-go-en.gif}}
-[i]Type "Gas station" and the nearest one is at the top. Press Enter, the mini-map draws the route, and you follow it there (the walk is sped up).[/i]
+[i]Type "Gas station" and the ones around you are listed by distance. Pick one and press Enter: the mini-map draws the route, and you follow it there (the walk is sped up).[/i]
 [list]
 [*] [b]Open[/b]: the magnifier in the mini-map or world map button row, right-click the map → "Search, favorites, itinerary & roads...", or [b];[/b]. The window has four tabs: Search, Favorites, Itinerary and Roads (←/→ on the keyboard, X on a gamepad); the road button in the world map button row opens the Roads tab directly.
 [*] [b]Type[/b]:
@@ -133,7 +133,7 @@ Both go by the room names inside buildings, which are also what decides the loot
 [*] [b]Filter by type[/b]: the buttons under the search box show only one type.
 [*] [b]Order[/b]: favorites first, everything else by distance. Streets with the same name share one row that says how many segments it has; pick a segment under "Actions...".
 [*] [b]Results[/b]: use the buttons at the bottom to set a navigation target, add it to the end of your trip or show it on the world map; right-click results or trip stops for the action menu.
-[*] [b]Enter and double-click[/b]: if your trip still has stops to go, Enter asks before replacing it; double-click shows the result on the world map.
+[*] [b]Enter and double-click[/b]: Enter in the search box navigates to the selected result (if your trip still has stops to go, it asks before replacing it); double-click shows it on the world map.
 [*] [b]Gamepad[/b]: the D-pad picks a result; going past the end of the list moves to the buttons. B closes.
 [*] [b]"MOD map: name" tag[/b]: a street result with this tag only marks a confirmed data source — not an error, and not an AutoDrive certification.
 [*] [b]Dirkerdam[/b]: Update both MiniMap and MOD Maps. If the world doesn't load Dirkerdam Map Fix, search for numbered roads such as "Dirkerdam Rd 34". If it does, use the street names and roads from Map Fix. Both include Rd 01–33. MiniMap switches automatically when you change saves or servers. Near a median, check which side the route ends on.
