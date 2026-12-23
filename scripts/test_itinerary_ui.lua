@@ -2311,6 +2311,14 @@ do
     eq(UI.confirm.actionBtn.title, P .. "PlacesStartOver", "Z14: 確認鈕和按鈕同字")
     UI.confirm:onKeyRelease(Keyboard.KEY_RETURN)
     eq(startOvers, 0, "Z14: 預設焦點在取消，直接 Enter 不執行")
+    -- 滑鼠連點兩下：第二下落在剛開的確認鈕上不算，過了雙擊時間才按得下去
+    pressButton(btn)
+    ISButton.onMouseDown = function(self) self.pressed = true end
+    UI.confirm.actionBtn:onMouseDown(1, 1)
+    falsy(UI.confirm.actionBtn.pressed, "Z14: 連點的第二下不算確認")
+    clock = clock + 501
+    UI.confirm.actionBtn:onMouseDown(1, 1)
+    truthy(UI.confirm.actionBtn.pressed, "Z14: 看清楚再按就有效")
     -- 連按按鈕只留一個確認框；確認後面板就關，再按不會執行第二次
     pressButton(btn)
     local first = UI.confirm

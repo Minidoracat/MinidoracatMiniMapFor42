@@ -84,29 +84,33 @@ end
 function Codec.writeSafe(path, text)
     return Codec.writeVerified(Codec.backupPath(path), text) and Codec.writeVerified(path, text)
 end
--- 整份位元組，讀不全回 nil。DataInputStream 曝露給 Lua（LuaManager.java:1800）、可讀的位置同 getFileReader
+-- 整份位元組（一個位元組一個字元的字串），讀不全回 nil。DataInputStream 曝露給 Lua（LuaManager.java:1800）、
+-- 可讀的位置同 getFileReader。shortcut: 整份放記憶體，收藏檔正常只有幾 KB，要搬大檔時改成分塊
 local function readBytes(path)
     local input = getFileInput(path)
     if not input then return nil end
-    local bytes, n = {}, 0
+    local parts = {}
     local ok = pcall(function()
-        n = input:available()
-        for i = 1, n do bytes[i] = input:readUnsignedByte() end
+        for i = 1, input:available() do
+            local b = input:readUnsignedByte() -- 讀取出錯時引擎只記 log、不回值；先存變數，string.char(nil) 才會出錯
+            parts[i] = string.char(b)
+        end
     end)
     pcall(function() input:close() end)
-    if ok then return bytes, n end
+    return ok and table.concat(parts) or nil
+end
+function Codec.sameBytes(a, b)
+    local bytes = readBytes(a)
+    return bytes ~= nil and bytes == readBytes(b)
 end
 -- 逐位元組複製、讀回全等才算成功（另存壞檔用：readLines 會丟掉換行種類和解不開的位元組）
 function Codec.copyVerified(from, to)
-    local bytes, n = readBytes(from)
+    local bytes = readBytes(from)
     local out = bytes and getFileOutput(to)
     if not out then return false end
-    pcall(function() for i = 1, n do out:writeByte(bytes[i]) end end)
+    pcall(function() out:writeBytes(bytes) end) -- 每個字元寫低 8 位元
     pcall(function() out:close() end)
-    local copy, m = readBytes(to)
-    if m ~= n then return false end -- 寫到一半失敗、讀不回來（m 是 nil）也在這裡擋下
-    for i = 1, n do if copy[i] ~= bytes[i] then return false end end
-    return true
+    return Codec.sameBytes(from, to)
 end
 
 -- 名稱清理同收藏 cleanLabel：去頭尾空白；空白回 nil, true；長度以 Kahlua String.len 計

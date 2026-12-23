@@ -27,7 +27,9 @@ local placeSliders, placeOpts = {}, {}
 -- 假的 Zomboid/Lua 目錄，語意照 LuaManager.java：路徑含 ".." 回 nil（hasRelativePath）、寫入只收
 -- 白名單副檔名、開寫就截斷（FileOutputStream append=false）、readLine 剝行尾。broken＝檔在卻打不開；
 -- lossy＝寫入被吞掉（PrintWriter 不拋例外），留下截斷的空檔；給路徑＝只有那個檔，lossyOnce＝只壞一次。
--- 位元組讀寫（getFileInput／getFileOutput）：noInput、noOutput＝路徑，開不了；flip＝路徑，長度對但最後一個位元組寫錯。
+-- 位元組讀寫（getFileInput／getFileOutput）：noInput、noOutput＝路徑，開不了；cutInput＝路徑，讀到一半出錯；flip＝路徑，
+-- 長度對但最後一個位元組寫錯；onOutput[路徑]＝那個檔開來寫時先做的事（模擬別人同時動檔案）。
+-- 引擎把 Java 例外記進 log 後照樣往下跑、不回值（MethodCaller.java:29-49），這裡也不拋錯。
 local function newFs() return { files = {}, broken = {}, lossy = false } end
 local DEFAULT_WORLD = { mode = "Sandbox", name = "Save1" }
 local function fixture(opts)
@@ -132,17 +134,19 @@ local function fixture(opts)
             if text == nil or fs.noInput == path then return nil end
             return { close = function() end, available = function() return #text - pos end,
                 readUnsignedByte = function()
+                    if fs.cutInput == path and pos >= #text / 2 then return end
                     pos = pos + 1
-                    return text:byte(pos) or error("EOFException")
+                    return text:byte(pos)
                 end }
         end,
         getFileOutput = function(path)
             if fs.noOutput == path then return nil end
+            if fs.onOutput and fs.onOutput[path] then fs.onOutput[path]() end
             fs.files[path] = ""
-            return { close = function() end, writeByte = function(_, b)
-                if fs.lossy == true or fs.lossy == path then error("IOException: disk full") end
-                fs.files[path] = fs.files[path] .. string.char(b)
-                if fs.flip == path then fs.files[path] = fs.files[path]:sub(1, -2) .. string.char((b + 1) % 256) end
+            return { close = function() end, writeBytes = function(_, s)
+                if fs.lossy == true or fs.lossy == path then s = s:sub(1, math.floor(#s / 2)) end -- 磁碟滿：只寫進一半
+                if fs.flip == path then s = s:sub(1, -2) .. string.char((s:byte(-1) + 1) % 256) end
+                fs.files[path] = s
             end }
         end,
         getFileWriter = function(path)
@@ -644,7 +648,7 @@ do
     -- 有一步沒存成：原檔一個位元組都不動、照舊只讀、說明原因；排除後再按就成功
     for name, fault in pairs({ mainOut = { "noOutput", main1 }, bakOut = { "noOutput", bak1 }, diskFull = { "lossy", true },
         bakFull = { "lossy", bak1 }, mainFlip = { "flip", main1 }, bakFlip = { "flip", bak1 },
-        bakIn = { "noInput", BAK }, readBack = { "noInput", main1 } }) do
+        bakIn = { "noInput", BAK }, mainCut = { "cutInput", PATH }, bakCut = { "cutInput", BAK }, readBack = { "noInput", main1 } }) do
         t, fs = open({ [PATH] = BAD, [BAK] = BADBAK })
         fs[fault[1]] = fault[2]
         eq(t.core.placesStartOver(0), false, name .. "：沒成功")
@@ -667,6 +671,7 @@ do
     fs.lossy = PATH
     eq(t.core.placesStartOver(0), false, "清空寫壞＝沒成功"); eq(lastMessage(t), FAILED, "清空寫壞也說明")
     eq(fs.files[main1], BAD, "另存的主檔在"); eq(fs.files[bak1], BADBAK, "另存的備份在")
+    eq(t.core.placesError(0), "damaged", "清空寫壞時說明和按鈕還在")
     fs.lossy = false
     assert(t.core.placesAdd(0, 1, 1, "Later")); eq(t.core.placesState(0).count, 1, "恢復後照常存")
 
@@ -685,6 +690,14 @@ do
     fs.broken[BAK] = true
     eq(t.core.placesStartOver(0), false, "備份打不開不清"); eq(fs.files[PATH], BAD, "備份打不開時主檔不動")
     eq(count(fs), 2, "備份打不開不另存"); eq(lastMessage(t), FAILED, "備份打不開說明原因")
+    eq(t.core.placesError(0), "damaged", "備份打不開時按鈕還在")
+    fs.broken[BAK] = nil
+    eq(t.core.placesStartOver(0), true, "打得開後直接再按就成功"); eq(fs.files[bak1], BADBAK, "這次有另存備份")
+    -- 另存到一半時玩家把好的檔放回來：不清空，下一次按或編輯就讀到它
+    t, fs = open({ [PATH] = BAD, [BAK] = BADBAK })
+    fs.onOutput = { [bak1] = function() fs.files[PATH] = GOOD end }
+    eq(t.core.placesStartOver(0), false, "另存期間換上好檔就不清"); eq(fs.files[PATH], GOOD, "換上的好檔不動")
+    eq(t.core.placesStartOver(0), false, "再按時已經讀得懂"); eq(t.core.placesState(0).count, 2, "換上的收藏直接能用")
     t, fs = open({ [PATH] = BAD, [BAK] = BADBAK })
     t.players[0].dead = true
     eq(t.core.placesStartOver(0), false, "死亡時不做"); eq(fs.files[PATH], BAD, "死亡時檔案不動")
@@ -785,6 +798,12 @@ do
     eq(t5.core.placesError(0), "unsupported", "舊鍵是較新版本")
     eq(select(2, t5.core.placesSetHomeAt(0, 1, 1)), "unsupported", "較新版本拒絕寫入")
     eq(p5.md.MinidoracatMiniMapPlaces, future, "原資料未被覆寫")
+    local fs6, main6 = newFs(), "MinidoracatMiniMap/places/Sandbox/Save1_p0.txt"
+    fs6.files[main6], fs6.files[main6:gsub("%.txt$", ".bak.txt")] = "bad", "bad"
+    local t6 = fixture({ fs = fs6 }); local p6 = t6.player(0, { MinidoracatMiniMapPlaces = future })
+    eq(t6.core.placesError(0), "unsupported", "壞檔加較新版本的舊鍵：要更新，不給重新開始")
+    eq(t6.core.placesStartOver(0), false, "較新版本的舊鍵在就不清"); eq(fs6.files[main6], "bad", "壞檔不動")
+    eq(p6.md.MinidoracatMiniMapPlaces, future, "較新版本的舊鍵留著")
 end
 
 -- 分割畫面各自一份；同槽位換角色（死亡重生）讀同一份；另一個存檔（多人＝另一個伺服器帳號）是另一份，

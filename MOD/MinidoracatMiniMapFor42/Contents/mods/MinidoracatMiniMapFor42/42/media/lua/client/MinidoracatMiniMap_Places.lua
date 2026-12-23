@@ -180,6 +180,7 @@ local function loadState(slot)
         if not Codec.writeVerified(path, encodeState(state)) then return state, "unreadable", note end
     elseif not state then
         local legacy, why = readLegacy(slot.player)
+        if why == "unsupported" then return nil, why end -- 較新版本留下的舊鍵：不能重新開始，成功後會把它清掉
         if reason and cacheFileExists(path) and (not legacy or legacy.count == 0) then
             return nil, "damaged", "damaged and no usable backup. Favorites are read-only and the files are left"
                 .. " untouched. Restore a good copy, or use the button on the Favorites page to start over: "
@@ -257,7 +258,7 @@ local function mutate(pn, change)
     return result
 end
 -- 壞掉的主檔與備份（還在的）另存成 <原名>.damaged<編號>.txt 與 .damaged<編號>.bak.txt，編號取第一個都沒用過的。
--- 全部存好回主檔的新路徑，有一份沒存成回 nil。遊戲沒給 Lua 改名或搬檔（ModStorage.java），只能複製
+-- 全部存好、主檔這段期間也沒被換過才回主檔的新路徑，否則回 nil。遊戲沒給 Lua 改名或搬檔（ModStorage.java），只能複製
 local function keepDamaged(path)
     local stem, backup = path:gsub("%.txt$", ""), Codec.backupPath(path)
     for i = 1, 999 do
@@ -265,6 +266,7 @@ local function keepDamaged(path)
         if cacheFileExists(to) == false and cacheFileExists(Codec.backupPath(to)) == false then
             local saved = Codec.copyVerified(path, to)
                 and (cacheFileExists(backup) == false or Codec.copyVerified(backup, Codec.backupPath(to)))
+                and Codec.sameBytes(path, to)
             return saved and to or nil
         end
     end
@@ -272,15 +274,21 @@ end
 -- 兩份都讀不懂時重新開始（收藏頁的按鈕，卡 #524）：壞檔全部另存好才用空收藏蓋掉原檔，沒存成就不清空、照舊只讀。
 -- writable 會先重讀，所以按第二下、或玩家已把好的檔放回來時什麼都不做（回 false、沒有原因）
 local function startOver(pn)
-    local usable, reason = writable(pn)
-    if usable or reason ~= "damaged" then return false, reason end
-    local ok, saved = pcall(keepDamaged, placesPath(pn))
-    if not (ok and saved) then
-        warn(pn, "start over", ok and "could not copy the damaged files" or saved)
-        return false, "failed"
+    local _, reason = writable(pn)
+    if reason ~= "damaged" and reason ~= "failed" then return false, reason end
+    local slot = slots[pn]
+    if reason == "damaged" then
+        local ok, saved = pcall(keepDamaged, placesPath(pn))
+        if ok and saved then
+            warn(pn, "start over", "damaged file kept as " .. saved .. ", its backup (if any) as "
+                .. Codec.backupPath(saved) .. ROOTS)
+            if commit(slot, emptyState()) then return true end
+        else
+            warn(pn, "start over", ok and "could not copy the damaged files" or saved)
+        end
     end
-    warn(pn, "start over", "damaged file kept as " .. saved .. ", its backup (if any) as " .. Codec.backupPath(saved) .. ROOTS)
-    return commit(slots[pn], emptyState()), "failed"
+    slot.error = "damaged" -- 重讀可能改成「讀不到」：說明和按鈕留著，玩家處理好直接再按，下次照樣先重讀
+    return false, "failed"
 end
 local function append(state, x, y, label)
     local id = state.nextId

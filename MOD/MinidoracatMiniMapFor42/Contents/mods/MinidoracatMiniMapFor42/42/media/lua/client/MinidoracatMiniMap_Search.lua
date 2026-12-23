@@ -1426,7 +1426,7 @@ local function createConfirmPanel(pn, messageText, actionKey, payload)
     local cancelText = getText("UI_MinidoracatMiniMap_TripCancel")
     local actionW = measureSmall(actionText) + 24
     local cancelW = measureSmall(cancelText) + 24
-    local w = math.min(math.max(280, 20 * fhS), sw - 20)
+    local w = math.min(math.max(280, 20 * fhS, actionW + pad * 2), sw - 20) -- 確認鈕的字再長也放得下
     local stacked = actionW + cancelW + pad * 3 > w
     if stacked then actionW, cancelW = w - pad * 2, w - pad * 2 end
     local lines = wrapLines(messageText, w - pad * 3, nil)
@@ -1446,6 +1446,11 @@ local function createConfirmPanel(pn, messageText, actionKey, payload)
         actionText, panel, function(target) confirmApply(target) end)
     panel.actionBtn:initialise()
     styleButton(panel.actionBtn)
+    -- 連點兩下時第二下會落在剛開的面板上，剛好壓到這顆就跳過確認：引擎的雙擊時間（500ms，UIManager.java:1300）內不算
+    local opened = getTimestampMs()
+    panel.actionBtn.onMouseDown = function(self, x, y)
+        if getTimestampMs() - opened > 500 then return ISButton.onMouseDown(self, x, y) end
+    end
     panel.actionBtn.backgroundColor = { r = 0.45, g = 0.12, b = 0.08, a = 0.7 }
     panel:addChild(panel.actionBtn)
     panel.cancelBtn = ISButton:new(pad, actionsY, cancelW, btnH,
