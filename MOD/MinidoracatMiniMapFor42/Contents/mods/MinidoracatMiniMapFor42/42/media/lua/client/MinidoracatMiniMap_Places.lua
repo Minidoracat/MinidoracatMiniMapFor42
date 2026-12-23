@@ -146,6 +146,7 @@ local function decodeLines(lines, n)
     return { schemaVersion = schema, nextId = tonumber(nextId) or nextId,
         homeId = homeId ~= "" and (tonumber(homeId) or homeId) or nil, places = rows }
 end
+local ROOTS = " (under Zomboid/mod_storage/minidoracatminimapfor42 or Zomboid/Lua)" -- log 用：檔案在哪個資料夾
 -- 給 readSafe 解一個檔：回 state／nil, reason（invalid、unsupported）
 local function decodeState(lines, n)
     local value = decodeLines(lines, n)
@@ -181,8 +182,8 @@ local function loadState(slot)
         local legacy, why = readLegacy(slot.player)
         if reason and cacheFileExists(path) and (not legacy or legacy.count == 0) then
             return nil, "damaged", "damaged and no usable backup. Favorites are read-only and the files are left"
-                .. " untouched. Restore a good copy, or delete both files to start over: " .. path .. " and "
-                .. Codec.backupPath(path) .. " (under Zomboid/mod_storage/minidoracatminimapfor42 or Zomboid/Lua)"
+                .. " untouched. Restore a good copy, or use the button on the Favorites page to start over: "
+                .. path .. " and " .. Codec.backupPath(path) .. ROOTS
         end
         if not legacy then return nil, why or reason end
         state = legacy
@@ -229,27 +230,57 @@ local function writable(pn)
     if slot.error == "unsupported" or slot.error == "damaged" then return nil, slot.error end
     return slot
 end
--- 單筆原子變更：先在複本上改、寫檔並讀回成功才換上；失敗就改以檔案裡讀得回來的為準
+-- 寫檔並讀回成功才換上 draft；失敗就改以檔案裡讀得回來的為準。回有沒有存成
+local function commit(slot, draft)
+    draft.revision = serial()
+    local text = encodeState(draft)
+    local ok, saved = pcall(function() return Codec.writeSafe(placesPath(slot.pn), text) end)
+    if not (ok and saved) then
+        warn(slot.pn, "save", ok and "read-back mismatch" or saved)
+        -- 主檔寫壞時備份已經是新內容：馬上重讀（順便補好主檔），清單才和檔案一致。角色上的舊收藏由 reload 決定
+        -- 清不清：搬移還沒寫成時它是唯一一份
+        reload(slot)
+        return not slot.error and encodeState(slot.state) == text
+    end
+    slot.state, slot.error = draft, nil
+    dropLegacy(slot)
+    return true
+end
+-- 單筆原子變更：先在複本上改，存成才算
 local function mutate(pn, change)
     local slot, reason = writable(pn)
     if not slot then return nil, reason end
     local draft = copyState(slot.state)
     local result, why = change(draft)
     if result == nil then return nil, why end
-    draft.revision = serial()
-    local text = encodeState(draft)
-    local ok, saved = pcall(function() return Codec.writeSafe(placesPath(pn), text) end)
-    if not (ok and saved) then
-        warn(pn, "save", ok and "read-back mismatch" or saved)
-        -- 主檔寫壞時備份已經是新內容：馬上重讀（順便補好主檔），清單才和檔案一致。角色上的舊收藏由 reload 決定
-        -- 清不清：搬移還沒寫成時它是唯一一份
-        reload(slot)
-        if slot.error or encodeState(slot.state) ~= text then return nil, "failed" end
-        return result
-    end
-    slot.state, slot.error = draft, nil
-    dropLegacy(slot)
+    if not commit(slot, draft) then return nil, "failed" end
     return result
+end
+-- 壞掉的主檔與備份（還在的）另存成 <原名>.damaged<編號>.txt 與 .damaged<編號>.bak.txt，編號取第一個都沒用過的。
+-- 全部存好回主檔的新路徑，有一份沒存成回 nil。遊戲沒給 Lua 改名或搬檔（ModStorage.java），只能複製
+local function keepDamaged(path)
+    local stem, backup = path:gsub("%.txt$", ""), Codec.backupPath(path)
+    for i = 1, 999 do
+        local to = stem .. ".damaged" .. i .. ".txt"
+        if cacheFileExists(to) == false and cacheFileExists(Codec.backupPath(to)) == false then
+            local saved = Codec.copyVerified(path, to)
+                and (cacheFileExists(backup) == false or Codec.copyVerified(backup, Codec.backupPath(to)))
+            return saved and to or nil
+        end
+    end
+end
+-- 兩份都讀不懂時重新開始（收藏頁的按鈕，卡 #524）：壞檔全部另存好才用空收藏蓋掉原檔，沒存成就不清空、照舊只讀。
+-- writable 會先重讀，所以按第二下、或玩家已把好的檔放回來時什麼都不做（回 false、沒有原因）
+local function startOver(pn)
+    local usable, reason = writable(pn)
+    if usable or reason ~= "damaged" then return false, reason end
+    local ok, saved = pcall(keepDamaged, placesPath(pn))
+    if not (ok and saved) then
+        warn(pn, "start over", ok and "could not copy the damaged files" or saved)
+        return false, "failed"
+    end
+    warn(pn, "start over", "damaged file kept as " .. saved .. ", its backup (if any) as " .. Codec.backupPath(saved) .. ROOTS)
+    return commit(slots[pn], emptyState()), "failed"
 end
 local function append(state, x, y, label)
     local id = state.nextId
@@ -365,6 +396,7 @@ local ERROR_KEYS = {
     nohome = "UI_MinidoracatMiniMap_HomeNotSet", athome = "UI_MinidoracatMiniMap_AlreadyHome",
     unsupported = "UI_MinidoracatMiniMap_PlaceError_unsupported",
     damaged = "UI_MinidoracatMiniMap_PlaceError_damaged",
+    notsaved = "UI_MinidoracatMiniMap_PlaceError_notsaved",
 }
 local function errorText(reason, detailKey)
     local key = ERROR_KEYS[reason]
@@ -567,6 +599,12 @@ Core.placesGoHome = function(pn)
     local ok, reason, detailKey = goHome(pn)
     if not ok then notify(pn, errorText(reason, detailKey), false) end
     return ok
+end
+-- 收藏頁「壞檔另存、重新開始」確認後呼叫；檔案已經讀得懂時不出聲，清單自己會更新
+Core.placesStartOver = function(pn)
+    local ok, reason = startOver(pn)
+    if not ok and not reason then return false end
+    return report(pn, ok, reason == "failed" and "notsaved" or reason, "UI_MinidoracatMiniMap_PlacesStartedOver")
 end
 Core.placesPromptAdd = function(pn, x, y, defaultLabel)
     promptName(pn, defaultLabel, function(text)

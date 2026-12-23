@@ -864,15 +864,20 @@ local function listStep(list, delta)
     return sel ~= old
 end
 
+-- 整份清單的總高
+Core.SearchUI.rowsHeight = function(list)
+    local h = 0
+    for i = 1, #list.items do h = h + (list.items[i].height or list.itemheight) end
+    return h
+end
+
 -- 清單只有說明列且一頁放得下：沒有可選、也沒有要捲著讀的東西（放不下時照舊逐行捲讀全文）
 Core.SearchUI.listIdle = function(list)
-    local h = 0
     for i = 1, #list.items do
-        local row = list.items[i]
-        if row.item and row.item.kind ~= "info" then return false end
-        h = h + (row.height or list.itemheight)
+        local it = list.items[i].item
+        if it and it.kind ~= "info" then return false end
     end
-    return h <= list.height
+    return Core.SearchUI.rowsHeight(list) <= list.height
 end
 
 -- 方向鍵／手把方向：焦點在清單上＝改選，到頂／到底或清單沒東西可選時移到上一個／下一個控制項
@@ -954,6 +959,7 @@ local function applyPage(win)
     local trip = win.page == "itinerary"
     local shown = not win.collapsed
     win.entry:setVisible(shown and win.page == "search")
+    win.startOverBtn:setVisible(false) -- 收藏頁重建清單時才決定（fitStartOver）
     win.list:setVisible(shown and not trip)
     local at = win.listAt and win.listAt[win.page]
     if at then
@@ -2136,6 +2142,19 @@ local function addPlaceRows(win, pn, ps, err, px, py, keepId)
     if err == "unsupported" or err == "damaged" then addInfoRow(list, placesErrorText(err)) end
 end
 
+-- 收藏頁兩份檔都讀不懂時，說明下面接「壞檔另存、重新開始」（卡 #524）：清單縮到剛好放得下說明，按鈕緊跟著；
+-- 其他時候按鈕不顯示、清單用滿
+Core.SearchUI.fitStartOver = function(win, damaged)
+    local btn, at, list = win.startOverBtn, win.listAt.places, win.list
+    local h = at.h
+    if damaged then
+        h = math.max(0, math.min(Core.SearchUI.rowsHeight(list), h - btn.height - 6))
+        btn:setY(at.y + h + 6)
+    end
+    btn:setVisible(damaged)
+    list:setHeight(h)
+end
+
 -- 搜尋框也比對收藏名稱（2026-10-21 設計稿 minimap-places-entry-1021 作答）：名稱含查詢字就列出，
 -- 排在街道與設施前面；家第一，其餘照收藏順序（同 addPlaceRows）。比對的是顯示名稱（Core.placeLabel：
 -- 沒有名字的家＝「家」、沒有名字的收藏＝座標）。座標查詢不比對：打座標要的是那個座標本身
@@ -2260,6 +2279,7 @@ local function winRefresh(win, force)
         -- 收藏頁：只有家與收藏（缺 _Places 時不列）
         if Core.placesState then addPlaceRows(win, pn, ps, pErr, px, py, keepId) end
         if win.msgFull then addInfoRow(win.list, win.msgFull) end
+        Core.SearchUI.fitStartOver(win, pErr == "damaged")
         Core.SearchUI.syncSel(win)
         return
     end
@@ -3098,6 +3118,7 @@ relayoutWindow = function(win, pn)
     end
     layoutButtons(win.roadBtns, pad, h - pad - blocks.roads, availW, btnH, gap, nil)
     layoutButtons(win.modeBtns, pad + afterW, modeY, availW - afterW, btnH, gap, nil)
+    layoutButtons(win.placesBtns, pad, bodyY, availW, btnH, gap, nil) -- 高低位置由 fitStartOver 決定
     local function fitList(listEl, y, bottom)
         listEl:setX(pad)
         listEl:setY(y)
@@ -3130,6 +3151,8 @@ relayoutWindow = function(win, pn)
     }
     win.searchFocus = focusListFor(win, win.list, win.searchBtns, win.entry, win.chips)
     win.placesFocus = focusListFor(win, win.list, win.searchBtns, nil, nil)
+    -- 「壞檔另存、重新開始」畫在清單下面：焦點排在分頁列與清單之後
+    table.insert(win.placesFocus, #win.tabs + 2, { el = win.startOverBtn, action = win.placesBtns[1].action })
     win.tripFocus = focusListFor(win, win.tripList, win.tripBtns, nil, win.modeBtns)
     win.roadsFocus = focusListFor(win, win.list, win.roadBtns, nil, nil)
     applyPage(win)
@@ -3433,6 +3456,15 @@ local function createSearchWindow(pn)
     }
     makeButtons(win, win.searchBtns)
     Core.SearchUI.stylePrimary(win.navBtn)
+    -- 收藏頁說明下面的按鈕，只有收藏檔和備份都讀不懂時出現（fitStartOver）
+    win.placesBtns = {
+        { key = "UI_MinidoracatMiniMap_PlacesStartOver", field = "startOverBtn", action = function(target)
+            local pn = target.playerNum or 0
+            Core.confirmPrompt(pn, getText("UI_MinidoracatMiniMap_PlacesStartOverConfirm"),
+                "UI_MinidoracatMiniMap_PlacesStartOver", function() Core.placesStartOver(pn) end)
+        end },
+    }
+    makeButtons(win, win.placesBtns)
     -- 行程頁頂部：接續模式兩顆明確選擇鈕（不是 toggle）。切換只改這份行程的設定，
     -- 不發車、不煞車、不換目標；滑鼠、TAB／方向鍵、手把三路等價
     win.modeBtns = {

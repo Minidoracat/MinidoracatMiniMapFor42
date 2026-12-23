@@ -27,6 +27,7 @@ local placeSliders, placeOpts = {}, {}
 -- 假的 Zomboid/Lua 目錄，語意照 LuaManager.java：路徑含 ".." 回 nil（hasRelativePath）、寫入只收
 -- 白名單副檔名、開寫就截斷（FileOutputStream append=false）、readLine 剝行尾。broken＝檔在卻打不開；
 -- lossy＝寫入被吞掉（PrintWriter 不拋例外），留下截斷的空檔；給路徑＝只有那個檔，lossyOnce＝只壞一次。
+-- 位元組讀寫（getFileInput／getFileOutput）：noInput、noOutput＝路徑，開不了；flip＝路徑，長度對但最後一個位元組寫錯。
 local function newFs() return { files = {}, broken = {}, lossy = false } end
 local DEFAULT_WORLD = { mode = "Sandbox", name = "Save1" }
 local function fixture(opts)
@@ -124,6 +125,24 @@ local function fixture(opts)
                 local line = text:sub(pos, nl - 1)
                 pos = nl + 1
                 return line
+            end }
+        end,
+        getFileInput = function(path)
+            local text, pos = fs.files[path], 0
+            if text == nil or fs.noInput == path then return nil end
+            return { close = function() end, available = function() return #text - pos end,
+                readUnsignedByte = function()
+                    pos = pos + 1
+                    return text:byte(pos) or error("EOFException")
+                end }
+        end,
+        getFileOutput = function(path)
+            if fs.noOutput == path then return nil end
+            fs.files[path] = ""
+            return { close = function() end, writeByte = function(_, b)
+                if fs.lossy == true or fs.lossy == path then error("IOException: disk full") end
+                fs.files[path] = fs.files[path] .. string.char(b)
+                if fs.flip == path then fs.files[path] = fs.files[path]:sub(1, -2) .. string.char((b + 1) % 256) end
             end }
         end,
         getFileWriter = function(path)
@@ -565,6 +584,110 @@ do
     local p = blank.player(0, { MinidoracatMiniMapPlaces = { schemaVersion = 1, nextId = 2, places = {} } })
     eq(blank.core.placesError(0), "damaged", "空的舊收藏不算備份")
     eq(blank.fs.files[PATH], CUT, "主檔原樣"); assert(p.md.MinidoracatMiniMapPlaces, "舊鍵也不動")
+end
+
+-- 壞檔另存、重新開始（卡 #524 收藏頁的按鈕）：兩個壞檔逐位元組另存、不蓋掉以前另存的，全部存好才清空；
+-- 沒存成就不清空、照舊只讀。檔案讀得懂時（正常、救回、按第二下、玩家放回好的檔）什麼都不動。
+do
+    local STEM = "MinidoracatMiniMap/places/Sandbox/Save1_p0"
+    local PATH, BAK = STEM .. ".txt", STEM .. ".bak.txt"
+    local GOOD = table.concat({ "MMPLACES\t1\t3\t2", "1\t10\t20\tFarm", "2\t30\t40\t", "END\t2" }, "\n")
+    -- CRLF、結尾換行、NUL 與解不開的 UTF-8：逐行讀寫的複製都留不住
+    local BAD, BADBAK = "MMPLACES\t1\t3\t2\r\n1\t10\t20\tFa\0\255\254\r\n", "\0\0\192\0"
+    local DONE, FAILED = "UI_MinidoracatMiniMap_PlacesStartedOver", "UI_MinidoracatMiniMap_PlaceError_notsaved"
+    local function open(files)
+        local fs = newFs()
+        for name, text in pairs(files) do fs.files[name] = text end
+        local t = fixture({ fs = fs }); t.player(0)
+        t.core.placesState(0)
+        return t, fs
+    end
+    local function count(fs) local n = 0; for _ in pairs(fs.files) do n = n + 1 end; return n end
+    local function saved(i) return STEM .. ".damaged" .. i .. ".txt", STEM .. ".damaged" .. i .. ".bak.txt" end
+    local main1, bak1 = saved(1)
+
+    local t, fs = open({ [PATH] = BAD, [BAK] = BADBAK })
+    eq(t.core.placesError(0), "damaged", "先是損壞")
+    eq(t.core.placesStartOver(0), true, "重新開始")
+    eq(fs.files[main1], BAD, "主檔逐位元組另存"); eq(fs.files[bak1], BADBAK, "備份逐位元組另存")
+    eq(t.core.placesError(0), nil, "解鎖"); eq(t.core.placesState(0).count, 0, "空的收藏")
+    eq(fs.files[PATH], fs.files[BAK], "主檔與備份一起換成空收藏")
+    eq(lastMessage(t), DONE, "說已重新開始"); eq(t.log.messages[#t.log.messages].good, true, "成功用成功色")
+    local told = false
+    for _, line in ipairs(t.log.prints) do told = told or line:find(main1, 1, true) ~= nil end
+    assert(told, "log 寫出另存的檔名")
+    -- 連按：第二下已經讀得懂，不清空、不另存、也不出聲
+    assert(t.core.placesAdd(0, 7, 8, "New"), "馬上可以加入收藏")
+    local files, messages = count(fs), #t.log.messages
+    eq(t.core.placesStartOver(0), false, "第二下不做事")
+    eq(t.core.placesState(0).count, 1, "第二下不清掉剛加的收藏"); eq(count(fs), files, "第二下不多存檔")
+    eq(#t.log.messages, messages, "第二下不出聲")
+    -- 重開後那一筆還在、沒有錯誤，另存的檔沒被動過
+    local again = fixture({ fs = fs }); again.player(0)
+    eq(again.core.placesError(0), nil, "重開後正常"); eq(again.core.placesState(0).places[1].label, "New", "重開後還在")
+    eq(fs.files[main1], BAD, "另存的主檔原樣"); eq(fs.files[bak1], BADBAK, "另存的備份原樣")
+
+    -- 以前另存過（主檔或備份只占用其中一個名字也算）：換下一個編號，舊的不動
+    local _, bak2 = saved(2)
+    local main3, bak3 = saved(3)
+    t, fs = open({ [PATH] = BAD, [BAK] = BADBAK, [main1] = "old main", [bak2] = "old backup" })
+    eq(t.core.placesStartOver(0), true, "有舊的另存檔照樣能做")
+    eq(fs.files[main1], "old main", "舊的另存主檔不蓋掉"); eq(fs.files[bak2], "old backup", "舊的另存備份不蓋掉")
+    eq(fs.files[main3], BAD, "主檔存到沒用過的編號"); eq(fs.files[bak3], BADBAK, "備份跟著同一個編號")
+    eq(count(fs), 6, "沒有多出別的檔")
+
+    -- 只有主檔（舊版不寫備份）、空檔：照樣另存
+    t, fs = open({ [PATH] = "" })
+    eq(t.core.placesStartOver(0), true, "沒有備份也能做")
+    eq(fs.files[main1], "", "空檔另存成空檔"); eq(fs.files[bak1], nil, "沒有備份就不另存備份")
+
+    -- 有一步沒存成：原檔一個位元組都不動、照舊只讀、說明原因；排除後再按就成功
+    for name, fault in pairs({ mainOut = { "noOutput", main1 }, bakOut = { "noOutput", bak1 }, diskFull = { "lossy", true },
+        bakFull = { "lossy", bak1 }, mainFlip = { "flip", main1 }, bakFlip = { "flip", bak1 },
+        bakIn = { "noInput", BAK }, readBack = { "noInput", main1 } }) do
+        t, fs = open({ [PATH] = BAD, [BAK] = BADBAK })
+        fs[fault[1]] = fault[2]
+        eq(t.core.placesStartOver(0), false, name .. "：沒成功")
+        eq(fs.files[PATH], BAD, name .. "：主檔沒清"); eq(fs.files[BAK], BADBAK, name .. "：備份沒清")
+        eq(t.core.placesError(0), "damaged", name .. "：不解鎖")
+        eq(select(2, t.core.placesAdd(0, 1, 1)), "damaged", name .. "：照舊不能加入")
+        eq(lastMessage(t), FAILED, name .. "：說明原因")
+        fs[fault[1]] = nil
+        eq(t.core.placesStartOver(0), true, name .. "：排除後再按就成功")
+        local kept = false
+        for i = 1, 2 do
+            local m, b = saved(i)
+            kept = kept or fs.files[m] == BAD and fs.files[b] == BADBAK
+        end
+        assert(kept, name .. "：兩個壞檔都有完整的另存"); eq(t.core.placesState(0).count, 0, name .. "：空的收藏")
+    end
+
+    -- 另存好了、清空時才寫壞：回報沒成功，另存的檔都在；磁碟恢復後可以存
+    t, fs = open({ [PATH] = BAD, [BAK] = BADBAK })
+    fs.lossy = PATH
+    eq(t.core.placesStartOver(0), false, "清空寫壞＝沒成功"); eq(lastMessage(t), FAILED, "清空寫壞也說明")
+    eq(fs.files[main1], BAD, "另存的主檔在"); eq(fs.files[bak1], BADBAK, "另存的備份在")
+    fs.lossy = false
+    assert(t.core.placesAdd(0, 1, 1, "Later")); eq(t.core.placesState(0).count, 1, "恢復後照常存")
+
+    -- 不該做事的時候：檔案正常、玩家剛把好的檔放回來、備份是較新版本、打不開、角色已死
+    t, fs = open({ [PATH] = GOOD, [BAK] = GOOD })
+    eq(t.core.placesStartOver(0), false, "正常時不做"); eq(fs.files[PATH], GOOD, "正常的收藏不動")
+    eq(count(fs), 2, "正常時不另存"); eq(#t.log.messages, 0, "正常時不出聲")
+    t, fs = open({ [PATH] = BAD, [BAK] = BADBAK })
+    fs.files[PATH] = GOOD
+    eq(t.core.placesStartOver(0), false, "放回好的檔就不清"); eq(t.core.placesState(0).count, 2, "放回來的收藏直接能用")
+    eq(count(fs), 2, "放回好的檔不另存"); eq(fs.files[PATH], GOOD, "放回來的檔不動")
+    t, fs = open({ [PATH] = BAD, [BAK] = "MMPLACES\t2\tnew-format" })
+    eq(t.core.placesStartOver(0), false, "備份版本較新不清"); eq(fs.files[PATH], BAD, "較新版本時主檔不動")
+    eq(lastMessage(t), "UI_MinidoracatMiniMap_PlaceError_unsupported", "較新版本說明要更新")
+    t, fs = open({ [PATH] = BAD, [BAK] = BADBAK })
+    fs.broken[BAK] = true
+    eq(t.core.placesStartOver(0), false, "備份打不開不清"); eq(fs.files[PATH], BAD, "備份打不開時主檔不動")
+    eq(count(fs), 2, "備份打不開不另存"); eq(lastMessage(t), FAILED, "備份打不開說明原因")
+    t, fs = open({ [PATH] = BAD, [BAK] = BADBAK })
+    t.players[0].dead = true
+    eq(t.core.placesStartOver(0), false, "死亡時不做"); eq(fs.files[PATH], BAD, "死亡時檔案不動")
 end
 
 -- 格式相容：這一版寫出的檔，往後的版本都要讀得懂（要改格式就升版本、舊檔照讀）。

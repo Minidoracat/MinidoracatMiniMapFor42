@@ -2287,6 +2287,89 @@ do
     win:prerender()
     contains(listText(win.list), "PlaceError_damaged", "Z3: 收藏檔損壞要說明為何不能改")
     truthy(not listText(win.list):find("PlacesEmpty", 1, true), "Z3: 損壞時不叫玩家去加收藏")
+
+    -- 壞檔另存、重新開始（卡 #524）：只在收藏頁、兩份檔都讀不懂時出現，接在說明下面；滑鼠、鍵盤、手把都要先確認
+    local startOvers, broken, btn = 0, places, win.startOverBtn
+    Core.placesStartOver = function(pn) startOvers = startOvers + 1; eq(pn, 0, "Z14: 帶玩家編號") end
+    falsy(btn:isVisible(), "Z14: 搜尋頁不出現")
+    local function toPlaces() Core.toggleSearchWindow(0, "places"); win:prerender() end
+    local function under(tag)
+        local rows = 0
+        for _, row in ipairs(win.list.items) do rows = rows + (row.height or win.list.itemheight) end
+        truthy(btn:isVisible(), tag .. "：出現")
+        eq(btn.y, win.list.y + win.list.height + 6, tag .. "：緊接在說明下面")
+        truthy(win.list.height <= rows, tag .. "：清單不比說明高")
+        truthy(btn.x >= 0 and btn.x + btn.width <= win.width, tag .. "：不超出視窗寬")
+        truthy(btn.y + btn.height <= win.navBtn.y, tag .. "：不壓到底部按鈕")
+        return rows
+    end
+    toPlaces()
+    eq(win.list.height, under("Z14: 損壞時"), "Z14: 說明整段看得到")
+    UI.confirm = nil
+    pressButton(btn)
+    contains(linesText(UI.confirm.lines), "PlacesStartOverConfirm", "Z14: 先說明會發生什麼")
+    eq(UI.confirm.actionBtn.title, P .. "PlacesStartOver", "Z14: 確認鈕和按鈕同字")
+    UI.confirm:onKeyRelease(Keyboard.KEY_RETURN)
+    eq(startOvers, 0, "Z14: 預設焦點在取消，直接 Enter 不執行")
+    -- 連按按鈕只留一個確認框；確認後面板就關，再按不會執行第二次
+    pressButton(btn)
+    local first = UI.confirm
+    pressButton(btn)
+    falsy(first:isVisible(), "Z14: 連按時舊的確認框收掉")
+    local again = UI.confirm
+    again:onKeyRelease(Keyboard.KEY_TAB)
+    again:onKeyRelease(Keyboard.KEY_RETURN)
+    again:onKeyRelease(Keyboard.KEY_RETURN)
+    eq(startOvers, 1, "Z14: 確認一次只執行一次")
+    -- 鍵盤：分頁列、清單、這個按鈕、底部按鈕；手把同一條焦點環
+    win.focus = nil
+    for _ = 1, #win.tabs + 2 do key(win, Keyboard.KEY_TAB) end
+    eq(win.placesFocus[win.focus].el, btn, "Z14: TAB 在清單之後到這個按鈕")
+    UI.confirm = nil
+    key(win, Keyboard.KEY_RETURN)
+    truthy(UI.confirm, "Z14: Enter 開確認框")
+    UI.confirm:onJoypadDown(Joypad.BButton)
+    win.focus = #win.tabs + 1
+    win:onJoypadDirDown()
+    eq(win.placesFocus[win.focus].el, btn, "Z14: 手把從說明往下到這個按鈕")
+    win:onJoypadDown(Joypad.AButton)
+    UI.confirm:onJoypadDirRight()
+    UI.confirm:onJoypadDown(Joypad.AButton)
+    eq(startOvers, 2, "Z14: 手把移到確認鈕按 A 才執行")
+    -- 窄視窗大字級：按鈕仍在視窗內、說明可捲
+    local oldScreen, oldHeights = screen, fontHeights
+    Core.toggleSearchWindow(0)
+    screen, fontHeights = { w = 320, h = 540 }, { [UIFont.Small] = 26, [UIFont.Medium] = 33 }
+    toPlaces()
+    under("Z14: 320x540 大字級")
+    Core.toggleSearchWindow(0)
+    screen, fontHeights = oldScreen, oldHeights
+    toPlaces()
+    -- 較長的失敗說明接進清單時，按鈕跟著往下移
+    local before14 = btn.y
+    Core.navMessage(0, string.rep("PlaceError_notsaved ", 40), false)
+    win:prerender()
+    contains(listText(win.list), "PlaceError_notsaved", "Z14: 放不下的失敗原因可在清單讀全文")
+    truthy(btn.y >= before14, "Z14: 按鈕讓位給失敗原因"); under("Z14: 有失敗原因時")
+    win.msgUntil, win.msgFull, win._lastText = nil, nil, nil
+    -- 換頁、收合、檔案好了都不留按鈕，清單高度也還回去
+    Core.toggleSearchWindow(0, "roads"); win:prerender()
+    falsy(btn:isVisible(), "Z14: 道路頁不出現"); eq(win.list.height, win.listAt.roads.h, "Z14: 道路頁清單用滿")
+    toPlaces()
+    pressButton(win.collapseBtn); win:prerender()
+    falsy(btn:isVisible(), "Z14: 收合時不出現")
+    pressButton(win.collapseBtn); win:prerender()
+    truthy(btn:isVisible(), "Z14: 展開後又出現")
+    placeErr = "unsupported"; win:prerender()
+    falsy(btn:isVisible(), "Z14: 較新版本的收藏不給重新開始")
+    placeErr = "damaged"; win:prerender()
+    places, placeErr = { revision = broken.revision + 1, count = 0, places = {} }, nil
+    win:prerender()
+    falsy(btn:isVisible(), "Z14: 重新開始後按鈕消失"); eq(win.list.height, win.listAt.places.h, "Z14: 清單高度還原")
+    contains(listText(win.list), "PlacesEmpty", "Z14: 換回怎麼加入收藏的說明")
+    Core.placesStartOver = nil
+    Core.toggleSearchWindow(0, "search")
+
     places, placeErr = kept, nil
     win:prerender()
     before = win.list.items[1]
