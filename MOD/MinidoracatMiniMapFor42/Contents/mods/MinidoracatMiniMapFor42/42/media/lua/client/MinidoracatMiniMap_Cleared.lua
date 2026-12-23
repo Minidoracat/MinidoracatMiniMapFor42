@@ -553,19 +553,28 @@ end
 
 -- 範圍內每一棟的狀態（上色用，_Tint.lua）：out[i]＝標記、codes[i]＝代碼。同一棟自己和隊友只回一次；資源點和其他房子
 -- 疊在同一棟只回資源點那筆（CL.covered）。回筆數、有顯示距離限制時離最近那條「隊友資料看不看得到」界線幾格
+-- 代碼記在標記上（m.tint，不存檔；false＝蓋在資源點底下不畫）到下次 CL.bump，拖著世界地圖跑才不必每棟重算；
+-- 有隊友資料又限制顯示距離時會隨玩家位置變，每次都算
 function CL.inRect(pn, x1, y1, x2, y2, out, codes, fr)
-    local s, n, slack = CL.slots[pn], 0, nil
+    local s, t, n, slack = CL.slots[pn], CL.team[pn], 0, nil
     if not s then return 0, nil end
+    local teamN = t and t.n or 0
+    local rev = (teamN == 0 or not (fr and fr.pdist2)) and CL.rev or nil
     local function put(m, code)
         n = n + 1
         out[n], codes[n] = m, code
     end
-    CL.each(s.store, x1, y1, x2, y2, function(m) put(m, CL.state(m, CL.findTeam(pn, m, fr))) end)
-    CL.each(s.homes, x1, y1, x2, y2, function(m)
-        if not CL.covered(pn, s, m, fr) then put(m, CL.state(m, nil)) end
-    end)
-    local t = CL.team[pn]
-    for i = 1, t and t.n or 0 do
+    local function own(m)
+        if not rev or m.tintRev ~= rev then
+            local hidden = m.home and CL.covered(pn, s, m, fr)
+            m.tint = not hidden and CL.state(m, not m.home and CL.findTeam(pn, m, fr) or nil)
+            m.tintRev = rev
+        end
+        if m.tint then put(m, m.tint) end
+    end
+    CL.each(s.store, x1, y1, x2, y2, own)
+    CL.each(s.homes, x1, y1, x2, y2, own)
+    for i = 1, teamN do
         local e = t.list[i]
         local m = e.m
         if m.ch > 0 and m.x < x2 and m.x + m.w > x1 and m.y < y2 and m.y + m.h > y1 then

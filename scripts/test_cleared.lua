@@ -1610,6 +1610,23 @@ do -- 含座標、範圍查詢：自己、隊友
     eq(inside(far), "15000:1 15010:1 15100:1", "Q4f3 隊友那筆太遠看不到：照自己去過的畫")
     check(CL.at(0, 15105, 15005, far) == above, "Q4f4 提示一樣")
     CL.remove(s, above)
+    -- 代碼沿用到下次 CL.bump；限制顯示距離時每次都算（上面 far／near 交替就是）
+    local lookups, findTeam = 0, CL.findTeam
+    function CL.findTeam(...)
+        lookups = lookups + 1
+        return findTeam(...)
+    end
+    CL.bump(big)
+    inside(nil)
+    local first = lookups
+    eq(inside(nil), "15000:3 15010:1 15100:3", "Q4g 狀態沒變再查一次：結果一樣")
+    check(first > 0 and lookups - first < first, "Q4g2 自己的那幾棟不再重算（" .. first .. " -> " .. lookups - first .. "）")
+    big.ch = 6
+    CL.bump(big)
+    eq(inside(nil), "15000:2 15010:1 15100:3", "Q4h 狀態一變就重算")
+    big.ch = 0
+    CL.bump(big)
+    CL.findTeam = findTeam
     local oldWorld = getWorld
     function getWorld() return { getMetaGrid = function() return { getBuildingAt = function() return nil end } end } end
     local tip = CL.UI.markText(0, big, 15001, 15001, far)

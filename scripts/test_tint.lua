@@ -146,6 +146,12 @@ local function boxes(style)
 end
 
 dofile(LUA .. "MinidoracatMiniMap_Tint.lua")
+-- 挑房子一幀、重疊在下一幀：下面看的都是跑完兩幀的樣子，要看中間那幀才用 oneFrame
+local oneFrame = Core.tintUpdate
+function Core.tintUpdate(inner)
+    oneFrame(inner)
+    oneFrame(inner)
+end
 
 -- S 形狀 ------------------------------------------------------------------------------
 local function shapeOf(x, y, w, h, rooms) -- 畫在每格 2 像素的小地圖上，回各矩形（相對左上角）
@@ -250,7 +256,11 @@ view(110, 110, 2)
 Core.tintUpdate(mini)
 a.code = 5
 CL.rev = CL.rev + 1
-Core.tintUpdate(mini)
+q = queries
+oneFrame(mini)
+check(queries == q + 1 and S:own()[1].fills[1].r == 60, "B5b 挑房子那一幀：舊的照樣畫著")
+oneFrame(mini)
+eq(queries, q + 1, "B5c 下一幀換上、不再挑一次")
 check(S:own()[1].fills[1].r == 255 and S:own()[1].fills[1].g == 140 and #S:own() == 3, "B6 狀態變了：換顏色")
 color = 2
 a.code = 2
@@ -332,8 +342,13 @@ end
 check(n > 100 and n <= 256 and near > 0 and far == 0, "B20 超過 256 個：不超過上限、中央的都在（畫了 " .. n .. "）")
 q = queries
 view(345, 200, 2)
+nowMs = nowMs + 249
 Core.tintUpdate(mini)
-eq(queries, q + 1, "B21 超過上限時：移動 45 格就重挑")
+eq(queries, q, "B21 超過上限時：剛換過不到 0.25 秒，先沿用")
+nowMs = nowMs + 1
+Core.tintUpdate(mini)
+eq(queries, q + 1, "B21a 滿 0.25 秒：移動 45 格就重挑")
+nowMs = nowMs + 250
 view(345, 200, 2.4)
 Core.tintUpdate(mini)
 eq(queries, q + 1, "B21b 拉近一點（1.2 倍）：沿用")
@@ -344,7 +359,7 @@ eq(queries, q + 2, "B21c 拉近到 1.3 倍：重挑，看得到的範圍小了�
 marks = {}
 for i = 0, 19 do for j = 0, 19 do mark(300 + i * 3, 200 + j * 3, 3, 3, 1) end end
 view(330, 230, 2)
-CL.rev = CL.rev + 1
+CL.rev, nowMs = CL.rev + 1, nowMs + 250
 Core.tintUpdate(mini)
 eq(#S:own(), 256, "B21d 400 棟擠在中央 60 格內：畫滿 256 個")
 Core.tintClear(mini)
@@ -372,12 +387,12 @@ for i = 1, 4 do
 end
 shapeMs = 5
 CL.rev = CL.rev + 1
-for _ = 1, 4 do
-    Core.tintUpdate(mini)
+for _ = 1, 5 do
+    oneFrame(mini)
     eq(#S:own(), 11, "B23b 還沒算完：舊的留著")
 end
-Core.tintUpdate(mini)
-eq(#S:own(), 19, "B23c 一幀一棟、第五幀換上")
+oneFrame(mini)
+eq(#S:own(), 19, "B23c 挑完之後一幀一棟、第六幀換上")
 shapeMs = 0
 
 -- 伺服器限制顯示距離：隊友的太遠不畫，自己的照畫；走到會換一批的地方才重挑

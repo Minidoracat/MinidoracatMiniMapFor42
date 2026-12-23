@@ -17,6 +17,7 @@ local T = {
     SHAPE_MS = 3,                 -- 一幀最多花多久算房子的形狀（至少算一棟），沒算完下一幀接著算
     CAP = { mini = 256, world = 1200 }, -- 一張地圖最多幾個矩形
     RING = 32,                    -- 超過上限時一圈多少格（由中央往外留）
+    OVER_MS = 250,                -- 超過上限時沿用的範圍小，拖著地圖跑幾乎每步都要換：最快這麼久換一次
     TIP_MS = 300,
     WHITE = "media/white.png",
     HATCH = "media/textures/worldMap/Colorblind Patterns/Pattern_RestaurantsEntertainment.png", -- 原版色弱模式的斜線，4×4 格一個週期
@@ -150,7 +151,7 @@ Core.tintClear = function(mapUI)
     mapUI._minidoracatTint = nil
 end
 
--- 重建分三步，算到一半的（job）留著下一幀接著算，舊的層照樣畫著：
+-- 重建分三步，1 自己一幀、2 和 3 在之後的幀，算到一半的（job）留著下一幀接著算，舊的層照樣畫著：
 -- 1) 挑出範圍內的房子（範圍比視野大半個畫面），記下這次的前提
 function T.pick(fr, far, color, ghost, h, pn)
     local edge = math.max(fr.vMaxX - fr.vMinX, fr.vMaxY - fr.vMinY)
@@ -191,16 +192,15 @@ end
 -- 3) 整組換掉。超過上限就由中央往外一圈一圈留到滿為止，沿用的範圍縮小，地圖一移動就重新挑；沒畫的 codes 記 false
 --（圖例不列）
 function T.lay(st, api, job, cap)
-    local marks, codes, ring, layers, total, top, left = job.marks, job.codes, {}, {}, 0, 0, cap
-    for i = 1, job.n do
-        local m = marks[i]
-        local k = job.far and 1 or m.shape.n
-        local r = math.floor(math.max(math.abs(m.x + m.w / 2 - job.cx), math.abs(m.y + m.h / 2 - job.cy)) / T.RING)
-        ring[i], layers[r] = r, (layers[r] or 0) + k
-        total, top = total + k, math.max(top, r)
-    end
+    local marks, codes, ring, total, top, left = job.marks, job.codes, {}, 0, 0, cap
+    for i = 1, job.n do total = total + (job.far and 1 or marks[i].shape.n) end
     if total > cap then
-        local cut, r = job.pad - job.edge * 0.1, 0
+        local cut, r, layers = job.pad - job.edge * 0.1, 0, {}
+        for i = 1, job.n do
+            local m = marks[i]
+            local d = math.floor(math.max(math.abs(m.x + m.w / 2 - job.cx), math.abs(m.y + m.h / 2 - job.cy)) / T.RING)
+            ring[i], layers[d] = d, (layers[d] or 0) + (job.far and 1 or m.shape.n)
+        end
         job.over = true
         job.x1, job.y1, job.x2, job.y2 = job.x1 + cut, job.y1 + cut, job.x2 - cut, job.y2 - cut
         while left >= (layers[r] or 0) do
@@ -211,20 +211,24 @@ function T.lay(st, api, job, cap)
     end
     T.strip(st, api)
     st.layers = {}
-    local h, z = job.h, {}
+    local h, z, paint = job.h, {}, {}
     z[0], z[1], z[2] = T.zoomAt(T.HIDE, h), T.zoomAt(1, h), T.zoomAt(2, h)
     local function add(code, x1, y1, x2, y2)
-        local i = st.n + 1
+        local i, p = st.n + 1, paint[code]
+        if not p then
+            local r, g, b, a = T.rgba(code)
+            -- 拉遠加深：一棟只剩幾個像素時照原本的濃度看不出整座城
+            p = { r, g, b, math.floor(math.min(a * 1.6, 235) * job.ghost), math.floor(a * job.ghost) }
+            paint[code] = p
+        end
         if not T.ids[i] then T.ids[i] = "minidoracat_tint_" .. i end
         local layer = api:newTextureLayer(T.ids[i])
         st.n, st.layers[i] = i, layer
-        local r, g, b, a = T.rgba(code)
         layer:setMinZoom(z[0])
         layer:setTile(true)
         layer:setBoundsInSquares(x1, y1, x2, y2)
-        -- 拉遠加深：一棟只剩幾個像素時照原本的濃度看不出整座城
-        layer:addFill(z[1], r, g, b, math.floor(math.min(a * 1.6, 235) * job.ghost))
-        layer:addFill(z[2], r, g, b, math.floor(a * job.ghost))
+        layer:addFill(z[1], p[1], p[2], p[3], p[4])
+        layer:addFill(z[2], p[1], p[2], p[3], p[5])
         layer:addTexture(0, code == 3 and T.HATCH or T.WHITE)
     end
     for i = 1, job.n do
@@ -245,7 +249,7 @@ function T.lay(st, api, job, cap)
             end
         end
     end
-    st.done, st.total = job, api:getLayerCount()
+    st.done, st.total, st.at = job, api:getLayerCount(), getTimestampMs()
 end
 
 -- 每幀（主檔兩個 prerender wrap）：內容沒變就只有幾個比較（T.valid），樣式層被別人動過也重建
@@ -270,13 +274,13 @@ Core.tintUpdate = function(inner)
         ghost = Core.ghostMapAlpha()
     end
     local h = inner.height
-    if not (done and T.valid(done, fr, far, color, ghost, h, pn) and api:getLayerCount() == st.total) then
+    if not (done and T.valid(done, fr, far, color, ghost, h, pn) and api:getLayerCount() == st.total)
+        and not (done and done.over and getTimestampMs() - st.at < T.OVER_MS) then
         if not (st.job and T.valid(st.job, fr, far, color, ghost, h, pn)) then
             st.job = T.pick(fr, far, color, ghost, h, pn)
-        end
-        if T.measure(st.job) then
+        elseif T.measure(st.job) then
             T.lay(st, api, st.job, T.CAP[surface])
-            st.job, done = nil, st.job
+            st.job, done, st.seenAt = nil, st.job, nil
         end
     end
     -- 圖例只列畫面裡真的有的顏色
