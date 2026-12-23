@@ -578,6 +578,7 @@
     "UI_MinidoracatMiniMap_PlacesEmpty": "Brak ulubionych. Kliknij mapę prawym przyciskiem i wybierz „Ulubione” › „Dodaj do ulubionych…” albo kliknij prawym przyciskiem wynik wyszukiwania i wybierz „Dodaj do ulubionych…”. Na klawiaturze lub padzie wybierz wpis na stronie „Szukaj”, a potem „Akcje…” › „Dodaj do ulubionych…”.",
     "UI_MinidoracatMiniMap_SearchKindPlace": "Ulubione",
     "UI_MinidoracatMiniMap_PlaceError_unsupported": "Ulubione zostały zapisane przez nowszą wersję tego moda. Zaktualizuj moda, aby je edytować.",
+    "UI_MinidoracatMiniMap_PlaceError_damaged": "Plik ulubionych jest uszkodzony i nie ma sprawnej kopii zapasowej. Aby zachować plik, ulubionych nie można teraz edytować. Lokalizację pliku i dalsze kroki znajdziesz w console.txt.",
     "UI_MinidoracatMiniMap_RoadTab": "Drogi",
     "UI_MinidoracatMiniMap_RoadTitle": "Własne drogi",
     "UI_MinidoracatMiniMap_RoadDrawNew": "Narysuj nową drogę",

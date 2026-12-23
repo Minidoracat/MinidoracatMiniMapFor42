@@ -2282,7 +2282,12 @@ do
     truthy(win.list.items[1] ~= before, "Z3: 錯誤狀態改變也要重建")
     contains(listText(win.list), "PlaceError_unsupported", "Z3: 較新 schema 要說明為何不能改")
     eq(win.list.items[1].item.placeId, 2, "Z3: 錯誤說明不擠掉家第一")
-    placeErr = nil
+    local kept = places
+    places, placeErr = { revision = kept.revision, count = 0, places = {} }, "damaged"
+    win:prerender()
+    contains(listText(win.list), "PlaceError_damaged", "Z3: 收藏檔損壞要說明為何不能改")
+    truthy(not listText(win.list):find("PlacesEmpty", 1, true), "Z3: 損壞時不叫玩家去加收藏")
+    places, placeErr = kept, nil
     win:prerender()
     before = win.list.items[1]
     players[0].x = 4

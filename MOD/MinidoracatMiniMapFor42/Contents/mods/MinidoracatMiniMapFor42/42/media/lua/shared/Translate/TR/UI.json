@@ -578,6 +578,7 @@
     "UI_MinidoracatMiniMap_PlacesEmpty": "Henüz favori yok. Haritaya sağ tıklayıp \"Favoriler\" › \"Favorilere ekle...\" seçeneğini seçin ya da bir arama sonucuna sağ tıklayıp \"Favorilere ekle...\" seçeneğini seçin. Klavye veya oyun kumandasıyla \"Ara\" sayfasında bir girişi seçip \"İşlemler...\" › \"Favorilere ekle...\" seçeneğini seçin.",
     "UI_MinidoracatMiniMap_SearchKindPlace": "Favori",
     "UI_MinidoracatMiniMap_PlaceError_unsupported": "Favoriler bu modun daha yeni bir sürümüyle kaydedildi. Düzenlemek için modu güncelleyin.",
+    "UI_MinidoracatMiniMap_PlaceError_damaged": "Favoriler dosyası bozuk ve kullanılabilir bir yedek yok. Dosyayı korumak için favoriler şu an düzenlenemiyor. Dosyanın yeri ve yapılacaklar console.txt içinde.",
     "UI_MinidoracatMiniMap_RoadTab": "Yollar",
     "UI_MinidoracatMiniMap_RoadTitle": "Özel yollar",
     "UI_MinidoracatMiniMap_RoadDrawNew": "Yeni yol çiz",

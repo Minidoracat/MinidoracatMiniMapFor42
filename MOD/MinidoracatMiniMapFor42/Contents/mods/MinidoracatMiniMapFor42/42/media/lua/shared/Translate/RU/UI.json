@@ -578,6 +578,7 @@
     "UI_MinidoracatMiniMap_PlacesEmpty": "Избранного пока нет. Щёлкните ПКМ по карте и выберите «Избранное» › «В избранное...» или щёлкните ПКМ по результату поиска и выберите «В избранное...». С клавиатуры или геймпада выберите запись на странице «Поиск» и затем «Действия...» › «В избранное...».",
     "UI_MinidoracatMiniMap_SearchKindPlace": "Избранное",
     "UI_MinidoracatMiniMap_PlaceError_unsupported": "Избранное сохранено более новой версией этого мода. Обновите мод, чтобы его редактировать.",
+    "UI_MinidoracatMiniMap_PlaceError_damaged": "Файл избранного повреждён, а пригодной резервной копии нет. Чтобы сохранить файл, избранное сейчас нельзя редактировать. Где он лежит и что делать, написано в console.txt.",
     "UI_MinidoracatMiniMap_RoadTab": "Дороги",
     "UI_MinidoracatMiniMap_RoadTitle": "Свои дороги",
     "UI_MinidoracatMiniMap_RoadDrawNew": "Нарисовать дорогу",

@@ -578,6 +578,7 @@
     "UI_MinidoracatMiniMap_PlacesEmpty": "Nenhum favorito ainda. Clique com o botão direito no mapa e escolha “Favoritos” › “Adicionar aos favoritos…” ou clique com o botão direito em um resultado da busca e escolha “Adicionar aos favoritos…”. No teclado ou controle, selecione uma entrada na página “Buscar” e escolha “Ações…” › “Adicionar aos favoritos…”.",
     "UI_MinidoracatMiniMap_SearchKindPlace": "Favorito",
     "UI_MinidoracatMiniMap_PlaceError_unsupported": "Os favoritos foram salvos por uma versão mais nova deste mod. Atualize o mod para editá-los.",
+    "UI_MinidoracatMiniMap_PlaceError_damaged": "O arquivo de favoritos está danificado e não há backup utilizável. Para preservar o arquivo, os favoritos não podem ser editados. O local do arquivo e o que fazer estão em console.txt.",
     "UI_MinidoracatMiniMap_RoadTab": "Estradas",
     "UI_MinidoracatMiniMap_RoadTitle": "Estradas personalizadas",
     "UI_MinidoracatMiniMap_RoadDrawNew": "Desenhar nova estrada",

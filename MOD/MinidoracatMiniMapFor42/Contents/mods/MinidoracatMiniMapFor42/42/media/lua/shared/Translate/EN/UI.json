@@ -578,6 +578,7 @@
     "UI_MinidoracatMiniMap_PlacesEmpty": "No favorites yet. Right-click the map and choose “Favorites” › “Add to favorites…”, or right-click a search result and choose “Add to favorites…”. With a keyboard or gamepad, select an entry on the Search page and choose “Actions…” › “Add to favorites…”.",
     "UI_MinidoracatMiniMap_SearchKindPlace": "Favorite",
     "UI_MinidoracatMiniMap_PlaceError_unsupported": "Favorites were saved by a newer version of this mod. Update the mod to edit them.",
+    "UI_MinidoracatMiniMap_PlaceError_damaged": "The favorites file is damaged and has no usable backup. Favorites can't be edited, so the file stays as it is. See console.txt for its location and what to do.",
     "UI_MinidoracatMiniMap_RoadTab": "Roads",
     "UI_MinidoracatMiniMap_RoadTitle": "Custom roads",
     "UI_MinidoracatMiniMap_RoadDrawNew": "Draw new road",

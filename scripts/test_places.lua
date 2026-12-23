@@ -9,8 +9,9 @@ local function readFile(path)
     local f = assert(io.open(path, "rb")); local text = f:read("*a"); f:close(); return text
 end
 -- 收藏檔的讀寫在 shared RoadCodec（遊戲裡 shared 先於 client 載入）
-local codecPath = dir .. "../shared/MinidoracatMiniMap_RoadCodec.lua"
-local sources = { readFile(codecPath), readFile(itineraryPath), readFile(placesPath) }
+local shared = dir .. "../shared/MinidoracatMiniMap_"
+local sources = { readFile(shared .. "RoadCodec.lua"), readFile(shared .. "ClearedCodec.lua"),
+    readFile(itineraryPath), readFile(placesPath) }
 -- 主檔地圖文字／標記大小 helper：抽 test:map-text 真實作，滑條值由 placeSliders 控制
 local mainSource = readFile(dir .. "MinidoracatMiniMap.lua"):gsub("\r\n", "\n")
 local mapTextSource = assert(mainSource:match(
@@ -25,7 +26,7 @@ local placeSliders, placeOpts = {}, {}
 
 -- 假的 Zomboid/Lua 目錄，語意照 LuaManager.java：路徑含 ".." 回 nil（hasRelativePath）、寫入只收
 -- 白名單副檔名、開寫就截斷（FileOutputStream append=false）、readLine 剝行尾。broken＝檔在卻打不開；
--- lossy＝寫入被吞掉（PrintWriter 不拋例外）。
+-- lossy＝寫入被吞掉（PrintWriter 不拋例外），留下截斷的空檔；給路徑＝只有那個檔，lossyOnce＝只壞一次。
 local function newFs() return { files = {}, broken = {}, lossy = false } end
 local DEFAULT_WORLD = { mode = "Sandbox", name = "Save1" }
 local function fixture(opts)
@@ -41,7 +42,7 @@ local function fixture(opts)
     -- 世界右鍵的原版環境：fetch＝ISWorldObjectContextMenu.fetchVars、car＝滑鼠下的車、joypad＝手把玩家、
     -- titles＝容器標題翻譯、tests＝手把試探（setTest）次數
     local wm = { fetch = {}, titles = {}, joypad = {}, tests = 0 }
-    local log = { messages = {}, prompts = {}, dialogs = {} }
+    local log = { messages = {}, prompts = {}, dialogs = {}, prints = {} }
     local core = { ready = true, navGateAllows = function() return true end,
         getBoolOption = function(id, default)
             if placeOpts[id] == nil then return default end
@@ -80,6 +81,7 @@ local function fixture(opts)
         return box
     end
     local env = setmetatable({ MinidoracatMiniMapCore = core, MinidoracatMiniMapAPI = api,
+        print = function(line) log.prints[#log.prints + 1] = line end,
         Events = events, getSpecificPlayer = function(pn) return players[pn] end,
         isClient = function() return client end,
         getText = function(key, ...)
@@ -129,7 +131,11 @@ local function fixture(opts)
             fs.files[path] = ""
             local buf = {}
             return { write = function(_, s) buf[#buf + 1] = s end,
-                close = function() fs.files[path] = fs.lossy and "" or table.concat(buf) end }
+                close = function()
+                    local lost = fs.lossy == true or fs.lossy == path
+                    fs.files[path] = lost and "" or table.concat(buf)
+                    if lost and fs.lossyOnce then fs.lossy = false end
+                end }
         end,
     }, { __index = _G })
     for i, source in ipairs(sources) do
@@ -444,8 +450,7 @@ do
 end
 
 -- 持久化：寫進帳號檔 places/<模式>/<世界>_p<序號>.txt，不寫角色 modData；同存檔的新 fixture 完整
--- 載回（小數座標、名稱裡的 tab／%／換行原樣回來）；寫到一半的壞檔（沒有 END）當空清單且可覆寫；
--- 較新版本只讀、原檔不動。
+-- 載回（小數座標、名稱裡的 tab／%／換行原樣回來）；較新版本只讀、原檔不動。
 do
     local t = fixture(); local p = t.player(0)
     local id = assert(t.core.placesAdd(0, 11.5, 12, "Shop\t1%\n2"))
@@ -456,12 +461,7 @@ do
     local t2 = fixture({ fs = t.fs }); t2.player(0)
     local x, y, label = t2.api.getNavHome(0)
     eq(x, 11.5, "載回 x"); eq(y, 12, "載回 y"); eq(label, "Shop\t1%\n2", "名稱原樣載回")
-    t.fs.files[path] = text:gsub("\nEND\t%d+$", "")
-    local t3 = fixture({ fs = t.fs }); t3.player(0)
-    eq(t3.core.placesError(0), "invalid", "沒有 END＝寫到一半的壞檔")
-    eq(t3.core.placesState(0).count, 0, "壞檔當空清單")
-    assert(t3.core.placesAdd(0, 1, 1, "New"))
-    eq(t3.core.placesError(0), nil, "成功寫入後清錯誤")
+    eq(t.fs.files["MinidoracatMiniMap/places/Sandbox/Save1_p0.bak.txt"], text, "備份與主檔同內容")
     local future = "MMPLACES\t2\tnew-format"
     t.fs.files[path] = future
     local t4 = fixture({ fs = t.fs }); t4.player(0)
@@ -469,6 +469,102 @@ do
     local ok, why = t4.core.placesSetHomeAt(0, 1, 1)
     eq(ok, false, "較新版本拒絕寫入"); eq(why, "unsupported", "原因")
     eq(t.fs.files[path], future, "原檔未被覆寫")
+end
+
+-- 存到一半斷掉（卡 #524）：主檔截斷、空檔、整份變 NUL、不見了，都從 .bak.txt 救回並當場補好主檔；
+-- 沒有一份讀得懂時只讀，兩個檔一個位元組都不動，說明寫進 log，檔案放回來後不必重進遊戲。
+do
+    local PATH = "MinidoracatMiniMap/places/Sandbox/Save1_p0.txt"
+    local BAK = "MinidoracatMiniMap/places/Sandbox/Save1_p0.bak.txt"
+    local GOOD = table.concat({ "MMPLACES\t1\t3\t2", "1\t10\t20\tFarm", "2\t30\t40\t", "END\t2" }, "\n")
+    local CUT, NEWER = "MMPLACES\t1\t3\t2\n1\t10\t20\tFa", "MMPLACES\t2\tnew-format"
+    local function open(main, backup)
+        local fs = newFs()
+        fs.files[PATH], fs.files[BAK] = main, backup
+        local t = fixture({ fs = fs }); t.player(0)
+        return t, t.core.placesState(0)
+    end
+    local function logged(t, text)
+        for _, line in ipairs(t.log.prints) do if line:find(text, 1, true) then return true end end
+        return false
+    end
+    for name, main in pairs({ cut = CUT, empty = "", nul = "\0\0\0\0", missing = false }) do
+        local t, s = open(main or nil, GOOD)
+        eq(t.core.placesError(0), nil, name .. "：救回後沒有錯誤")
+        eq(s.count, 2, name .. "：兩筆都救回"); eq(s.places[1].label, "Farm", name .. "：名稱救回")
+        eq(select(1, t.api.getNavHome(0)), 30, name .. "：家救回")
+        eq(t.fs.files[PATH], GOOD, name .. "：主檔當場補好"); eq(t.fs.files[BAK], GOOD, name .. "：備份不動")
+        assert(logged(t, "read backup"), name .. "：log 說讀了備份")
+        assert(t.core.placesAdd(0, 1, 1, "New"))
+        eq(t.fs.files[PATH], t.fs.files[BAK], name .. "：之後兩份一起更新")
+    end
+    -- 只有舊主檔（以前的版本不寫備份）：照常讀、讀取時不寫任何檔；下一次存檔才有備份
+    local old, s = open(GOOD, nil)
+    eq(old.core.placesError(0), nil, "舊玩家沒有備份照常讀"); eq(s.count, 2, "舊玩家兩筆都在")
+    eq(old.fs.files[BAK], nil, "只是讀取不寫備份"); eq(#old.log.prints, 0, "正常讀取不寫 log")
+    assert(old.core.placesAdd(0, 1, 1)); eq(old.fs.files[BAK], old.fs.files[PATH], "存檔後有備份")
+    -- 備份壞了、主檔好：主檔為準
+    local half, hs = open(GOOD, CUT)
+    eq(half.core.placesError(0), nil, "備份壞了不影響主檔"); eq(hs.count, 2, "備份壞了兩筆都在")
+    -- 沒有一份讀得懂：新增、改名、移除、設為家都拒絕，兩個檔原樣保留
+    for name, files in pairs({ both = { CUT, CUT }, empty = { "", "" }, noBackup = { CUT, nil }, mixed = { "", CUT } }) do
+        local t, ds = open(files[1], files[2])
+        eq(t.core.placesError(0), "damaged", name .. "：回報損壞"); eq(ds.count, 0, name .. "：沒有可顯示的收藏")
+        eq(select(2, t.core.placesAdd(0, 1, 1, "New")), "damaged", name .. "：不新增")
+        eq(select(2, t.core.placesSetHomeAt(0, 1, 1)), "damaged", name .. "：不設家")
+        eq(t.fs.files[PATH], files[1], name .. "：主檔原樣"); eq(t.fs.files[BAK], files[2], name .. "：備份原樣")
+        assert(logged(t, PATH) and logged(t, BAK), name .. "：log 寫出兩個檔的位置")
+        eq(t.core.placesErrorText("damaged"), "UI_MinidoracatMiniMap_PlaceError_damaged", name .. "：畫面有專用說明")
+        t.fs.files[PATH] = GOOD
+        assert(t.core.placesAdd(0, 1, 1, "New"), name .. "：檔案放回來就能存")
+        eq(t.core.placesState(0).count, 3, name .. "：放回來的收藏都在")
+    end
+    -- 第一次存檔就斷在備份（從來沒有主檔）：沒有舊資料要保護，照常可存
+    local first = open(nil, CUT)
+    assert(first.core.placesAdd(0, 1, 1, "New")); eq(first.core.placesError(0), nil, "第一次存檔中斷不鎖住")
+    -- 主檔壞了、備份是較新版本存的：只讀、都不動
+    local newer = open(CUT, NEWER)
+    eq(select(2, newer.core.placesAdd(0, 1, 1)), "unsupported", "備份版本較新時拒絕寫入")
+    eq(newer.fs.files[PATH], CUT, "主檔原樣"); eq(newer.fs.files[BAK], NEWER, "較新的備份原樣")
+    -- 主檔補不回去（磁碟滿）：備份是唯一一份好的，補好主檔以前不能動它
+    local fs = newFs(); fs.files[PATH], fs.files[BAK], fs.lossy = CUT, GOOD, PATH
+    local full = fixture({ fs = fs }); full.player(0)
+    eq(full.core.placesState(0).count, 2, "補不回主檔仍顯示備份的收藏")
+    eq(select(2, full.core.placesAdd(0, 1, 1)), "failed", "補不回主檔時存檔失敗")
+    eq(fs.files[BAK], GOOD, "唯一一份好的備份沒被動到")
+    fs.lossy = false
+    assert(full.core.placesAdd(0, 1, 1)); eq(full.core.placesState(0).count, 3, "磁碟恢復後照常存")
+    -- 玩到一半主檔寫壞：備份已經有這一筆，清單跟著顯示；再存一次也不能先動備份
+    fs.lossy = PATH
+    eq(select(2, full.core.placesAdd(0, 2, 2, "Cabin")), "failed", "主檔寫壞回報失敗")
+    eq(full.core.placesState(0).count, 4, "清單和備份一致"); eq(full.core.placesState(0).places[4].label, "Cabin", "看得到那一筆")
+    local kept = fs.files[BAK]
+    fs.lossy = true
+    eq(select(2, full.core.placesAdd(0, 3, 3)), "failed", "再存一次仍失敗")
+    eq(fs.files[BAK], kept, "連續失敗也留著一份好的")
+    fs.lossy = false
+    local again = fixture({ fs = fs }); again.player(0)
+    eq(again.core.placesError(0), nil, "重開後讀得回來"); eq(again.core.placesState(0).count, 4, "重開後四筆都在")
+    eq(again.core.placesState(0).places[4].label, "Cabin", "重開後內容正確")
+    assert(full.core.placesRemove(0, 4)); eq(full.core.placesState(0).count, 3, "磁碟恢復後照常移除")
+    eq(fs.files[PATH], fs.files[BAK], "兩份一起更新")
+    -- 備份寫不成：主檔不動，清單維持原樣
+    local before = fs.files[PATH]
+    fs.lossy = BAK
+    eq(select(2, full.core.placesAdd(0, 5, 5)), "failed", "備份寫不成回報失敗")
+    eq(fs.files[PATH], before, "主檔沒動"); eq(full.core.placesState(0).count, 3, "清單沒多")
+    fs.lossy = false
+    assert(full.core.placesAdd(0, 5, 5)); eq(full.core.placesState(0).count, 4, "重試只加一筆")
+    -- 只有主檔第一次寫壞、重讀時就補好了：內容已經是新的，算存成功
+    local once = open(GOOD, GOOD)
+    once.fs.lossy, once.fs.lossyOnce = PATH, true
+    assert(once.core.placesAdd(0, 6, 6)); eq(once.core.placesState(0).count, 3, "補好主檔就算存成功")
+    eq(once.fs.files[PATH], once.fs.files[BAK], "補好後兩份一致")
+    -- 角色上留著空的舊收藏（舊版刪光時會留下）：不能拿它蓋掉壞掉的檔
+    local blank = fixture({ fs = (function() local f = newFs(); f.files[PATH], f.files[BAK] = CUT, CUT; return f end)() })
+    local p = blank.player(0, { MinidoracatMiniMapPlaces = { schemaVersion = 1, nextId = 2, places = {} } })
+    eq(blank.core.placesError(0), "damaged", "空的舊收藏不算備份")
+    eq(blank.fs.files[PATH], CUT, "主檔原樣"); assert(p.md.MinidoracatMiniMapPlaces, "舊鍵也不動")
 end
 
 -- 格式相容：這一版寫出的檔，往後的版本都要讀得懂（要改格式就升版本、舊檔照讀）。
@@ -508,11 +604,10 @@ do
     assert(t2.core.placesAdd(0, 2, 2, "New"))
     local s = t2.core.placesState(0)
     eq(s.count, 2, "重讀後原本的收藏還在"); eq(s.places[1].label, "Keep", "原本那筆")
-    local rev = s.revision
     t.fs.lossy = true
     ok, why = t2.core.placesAdd(0, 3, 3)
     eq(ok, nil, "讀回不符不套用"); eq(why, "failed", "原因")
-    eq(t2.core.placesState(0).count, 2, "畫面維持原狀"); eq(t2.core.placesState(0).revision, rev, "revision 不變")
+    eq(t2.core.placesState(0).count, 2, "清單維持原狀")
 end
 
 -- 舊版收藏（角色 modData）：第一次載入搬進帳號檔並清掉舊鍵，MP 等有 onlineID 才傳回伺服器一次，
@@ -539,10 +634,15 @@ do
     local p2 = t2.player(0, { MinidoracatMiniMapPlaces = legacy })
     eq(t2.core.placesState(0).count, 2, "搬移失敗仍顯示舊收藏")
     eq(p2.md.MinidoracatMiniMapPlaces, legacy, "搬移失敗保留舊鍵")
-    -- 寫入失敗留下截斷的空檔：下次載入當壞檔（不是打不開），照樣改用角色上的舊收藏
-    eq(t2.fs.files["MinidoracatMiniMap/places/Sandbox/Save1_p0.txt"], "", "寫入失敗留下空檔")
-    local t2b = fixture({ fs = t2.fs }); t2b.player(0, { MinidoracatMiniMapPlaces = legacy })
-    eq(t2b.core.placesError(0), nil, "空檔不是打不開"); eq(t2b.core.placesState(0).count, 2, "空檔時仍用舊收藏")
+    t2.core.placesRename(0, 1, "Farm")
+    eq(p2.md.MinidoracatMiniMapPlaces, legacy, "還沒搬成：改成同名也不清舊鍵")
+    -- 寫入失敗留下截斷的空備份（主檔還沒寫到）；主檔也是空檔時同樣改用角色上的舊收藏
+    eq(t2.fs.files["MinidoracatMiniMap/places/Sandbox/Save1_p0.bak.txt"], "", "寫入失敗留下空備份")
+    for _, main in ipairs({ false, "" }) do
+        t2.fs.files["MinidoracatMiniMap/places/Sandbox/Save1_p0.txt"] = main or nil
+        local t2b = fixture({ fs = t2.fs }); t2b.player(0, { MinidoracatMiniMapPlaces = legacy })
+        eq(t2b.core.placesError(0), nil, "空檔不是打不開"); eq(t2b.core.placesState(0).count, 2, "空檔時仍用舊收藏")
+    end
     t2.fs.lossy = false
     assert(t2.core.placesAdd(0, 1, 1))
     eq(p2.md.MinidoracatMiniMapPlaces, nil, "寫入成功後清掉舊鍵")
@@ -591,10 +691,14 @@ do
     for _, name in ipairs({ "a..b", "a.%2eb", "a%b", "a%25b", "a/b", "a\\b", "a...b", "a.b" }) do
         local t = fixture({ world = { mode = "Sandbox", name = name } }); t.player(0)
         assert(t.core.placesAdd(0, 1, 1), "可寫入: " .. name)
-        local path = next(t.fs.files)
-        assert(path:match("^MinidoracatMiniMap/places/Sandbox/[^/\\]+_p0%.txt$") and not path:find("..", 1, true),
-            "安全路徑: " .. path)
-        assert(not seen[path], "不撞檔: " .. name); seen[path] = true
+        local count = 0
+        for path in pairs(t.fs.files) do
+            count = count + 1
+            assert(path:gsub("%.bak%.txt$", ".txt"):match("^MinidoracatMiniMap/places/Sandbox/[^/\\]+_p0%.txt$")
+                and not path:find("..", 1, true), "安全路徑: " .. path)
+            assert(not seen[path], "不撞檔: " .. name); seen[path] = true
+        end
+        eq(count, 2, "主檔與備份各一個: " .. name)
     end
 end
 

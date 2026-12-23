@@ -36,7 +36,7 @@ local function cleanLabel(label)
     return label, #label <= MAX_LABEL
 end
 local function warn(pn, kind, err)
-    local key = kind .. tostring(pn)
+    local key = kind .. tostring(pn) .. tostring(err)
     if warned[key] then return end
     warned[key] = true
     print("[MinidoracatMiniMap] Places " .. kind .. ": " .. tostring(err))
@@ -98,10 +98,11 @@ end
 -- <模式>/<世界> 就是存檔資料夾 Saves/<模式>/<世界>（ZomboidFileSystem.getCurrentSaveDir）；MP 客戶端
 -- 的世界名是 <IP>_<埠>_<帳號 MD5>（GameClient.doConnect，ConnectToServerState 經 createWorld 消毒），
 -- 所以多人每個伺服器帳號一份，同原版私人地圖標記 map_symbols.bin；死亡重生的新角色讀同一檔。
--- 檔名轉義與讀寫（fileKey／readLines／writeVerified）在 shared/MinidoracatMiniMap_RoadCodec.lua，
--- 收藏、自訂道路、伺服器道路檔共用：讀回全等才算寫成，路徑含 / \ ".." 可逆轉義。
+-- 檔名轉義與寫檔（fileKey／writeSafe）在 shared/MinidoracatMiniMap_RoadCodec.lua，讀檔（readSafe）在
+-- shared/MinidoracatMiniMap_ClearedCodec.lua，和其他帳號檔共用：先寫 .bak.txt 再寫主檔、讀回全等才算
+-- 寫成，主檔壞了讀備份；路徑含 / \ ".." 可逆轉義。
 local Codec = MinidoracatMiniMapRoadCodec
-local fileKey, readLines, writeFile = Codec.fileKey, Codec.readLines, Codec.writeVerified
+local fileKey = Codec.fileKey
 local function placesPath(pn)
     local world = getWorld()
     return "MinidoracatMiniMap/places/" .. fileKey(world:getGameMode()) .. "/"
@@ -145,14 +146,8 @@ local function decodeLines(lines, n)
     return { schemaVersion = schema, nextId = tonumber(nextId) or nextId,
         homeId = homeId ~= "" and (tonumber(homeId) or homeId) or nil, places = rows }
 end
--- 回 state／nil（沒有檔）／nil, reason：invalid、unsupported，或 unreadable（檔在卻打不開：
--- 不能當成沒有檔，否則下一次寫入會蓋掉它；cacheFileExists 只看 File.exists）
-local function readFile(path)
-    local exists = cacheFileExists(path)
-    if exists == false then return nil end
-    if exists ~= true then return nil, "unreadable" end
-    local lines, n = readLines(path)
-    if not lines then return nil, "unreadable" end
+-- 給 readSafe 解一個檔：回 state／nil, reason（invalid、unsupported）
+local function decodeState(lines, n)
     local value = decodeLines(lines, n)
     if not value then return nil, "invalid" end
     return validate(value)
@@ -171,29 +166,39 @@ local function dropLegacy(slot)
     -- onlineID，下一個可送出的 tick 才傳（檔尾 OnTick）
     slot.syncDirty = isClient()
 end
--- 帳號檔為準，角色上的舊鍵只剩待清；沒有帳號檔（或壞檔）才搬角色上的舊收藏，寫檔成功才清舊鍵
--- （失敗就保留，下一次寫入成功再清）。檔打不開或版本較新：只讀，舊鍵也不動。
+-- 帳號檔為準，角色上的舊鍵只剩待清；沒有帳號檔（或主檔與備份都壞）才搬角色上的舊收藏，寫檔成功才清
+-- 舊鍵（失敗就保留，下一次寫入成功再清）。檔打不開或版本較新：只讀，舊鍵也不動。
+-- 回 state, reason, log 說明；主檔在、卻沒有一份讀得懂＝damaged：只讀，留著原檔讓人救。
 local function loadState(slot)
     local path = placesPath(slot.pn)
-    local state, reason = readFile(path)
-    if reason == "unreadable" or reason == "unsupported" then return nil, reason end
-    if not state then
+    local state, reason, recovered = MinidoracatMiniMapClearedCodec.readSafe(path, decodeState)
+    if reason == "unreadable" or reason == "unsupported" then return state, reason end
+    local note = recovered and (recovered .. ", read backup")
+    if recovered then
+        -- 存檔會先動備份，主檔還壞著時它是唯一一份好的：先補好主檔，補不了就只讀、下次寫入前再試
+        if not Codec.writeVerified(path, encodeState(state)) then return state, "unreadable", note end
+    elseif not state then
         local legacy, why = readLegacy(slot.player)
+        if reason and cacheFileExists(path) and (not legacy or legacy.count == 0) then
+            return nil, "damaged", "damaged and no usable backup. Favorites are read-only and the files are left"
+                .. " untouched. Restore a good copy, or delete both files to start over: " .. path .. " and "
+                .. Codec.backupPath(path) .. " (under Zomboid/mod_storage/minidoracatminimapfor42 or Zomboid/Lua)"
+        end
         if not legacy then return nil, why or reason end
         state = legacy
-        if not writeFile(path, encodeState(state)) then return state end
+        if not Codec.writeSafe(path, encodeState(state)) then return state end
     end
     dropLegacy(slot)
-    return state
+    return state, nil, note
 end
 -- 例外一律當 unreadable：寧可只讀，也不蓋掉讀不到的檔
 local function reload(slot)
-    local ok, state, reason = pcall(loadState, slot)
+    local ok, state, reason, note = pcall(loadState, slot)
     if not ok then
         warn(slot.pn, "load", state)
         state, reason = nil, "unreadable"
-    elseif reason then
-        warn(slot.pn, "load", reason)
+    elseif note or reason then
+        warn(slot.pn, "load", note or reason)
     end
     slot.error = reason
     slot.state = state or emptyState()
@@ -219,12 +224,12 @@ local function writable(pn)
     if not validPlayerNum(pn) then return nil, "badargs" end
     local slot = ensure(pn)
     if not slot or slot.player:isDead() then return nil, "noplayer" end
-    if slot.error == "unreadable" then reload(slot) end
+    if slot.error == "unreadable" or slot.error == "damaged" then reload(slot) end
     if slot.error == "unreadable" then return nil, "failed" end
-    if slot.error == "unsupported" then return nil, "unsupported" end
+    if slot.error == "unsupported" or slot.error == "damaged" then return nil, slot.error end
     return slot
 end
--- 單筆原子變更：先在複本上改、寫檔並讀回成功才換上（失敗不套用、不留半套）
+-- 單筆原子變更：先在複本上改、寫檔並讀回成功才換上；失敗就改以檔案裡讀得回來的為準
 local function mutate(pn, change)
     local slot, reason = writable(pn)
     if not slot then return nil, reason end
@@ -232,10 +237,15 @@ local function mutate(pn, change)
     local result, why = change(draft)
     if result == nil then return nil, why end
     draft.revision = serial()
-    local ok, saved = pcall(function() return writeFile(placesPath(pn), encodeState(draft)) end)
+    local text = encodeState(draft)
+    local ok, saved = pcall(function() return Codec.writeSafe(placesPath(pn), text) end)
     if not (ok and saved) then
         warn(pn, "save", ok and "read-back mismatch" or saved)
-        return nil, "failed"
+        -- 主檔寫壞時備份已經是新內容：馬上重讀（順便補好主檔），清單才和檔案一致。角色上的舊收藏由 reload 決定
+        -- 清不清：搬移還沒寫成時它是唯一一份
+        reload(slot)
+        if slot.error or encodeState(slot.state) ~= text then return nil, "failed" end
+        return result
     end
     slot.state, slot.error = draft, nil
     dropLegacy(slot)
@@ -354,6 +364,7 @@ end
 local ERROR_KEYS = {
     nohome = "UI_MinidoracatMiniMap_HomeNotSet", athome = "UI_MinidoracatMiniMap_AlreadyHome",
     unsupported = "UI_MinidoracatMiniMap_PlaceError_unsupported",
+    damaged = "UI_MinidoracatMiniMap_PlaceError_damaged",
 }
 local function errorText(reason, detailKey)
     local key = ERROR_KEYS[reason]

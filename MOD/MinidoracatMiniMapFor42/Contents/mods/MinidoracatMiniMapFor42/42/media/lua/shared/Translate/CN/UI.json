@@ -578,6 +578,7 @@
     "UI_MinidoracatMiniMap_PlacesEmpty": "还没有收藏。在地图上按右键选「收藏」￫「加入收藏...」，或在搜索结果上按右键选「加入收藏...」。用键盘或手柄时，在搜索页选中一项，按「操作...」￫「加入收藏...」。",
     "UI_MinidoracatMiniMap_SearchKindPlace": "收藏",
     "UI_MinidoracatMiniMap_PlaceError_unsupported": "收藏是由较新版本的 MOD 保存的，请更新 MOD 后再编辑。",
+    "UI_MinidoracatMiniMap_PlaceError_damaged": "收藏文件已损坏，也没有可用的备份。为了保留原文件，暂时不能编辑收藏；文件位置和处理方法写在 console.txt。",
     "UI_MinidoracatMiniMap_RoadTab": "道路",
     "UI_MinidoracatMiniMap_RoadTitle": "自定义道路",
     "UI_MinidoracatMiniMap_RoadDrawNew": "绘制新道路",

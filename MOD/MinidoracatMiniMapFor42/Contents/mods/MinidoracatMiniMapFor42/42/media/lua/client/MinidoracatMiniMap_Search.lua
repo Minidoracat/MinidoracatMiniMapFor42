@@ -2113,11 +2113,12 @@ local function addInfoRow(list, text)
 end
 
 -- 收藏列（收藏頁，與搜尋頁未輸入時）：家第一，其餘照收藏順序；以 placeId 保留選取。
--- unsupported（較新 schema，拒絕寫入）接在清單後說明；invalid 依契約當空清單
+-- unsupported（較新 schema）與 damaged（主檔與備份都讀不懂）拒絕寫入，接在清單後說明；damaged 時不寫
+-- 「還沒有收藏，按右鍵加入」：加不進去。invalid 依契約當空清單
 local function addPlaceRows(win, pn, ps, err, px, py, keepId)
     local list = win.list
     local count = ps and ps.count or 0
-    if count == 0 then addInfoRow(list, getText("UI_MinidoracatMiniMap_PlacesEmpty")) end
+    if count == 0 and err ~= "damaged" then addInfoRow(list, getText("UI_MinidoracatMiniMap_PlacesEmpty")) end
     for pass = 1, 2 do
         for i = 1, count do
             local place = ps.places[i]
@@ -2132,7 +2133,7 @@ local function addPlaceRows(win, pn, ps, err, px, py, keepId)
             end
         end
     end
-    if err == "unsupported" then addInfoRow(list, placesErrorText(err)) end
+    if err == "unsupported" or err == "damaged" then addInfoRow(list, placesErrorText(err)) end
 end
 
 -- 搜尋框也比對收藏名稱（2026-10-21 設計稿 minimap-places-entry-1021 作答）：名稱含查詢字就列出，

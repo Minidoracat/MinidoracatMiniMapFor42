@@ -578,6 +578,7 @@
     "UI_MinidoracatMiniMap_PlacesEmpty": "Aucun favori. Faites un clic droit sur la carte et choisissez « Favoris » › « Ajouter aux favoris... », ou faites un clic droit sur un résultat de recherche et choisissez « Ajouter aux favoris... ». Au clavier ou à la manette, sélectionnez une entrée sur la page « Recherche » puis « Actions... » › « Ajouter aux favoris... ».",
     "UI_MinidoracatMiniMap_SearchKindPlace": "Favori",
     "UI_MinidoracatMiniMap_PlaceError_unsupported": "Les favoris ont été enregistrés par une version plus récente de ce mod. Mettez le mod à jour pour les modifier.",
+    "UI_MinidoracatMiniMap_PlaceError_damaged": "Le fichier des favoris est endommagé et aucune sauvegarde n'est utilisable. Pour le conserver tel quel, les favoris ne sont pas modifiables. Son emplacement et la marche à suivre sont dans console.txt.",
     "UI_MinidoracatMiniMap_RoadTab": "Routes",
     "UI_MinidoracatMiniMap_RoadTitle": "Routes personnalisées",
     "UI_MinidoracatMiniMap_RoadDrawNew": "Tracer une route",

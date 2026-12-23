@@ -578,6 +578,7 @@
     "UI_MinidoracatMiniMap_PlacesEmpty": "お気に入りはまだありません。地図を右クリックして「お気に入り」￫「お気に入りに追加…」を選ぶか、検索結果を右クリックして「お気に入りに追加…」を選んでください。キーボードやゲームパッドでは、「検索」ページで項目を選び、「操作…」￫「お気に入りに追加…」を選んでください。",
     "UI_MinidoracatMiniMap_SearchKindPlace": "お気に入り",
     "UI_MinidoracatMiniMap_PlaceError_unsupported": "お気に入りは新しいバージョンの MOD で保存されています。MOD を更新してから編集してください。",
+    "UI_MinidoracatMiniMap_PlaceError_damaged": "お気に入りのファイルが壊れていて、使えるバックアップもありません。元のファイルを残すため、今は編集できません。ファイルの場所と対処方法は console.txt にあります。",
     "UI_MinidoracatMiniMap_RoadTab": "道路",
     "UI_MinidoracatMiniMap_RoadTitle": "カスタム道路",
     "UI_MinidoracatMiniMap_RoadDrawNew": "新しい道路を描く",
