@@ -115,9 +115,8 @@ local function getTextManager()
         MeasureStringX = function(_, _, s) return #s * 4 end,
     }
 end
--- drawClippedEdge 用 stub 計數（真實版另在 clipped-edge 區段測 alpha 契約）
-local drawClippedEdgeCount = 0
-local function drawClippedEdge() drawClippedEdgeCount = drawClippedEdgeCount + 1 end
+-- 框線直接呼叫 javaObject:DrawLine（stencil 裁切）；makeInner／recorder 的 javaObject 每畫一條加一
+local edgeCount = 0
 -- drawZoneIcons 的兩個標記區段外相依（抽段後是全域）：滑條與可視外接框 stub
 local iconSize = 18      -- PoiIconSize 滑條（px）
 local zoneIconSize = nil -- ZoneIconSize 滑條（px）；nil＝跟 iconSize（舊測試的外部 provider 沿用）
@@ -169,7 +168,12 @@ local zoneSuffix = [=[
 return {
     fill = drawZoneFill,
     lines = drawZoneLines,
-    icons = drawZoneIcons,
+    icons = function(inner)
+        drawZoneIcons(inner)
+        Core.drawIconTip(inner)
+    end,
+    iconPass = drawZoneIcons,
+    iconTip = function(inner) Core.drawIconTip(inner) end,
     safe = safeDrawZone,
     setAABB = function(a, b, c, d) zoneAABB = { a, b, c, d } end,
     setIconSize = function(s) iconSize = s end,
@@ -201,8 +205,9 @@ return {
         return n
     end,
     resetLogs = function() for i = #logs, 1, -1 do logs[i] = nil end end,
-    edgeCount = function() return drawClippedEdgeCount end,
-    resetEdgeCount = function() drawClippedEdgeCount = 0 end,
+    edgeCount = function() return edgeCount end,
+    countEdge = function() edgeCount = edgeCount + 1 end,
+    resetEdgeCount = function() edgeCount = 0 end,
     advanceClock = function(ms) fakeNowMs = fakeNowMs + ms end,
     aabbCalls = function() return aabbCalls end,
 }
@@ -232,6 +237,10 @@ local function makeInner(scale)
     end
     inner.drawRect = function(self) self.rectCount = self.rectCount + 1 end
     inner.drawText = function(self) self.textCount = self.textCount + 1 end
+    inner.javaObject = {
+        DrawPolygon = function(_, ...) return inner:drawPolygon(...) end,
+        DrawLine = function() zone.countEdge() end,
+    }
     return inner
 end
 
@@ -348,7 +357,7 @@ do
     zone.resetLogs()
 end
 
--- A4-2：drawClippedEdge stub 計數＝可見 zone 四邊；離屏 rect 不繪製（A3）
+-- A4-2：可見 zone 畫四邊、填色與框線各開一次 stencil；離屏 rect 不繪製（A3）
 do
     zone.addProvider("addonVis", visibleZone)
     local inner = makeInner()
@@ -358,6 +367,7 @@ do
     zone.resetEdgeCount()
     zone.lines(inner)
     assert(zone.edgeCount() == 4, "可見 zone 框線未畫四邊")
+    assert(inner.setCount == 2 and inner.clearCount == 2, "框線由 stencil 裁切，也要成對 set/clear")
     zone.clearProviders()
     zone.resetLogs()
 
@@ -676,12 +686,44 @@ do
             rects = { { x1 = 200, y1 = 200, x2 = 210, y2 = 210 } },
         } }
     end)
-    local off = makeInner()
+    -- 等軸測才問這一層（俯視時可視框就是視窗，世界預裁已經精準）
+    local function isoInner()
+        local inner = makeInner()
+        inner.mapAPI.worldToUIX = function(_, x, y) return x - y end
+        inner.mapAPI.worldToUIY = function(_, x, y) return (x + y) / 2 end
+        return inner
+    end
+    local off = isoInner()
     zone.fill(off)
     assert(off.polyCount == 0 and off.setCount == 0, "A3b：投影後早退未擋下離屏 rect (fill)")
     zone.resetEdgeCount()
     zone.lines(off)
     assert(zone.edgeCount() == 0, "A3b：投影後早退未擋下離屏 rect (lines)")
+    zone.clearProviders()
+    zone.resetLogs()
+
+    -- A3c：等軸測下矩形投影成平行四邊形，四角與四邊的座標、顏色參數序（r,g,b,a）逐一對
+    zone.addProvider("addonIso", function()
+        return { {
+            fill = { r = 0.1, g = 0.2, b = 0.3 }, fillAlpha = 0.4,
+            border = { r = 0.5, g = 0.6, b = 0.7 }, borderAlpha = 0.8,
+            rects = { { x1 = 60, y1 = 40, x2 = 70, y2 = 60 } },
+        } }
+    end)
+    local iso, got = isoInner(), {}
+    iso.javaObject = {
+        DrawPolygon = function(_, ...) got[#got + 1] = "poly " .. table.concat({ select(2, ...) }, ",") end,
+        DrawLine = function(_, ...) got[#got + 1] = "line " .. table.concat({ select(2, ...) }, ",") end,
+    }
+    zone.fill(iso)
+    zone.lines(iso)
+    local want = { "poly 20,50,30,55,10,65,0,60,0.1,0.2,0.3,0.4", "line 20,50,30,55,1,0.5,0.6,0.7,0.8",
+        "line 30,55,10,65,1,0.5,0.6,0.7,0.8", "line 10,65,0,60,1,0.5,0.6,0.7,0.8", "line 0,60,20,50,1,0.5,0.6,0.7,0.8" }
+    for i = 1, #want do
+        local a = (got[i] or ""):gsub("%.0+([, ])", "%1"):gsub("%.0$", "")
+        assert(a == want[i], "A3c 第 " .. i .. " 筆：" .. tostring(got[i]) .. " ≠ " .. want[i])
+    end
+    assert(#got == #want, "A3c 不該多畫（" .. #got .. "）")
     zone.clearProviders()
     zone.resetLogs()
     zone.setAABB(0, 100, 0, 100)
@@ -2149,6 +2191,13 @@ do
         inner.drawLine = function(_, _, x1, y1, x2, y2, width, a, r, gg, b)
             log[#log + 1] = table.concat({ "line", g(x1), g(y1), g(x2), g(y2), g(width), g(a), g(r), g(gg), g(b) }, " ")
         end
+        inner.javaObject = {
+            DrawPolygon = function(_, ...) return inner:drawPolygon(...) end,
+            DrawLine = function(_, tex, x1, y1, x2, y2, width, r, gg, b, a)
+                zone.countEdge()
+                inner:drawLine(tex, x1, y1, x2, y2, width, a, r, gg, b)
+            end,
+        }
         inner.drawText = function(_, s, x, y, r, gg, b, a, font)
             log[#log + 1] = table.concat({ "text", s, g(x), g(y), g(r), g(gg), g(b), g(a), tostring(font) }, " ")
         end
@@ -2269,6 +2318,54 @@ do
     same(marked(true, 10, { [0] = 2 }), { "tex T 98 98 8 8 0.40000000000000002 1 1 1" }, "圖標小於 12px：只變淡")
     zone.setIconSize(18)
     same(marked(false, 10, { [0] = 2 }), { "tex T 93 93 18 18 1 1 1 1" }, "外部 provider 不讀 mark")
+    local icon, faded = "tex T 93 93 18 18 1 1 1 1", "tex T 93 93 18 18 0.40000000000000002 1 1 1"
+    same(marked(true, 10, { [0] = 5 }), { icon, "tex B5 92 92 9 9 1 1 1 1" }, "翻過一部分：不變淡＋角標")
+    zone.setBoolOverride("PoiVisitMarks", false)
+    same(marked(true, 10, { [0] = 1 }), { icon }, "PoiVisitMarks 關：去過不畫白點")
+    same(marked(true, 10, { [0] = 5 }), { icon }, "PoiVisitMarks 關：翻過一部分也不畫白點")
+    same(marked(true, 10, { [0] = 2 }), { faded, "tex B2 92 92 9 9 1 1 1 1" }, "PoiVisitMarks 只管白點")
+    zone.setBoolOverride("PoiVisitMarks", nil)
+    -- 房子上色（_Tint.lua）開著：去過與翻過一部分看顏色就知道，不畫白點；已清空照樣變淡＋角標
+    local tinted = true
+    zone.setCoreField("tintShown", function() return tinted end)
+    zone.setCoreField("tintTip", function(_, hx, hy) return hx == 10 and "house " .. hy or nil end)
+    same(marked(true, 10, { [0] = 1 }), { icon }, "上色時去過不畫白點")
+    same(marked(true, 10, { [0] = 5 }), { icon }, "上色時翻過一部分不畫白點")
+    same(marked(true, 10, { [0] = 2 }), { faded, "tex B2 92 92 9 9 1 1 1 1" }, "上色時已清空照樣變淡＋角標")
+    -- 指標沒壓在圖標上才問那棟房子的提示；沒上色時不問
+    local function tipText(x, y)
+        zone.setPointer(x, y)
+        local mlog = marked(true, 10, { [0] = 1 })
+        zone.setPointer(nil)
+        for _, e in ipairs(mlog) do
+            local s = e:match("^text (house %d+) ")
+            if s then return s end
+        end
+        return nil
+    end
+    assert(tipText(10, 70) == "house 70" and tipText(102, 102) == nil and tipText(40, 40) == nil,
+        "上色的房子：指標沒壓在圖標上時出房子的提示")
+    tinted = false
+    assert(tipText(10, 70) == nil, "沒上色：不問房子的提示")
+    -- 有狀態的資源點讓出類別色：只限資源點圖層、只看這位玩家的狀態、這張地圖有上色時
+    local function polys(mark, layer, pn)
+        zone.clearProviders()
+        zone.addProvider("a15tint", function()
+            return { hasFill = true, { fill = { r = 1, g = 1, b = 1 }, fillAlpha = 0.3, mark = mark,
+                rects = { { x1 = 100, y1 = 100, x2 = 104, y2 = 104 } } } }
+        end, true, layer)
+        local fi, flog = recorder(10)
+        fi.playerNum = pn
+        zone.fill(fi)
+        return #flog -- stencil、poly、clear
+    end
+    assert(polys({ [0] = 1 }, "poi", 0) == 3, "沒上色：有狀態的資源點照畫類別色")
+    tinted = true
+    assert(polys({ [0] = 1 }, "poi", 0) == 0, "上色：有狀態的資源點不再蓋類別色")
+    assert(polys({ [0] = 1 }, "poi", 1) == 3 and polys(nil, "poi", 0) == 3, "上色：沒有狀態（或是別位玩家的）照畫")
+    assert(polys({ [0] = 1 }, "parking", 0) == 3, "上色：其他圖層不受影響")
+    zone.setCoreField("tintShown", nil)
+    zone.setCoreField("tintTip", nil)
     zone.setCoreField("clearedBadge", nil)
     zone.setIconSize(18)
     zone.setBoolOverride("ZoneNamesFar", nil)
@@ -2335,6 +2432,13 @@ do
         inner.drawLine = function(_, _, x1, y1, x2, y2, width, a, r, gg, b)
             log[#log + 1] = table.concat({ "line", g(x1), g(y1), g(x2), g(y2), g(width), g(a), g(r), g(gg), g(b) }, " ")
         end
+        inner.javaObject = {
+            DrawPolygon = function(_, ...) return inner:drawPolygon(...) end,
+            DrawLine = function(_, tex, x1, y1, x2, y2, width, r, gg, b, a)
+                zone.countEdge()
+                inner:drawLine(tex, x1, y1, x2, y2, width, a, r, gg, b)
+            end,
+        }
         inner.drawText = function(_, s, x, y, r, gg, b, a, font)
             log[#log + 1] = table.concat({ "text", s, g(x), g(y), g(r), g(gg), g(b), g(a), tostring(font) }, " ")
         end
@@ -2461,6 +2565,19 @@ do
     local plate
     for _, r in ipairs(h2.rects) do if r.w == 48 + 8 and r.h == 10 + 4 then plate = r end end
     assert(plate and plate.x == 22 and plate.y == 23, "H2 提示應有包住文字的深色底墊")
+
+    -- H2b 圖標 pass 只記下提示，等自己的箭頭畫完才畫；畫過就清掉，那一幀圖標 pass 沒跑就不會重畫舊的
+    local h2b = tipInner()
+    zone.iconPass(h2b)
+    assert(#h2b.texts == 0, "H2b 圖標 pass 不自己畫提示")
+    zone.iconTip(h2b)
+    zone.iconTip(h2b)
+    assert(#h2b.texts == 1, "H2b 提示只畫一次（得 " .. #h2b.texts .. "）")
+    zone.iconPass(h2b)
+    zone.setPointer(nil)
+    zone.iconPass(h2b)
+    zone.iconTip(h2b)
+    assert(#h2b.texts == 1, "H2b 指標離開圖標就不提示")
 
     -- H3 地下設施加註「（地下室）」鍵；指標落在圖標外（差 1px）不提示
     zone.setPointer(12, 72)

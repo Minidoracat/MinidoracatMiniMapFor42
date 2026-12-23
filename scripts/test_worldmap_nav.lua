@@ -226,6 +226,17 @@ Core.clearedMapMenu = function(context, pn, z)
     local sub = Core.mapSubMenu(context, nil, "UI_MinidoracatMiniMap_ClearedMenuOf|" .. z.tip) or context
     sub:addOption("UI_MinidoracatMiniMap_ClearedSet")
 end
+-- 游標下的房子（真 clearedBuildingAt／clearedMenuFill 在 _ClearedUI.lua，test_cleared 驗命中與選單內容）
+local houseHit = nil
+Core.clearedBuildingAt = function(pn, target, wx, wy)
+    handoff.houseAt = { pn, target, wx, wy }
+    if not houseHit then return nil, nil end
+    return houseHit, "House"
+end
+Core.clearedMenuFill = function(menu, pn, box)
+    handoff.houseMenu, handoff.house = menu, box
+    menu:addOption("UI_MinidoracatMiniMap_ClearedSet")
+end
 Core.roadsMapMenu = function(menu, pn, hit)
     handoff.roadMenu, handoff.roadPn, handoff.road = menu, pn, hit
     menu:addOption("UI_MinidoracatMiniMap_RoadEditShape")
@@ -260,6 +271,8 @@ Core.drawNavTargets = function(el)
     if drawNavFail then error("injected nav failure") end
 end
 Core.drawAdminViewMarker = function() end
+Core.drawPlayerFacing = function() calls[#calls + 1] = "facing" end
+Core.drawZonePass = function(_, pass) calls[#calls + 1] = pass end
 local remoteHideCalls = {}
 Core.remoteSymbolHideOption = function(ctx, map, x, y)
     remoteHideCalls[#remoteHideCalls + 1] = { ctx = ctx, map = map, x = x, y = y }
@@ -334,6 +347,7 @@ return {
     setPlaceHit = function(v) placeHit = v end,
     setRoadHit = function(v) roadHit = v end,
     setPoiHit = function(v) poiHit = v end,
+    setHouseHit = function(v) houseHit = v end,
     setGate = function(v) gateMode = v end,
     gateCalls = gateCalls,
     handoff = handoff,
@@ -595,6 +609,27 @@ mod.setPoiHit(nil)
 mod.setPlaceHit(nil)
 mod.setRoadHit(nil)
 mod.clearCalls(); mod.resetMenus()
+-- RD4: 點在上了色的房子上：第一層照樣 6 項，收藏那一項改叫「房子 / 收藏」，標記接在收藏的選項後面；
+--      點在收藏圖標上就只列那一筆收藏
+local house = { x = 1, y = 2, w = 3, h = 4 }
+mod.setHouseHit(house)
+wm1:onRightMouseUp(5, 6)
+local mhouse = mod.menu(1)
+assert(names(mhouse) == SET .. ",UI_MinidoracatMiniMap_TripAdd,House / UI_MinidoracatMiniMap_PlaceMenu"
+    .. ",UI_MinidoracatMiniMap_CopyHere|12, 34, 0," .. TRIP_OPEN .. ",UI_MinidoracatMiniMap_SearchMenu",
+    "RD4: 房子不加第 7 項（實得 " .. names(mhouse) .. "）")
+assert(mod.handoff.house == house and mod.handoff.houseMenu == mod.handoff.placesMenu
+    and names(mod.handoff.houseMenu) == "UI_MinidoracatMiniMap_GoHome,UI_MinidoracatMiniMap_ClearedSet",
+    "RD4: 標記接在收藏後面（實得 " .. names(mod.handoff.houseMenu) .. "）")
+mod.clearCalls(); mod.resetMenus()
+mod.handoff.house = nil
+mod.setPlaceHit({ id = 7, label = "Shop" })
+wm1:onRightMouseUp(5, 6)
+assert(names(mod.menu(1)):find("PlaceMenuOf|Shop", 1, true) and mod.handoff.house == nil,
+    "RD4: 收藏圖標優先於房子")
+mod.setHouseHit(nil)
+mod.setPlaceHit(nil)
+mod.clearCalls(); mod.resetMenus()
 
 
 --------------------------------------------------------------------------------
@@ -825,8 +860,8 @@ mod.clearCalls(); mod.resetMenus()
 --------------------------------------------------------------------------------
 local wmP = mkWM(0)
 wmP:prerender()
-assert(table.concat(mod.calls, ",") == "orig-prerender,drawCoords,drawNav",
-    "R8: 順序須為 original→座標列→導航（實得 " .. table.concat(mod.calls, ",") .. "）")
+assert(table.concat(mod.calls, ",") == "orig-prerender,drawCoords,drawNav,facing,drawIconTip",
+    "R8: 順序須為 original→座標列→導航→自己的箭頭→名稱提示（實得 " .. table.concat(mod.calls, ",") .. "）")
 mod.clearCalls()
 
 local before = #mod.printed

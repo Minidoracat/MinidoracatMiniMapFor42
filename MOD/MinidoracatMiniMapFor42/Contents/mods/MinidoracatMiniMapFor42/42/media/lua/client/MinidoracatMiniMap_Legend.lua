@@ -5,7 +5,8 @@
 -- 內容取自 POI 模組同一次建置的結果（Core.poiLegend）：只列勾選中、有貼圖的類別，
 -- 彩色／單色與地圖一致；「顯示資源點」關閉或全部類別取消時資源點那段不畫。世界地圖有畫自訂道路
 -- （_RoadDraw.lua Core.roadsLegend）時下面多一列「自訂道路」色塊（依目前畫法），開關開著且真的有
--- 別人分享的路、不用於導航的路時各多一列；兩段都沒有＝整塊不畫。
+-- 別人分享的路、不用於導航的路時各多一列。畫面裡有替房子上色（_Tint.lua）時列出各顏色的意思，沒有上色就列
+-- 圖標角標的意思；三段都沒有＝整塊不畫。
 -- 原版 8 列建築色塊保留不動（使用者 2026-09-30 裁決）。字與列高跟「地圖文字大小」，
 -- 放不下時由 2 欄加到最多 4 欄。
 -- 面板是世界地圖的直接子元件：原版街名 hover（ISWorldMap.lua:672 isMouseOverChild）與
@@ -104,10 +105,16 @@ function LegendPanel:measureTexts()
     for _, text in pairs(self._roadTexts) do
         self._roadW = math.max(self._roadW, tm:MeasureStringX(UIFont.Small, text))
     end
-    -- 去過／已清空的角標（_ClearedUI.lua clearedBadge；代碼 1 去過、2 已清空、3 隊友已清空、4 已刷新）
-    self._markTexts = { getText("UI_MinidoracatMiniMap_ClearedLegendVisited"), getText("UI_MinidoracatMiniMap_ClearedLegendCleared"),
-        getText("UI_MinidoracatMiniMap_ClearedLegendTeam"), getText("UI_MinidoracatMiniMap_ClearedLegendRefreshed") }
-    for i = 1, 4 do self._roadW = math.max(self._roadW, tm:MeasureStringX(UIFont.Small, self._markTexts[i])) end
+    -- 去過／已清空的狀態（_ClearedUI.lua CLEARED_STATES）：代碼 → 名稱；只有這一段時標題換成「房子上色」
+    self._tintTitle = getText("UI_MinidoracatMiniMap_SecTint")
+    self._tintTitleW = tm:MeasureStringX(UIFont.Medium, self._tintTitle)
+    self._markTexts = {}
+    for i = 1, #Core.CLEARED_STATES do
+        local state = Core.CLEARED_STATES[i]
+        local text = getText(state[2])
+        self._markTexts[state[1]] = text
+        self._roadW = math.max(self._roadW, tm:MeasureStringX(UIFont.Small, text))
+    end
 end
 
 function LegendPanel:setBounds(x, y, w, h)
@@ -132,16 +139,20 @@ function LegendPanel:prerender()
     -- 自訂道路（世界地圖有畫才列；Core.roadsLegend 在 _RoadDraw.lua）：列種類 road／received／off
     local roads = map and Core.roadsLegend and Core.roadsLegend(map.playerNum or 0)
     local roadRows = roads and roads.n or 0
-    -- 去過／已清空：只列這一幀世界地圖上畫出角標的狀態（_Zones.lua drawZoneIcon 記在 map._minidoracatMarkSeen）
-    local seen, marks, markRows = lg and map and map._minidoracatMarkSeen, self._marks or {}, 0
+    -- 去過／已清空：只列世界地圖畫面裡有的狀態。有替房子上色＝各棟的顏色（_Tint.lua），沒有＝這一幀畫出角標的
+    -- 圖標（_Zones.lua drawZoneIcon 記在 map._minidoracatMarkSeen）
+    local tint = map and Core.tintShown and Core.tintShown(map) and map._minidoracatTint
+    local seen = tint and tint.seen or lg and map and map._minidoracatMarkSeen
+    local marks, markRows = self._marks or {}, 0
     self._marks = marks
-    for code = 1, 4 do
-        if seen and seen[code] then
+    for i = 1, seen and #Core.CLEARED_STATES or 0 do
+        local code = Core.CLEARED_STATES[i][1]
+        if seen[code] then
             markRows = markRows + 1
             marks[markRows] = code
         end
     end
-    if (not lg and roadRows == 0) or (key and not key:isVisible()) then
+    if (not lg and roadRows == 0 and markRows == 0) or (key and not key:isVisible()) then
         self:setBounds(self.x, self.y, 0, 0)
         return
     end
@@ -155,11 +166,16 @@ function LegendPanel:prerender()
     end
     local tm = getTextManager()
     local tz = Core.mapTextZoom()
-    local L = legendLayout(lg and lg.count or 0, lg and self._nameW or 0, lg and self._titleW or self._roadsTitleW,
+    local title, titleW = self._title, self._titleW
+    if not lg then
+        title, titleW = self._roadsTitle, self._roadsTitleW
+        if markRows > 0 then title, titleW = self._tintTitle, self._tintTitleW end
+    end
+    local L = legendLayout(lg and lg.count or 0, lg and self._nameW or 0, titleW,
         lg and lg.basement and self._basementW or nil, tm:getFontHeight(UIFont.Small),
         tm:getFontHeight(UIFont.Medium), tz, minW, map.height - y - PAD * 4, roadRows + markRows, self._roadW)
-    L.tz, L.fontH = tz, tm:getFontHeight(UIFont.Small) * tz
-    L.lg, L.roads, L.roadRows, L.markRows = lg, roads, roadRows, markRows
+    L.tz, L.fontH, L.title, L.titleW = tz, tm:getFontHeight(UIFont.Small) * tz, title, titleW
+    L.lg, L.roads, L.roadRows, L.markRows, L.tint = lg, roads, roadRows, markRows, tint
     self._layout = L
     self:setBounds(x, y, L.width, L.height)
     ISPanel.prerender(self)
@@ -169,10 +185,8 @@ function LegendPanel:render()
     local L = self._layout
     if not L then return end
     local lg, tz = L.lg, L.tz
-    local title, titleW = self._title, self._titleW
-    if not lg then title, titleW = self._roadsTitle, self._roadsTitleW end
-    local tx = (self.width - titleW * tz) / 2
-    Core.drawMapText(self, title, tx - tx % 1, PAD, 1, 1, 1, 1, UIFont.Medium, tz)
+    local tx = (self.width - L.titleW * tz) / 2
+    Core.drawMapText(self, L.title, tx - tx % 1, PAD, 1, 1, 1, 1, UIFont.Medium, tz)
     local iconS = L.iconS
     local textDy = (iconS - L.fontH) / 2
     local count = lg and lg.count or 0
@@ -203,7 +217,11 @@ function LegendPanel:render()
     local off = math.floor((iconS - 12) / 2) + 1
     for k = 1, L.markRows do
         local code = self._marks[k]
-        if Core.clearedBadge then Core.clearedBadge(self, code, PAD + off, y + off, iconS * 2, 1) end
+        if L.tint then Core.tintSwatch(self, code, PAD, y, iconS, iconS, 0.85) end
+        -- 上了色之後資源點圖標仍有勾與三角（白點不畫，_Zones.lua drawZoneIcons）：疊在色塊上，一列說明兩種
+        if Core.clearedBadge and not (L.tint and (code == 1 or code == 5)) then
+            Core.clearedBadge(self, code, PAD + off, y + off, iconS * 2, 1)
+        end
         local ty = y + textDy
         Core.drawMapText(self, self._markTexts[code], PAD + iconS + GAP, ty - ty % 1, 1, 1, 1, 1, UIFont.Small, tz)
         y = y + L.rowH

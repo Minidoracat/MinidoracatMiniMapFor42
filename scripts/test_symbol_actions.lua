@@ -18,7 +18,6 @@ function getText(key) return key end
 function string.trim(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
 Keyboard = { KEY_ESCAPE = 1 }
 UIFont = { Small = "Small" }
-ISMap = { SCALE = 0.666 }
 function getTextManager()
     return { getFontHeight = function() return 14 end, MeasureStringX = function(_, _, s) return #s * 7 end }
 end
@@ -231,7 +230,7 @@ local function wrap(rec)
     return w
 end
 local function newRec(t)
-    local rec = { x = t.x or 0, y = t.y or 0, r = 0.1, g = 0.1, b = 0.1, a = 1, scale = 0.666, rot = 0, mp = false,
+    local rec = { x = t.x or 0, y = t.y or 0, r = 0.1, g = 0.1, b = 0.1, a = 1, scale = t.scale or 0.666, rot = 0, mp = false,
         minZ = 0, maxZ = 24, visible = true, text = t.text, id = t.id, share = t.share }
     api.list[#api.list + 1] = rec
     return rec
@@ -254,7 +253,7 @@ function api:sendRemoveSymbol(w)
     self.sent[#self.sent + 1] = { op = "remove", x = w:getWorldX(), y = w:getWorldY() }
 end
 
-MinidoracatMiniMapCore = { ready = true }
+MinidoracatMiniMapCore = { ready = true, newMarkScale = function(kind) return kind == "symbol" and 0.4 or 0.3 end }
 dofile(PATH)
 local Core = MinidoracatMiniMapCore
 local S = Core.SymbolActions
@@ -313,7 +312,7 @@ local e = newEditor()
 e.icon = "Circle"
 pick(e, "icon", nil, 12, 34)
 check(#api.list == 1 and api.list[1].id == "Circle" and api.list[1].x == 12 and api.list[1].share == nil, "add icon private")
-check(api.list[1].r == 0.65 and api.list[1].scale == ISMap.SCALE, "add icon color/scale")
+check(api.list[1].r == 0.65 and api.list[1].scale == 0.4, "add icon color/scale")
 check(log.saved[1] == false and #api.sent == 0, "add icon saved, nothing sent")
 e.icon = "bogus"
 pick(e, "icon", nil, 1, 1)
@@ -326,6 +325,7 @@ pick(e, "note", nil, 50, 60)
 local m = e.modal
 check(m and m.kind == "note" and m.mode == "add" and m.wx == 50 and m.wy == 60, "note dialog opened with world point")
 check(m.currentColor.r == 0.65 and m.added and m.x == 1500 - 8 - 350, "note dialog color, placed left of minimap")
+check(m.scale == 0.3, "note dialog starts at the configured note size")
 local big = newEditor()
 big.mm = Base.new(Base, 0, 0, 1920, 1080)
 local probe = Base.new(Base, 0, 0, 300, 200)
@@ -339,6 +339,7 @@ m.entry:setText("  hello  ")
 m.yes:forceClick()
 check(e.modal == nil and #api.list == 1 and api.list[1].text == "hello" and api.list[1].x == 50, "note added at world point")
 check(api.list[1].share == nil and log.saved[1] == true and #api.sent == 0, "note private, saved(true)")
+check(api.list[1].scale == 0.3, "note saved at the dialog's size")
 pick(e, "note", nil, 1, 1)
 e.modal.entry:setText("   ")
 e.modal.yes:forceClick()
@@ -387,11 +388,12 @@ Core.cancelSymbolModal(e, true)
 -- 4. 私人編輯與刪除（備註、圖示）
 reset(true)
 e = newEditor()
-newRec({ text = "old", x = 5, y = 6 })
-newRec({ id = "Star", x = 7, y = 8 })
+newRec({ text = "old", x = 5, y = 6, scale = 0.9 })
+newRec({ id = "Star", x = 7, y = 8, scale = 0.8 })
 pick(e, "edit", 0)
 m = e.modal
 check(m.kind == "note" and m.mode == "edit" and m.entry:getText() == "old" and m.wx == 5, "edit note dialog")
+check(m.scale == 0.9, "edit note keeps its own size")
 m.entry:setText("new")
 m:selectColor(0.156, 0.188, 0.49)
 m.yes:forceClick()
@@ -399,7 +401,7 @@ check(api.list[1].text == "new" and api.list[1].b == 0.49 and api.list[1].x == 5
 check(last(log.idle) == "UI_MinidoracatMiniMap_SymbolSaved", "private edit saved")
 pick(e, "edit", 1)
 m = e.modal
-check(m.kind == "icon", "edit icon dialog")
+check(m.kind == "icon" and m.scale == 0.8, "edit icon dialog keeps its own size")
 m:showScaleSlider(1.5)
 m.yes:forceClick()
 check(api.list[2].scale == 1.5 and #api.sent == 0, "private icon edited")

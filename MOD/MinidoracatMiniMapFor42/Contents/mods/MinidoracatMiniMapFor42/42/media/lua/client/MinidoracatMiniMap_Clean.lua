@@ -11,7 +11,8 @@ local function layer(name, field, default)
     return { id = "Clean" .. name, label = UI .. name, layer = field, default = default, rebuild = true }
 end
 local ticks = {
-    layer("Poi", "poi", true), layer("Parking", "parking", true), layer("Pumps", "pumps", true),
+    layer("Poi", "poi", true), layer("Tint", "tint", true), layer("Parking", "parking", true),
+    layer("Pumps", "pumps", true),
     layer("Sketch", "sketch", false), layer("Zones", "zones", false), layer("Markers", "markers", false),
     layer("Scan", "scan", false), layer("Zombie", "zombie", false),
 }

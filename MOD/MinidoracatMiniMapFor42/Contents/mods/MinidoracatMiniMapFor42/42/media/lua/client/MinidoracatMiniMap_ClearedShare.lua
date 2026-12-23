@@ -139,7 +139,7 @@ function S.flush(pn, p, s, now)
         S.reset[pn] = nil
         if done then S.resetting[pn] = nil end
         S.putAt[pn] = now + S.RATE_MS
-        CL.dirty(s)
+        CL.dirty(s, nil)
     end
     s.upload = more or nil
 end
@@ -205,7 +205,7 @@ function S.applyRefreshed(pn, s, list, seq)
     for i = 1, n do CL.applyRefresh(pn, marks[i]) end
     if type(seq) == "number" and seq >= 0 and math.floor(seq) == seq and seq ~= s.store.refreshSeq then
         s.store.refreshSeq = seq
-        CL.dirty(s)
+        CL.dirty(s, nil)
     end
 end
 
@@ -218,27 +218,31 @@ function S.team(pn)
     return t
 end
 
--- 拿掉這位作者的某些外框（keys＝{ [C.key] = true }；nil＝全部），一次掃完；回拿掉的已清空外框 { [C.key] = true }, 個數
+-- 拿掉這位作者的某些外框（keys＝{ [C.key] = true }；nil＝全部），一次掃完；回拿掉的已清空標記 { [C.key] = 標記 }
 function S.teamRemove(t, author, keys)
-    local C, k, keep, gone, gn = CL.codec(), 0, {}, {}, 0
+    local C, k, keep, gone = CL.codec(), 0, {}, {}
     for i = 1, t.n do
         local e = t.list[i]
         local key = (keys or e.m.ch > 0) and C.key(e.m)
         if not (e.a == author and (keys == nil or keys[key])) then
             k = k + 1
             keep[k] = e
-        elseif e.m.ch > 0 and not gone[key] then
-            gone[key] = true
-            gn = gn + 1
+        elseif e.m.ch > 0 then
+            gone[key] = e.m
         end
     end
     t.list, t.n = keep, k
-    return gone, gn
+    return gone
 end
 
--- 隊友資料改了：已清空集合有增減才重建圖標（CL.bump），只有進度變了只讓查找索引重建（提示、搜尋照樣讀到新的）
-function S.teamChanged(clearedChanged)
-    if clearedChanged then CL.bump() else CL.teamRev = CL.teamRev + 1 end
+-- 隊友資料改了：diff＝已清空狀態變了的那幾棟 { [C.key] = 標記 }，逐棟通知（CL.bump）；只有進度變了只讓搜尋讀到新的
+function S.teamChanged(diff)
+    local any = false
+    for _, m in pairs(diff) do
+        CL.bump(m)
+        any = true
+    end
+    if not any then CL.teamRev = CL.teamRev + 1 end
 end
 
 function S.pendingRetry(pn) return S.retry[pn] ~= nil and S.retry[pn][1] ~= nil end
@@ -321,41 +325,43 @@ S.handlers = {
             end
         end
         CL.team[pn] = { n = n, list = list }
-        CL.bump()
+        CL.bump(nil)
     end,
     clrTeamUpsert = function(pn, args)
         if type(args.a) ~= "string" then return end
         local marks, n = S.decodeList(args.marks)
         local C, t, keys = CL.codec(), S.team(pn), {}
         for i = 1, n do keys[C.key(marks[i])] = true end
-        local gone, gn = S.teamRemove(t, args.a, keys)
-        local changed, kept = false, 0
+        local diff = S.teamRemove(t, args.a, keys)
         for i = 1, n do
+            local m = marks[i]
             t.n = t.n + 1
-            t.list[t.n] = { a = args.a, m = marks[i] }
-            if marks[i].ch > 0 then
-                if gone[C.key(marks[i])] then kept = kept + 1 else changed = true end
+            t.list[t.n] = { a = args.a, m = m }
+            if m.ch > 0 then
+                local key = C.key(m)
+                -- 清空時間變了也算：自己這邊已刷新的，隊友在那之後又清空一次要變回隊友已清空（CL.state）
+                diff[key] = not (diff[key] and diff[key].ch == m.ch) and m or nil
             end
         end
         S.raw[pn] = nil
-        S.teamChanged(changed or kept ~= gn)
+        S.teamChanged(diff)
     end,
     clrTeamRemove = function(pn, args)
         if type(args.a) ~= "string" then return end
         local C, t = CL.codec(), S.team(pn)
-        local _, gn = nil, 0
+        local gone = {}
         if args.keys == nil then
-            _, gn = S.teamRemove(t, args.a, nil)
+            gone = S.teamRemove(t, args.a, nil)
         elseif type(args.keys) == "table" then
             local keys = {}
             for _, key in pairs(args.keys) do
                 local x, y, w, h = C.parseKey(key)
                 if x then keys[C.key({ x = x, y = y, w = w, h = h })] = true end
             end
-            _, gn = S.teamRemove(t, args.a, keys)
+            gone = S.teamRemove(t, args.a, keys)
         end
         S.raw[pn] = nil
-        S.teamChanged(gn > 0)
+        S.teamChanged(gone)
     end,
     clrPutFail = function(pn, args)
         local s = CL.slots[pn]

@@ -567,6 +567,11 @@ function H.load(opts)
         assert(compile("local Core, getBoolOption = ...\n" .. facing, "@_Nav.lua player-facing"))(Core, Core.getBoolOption)
     end
     dofile(REPO_CLIENT .. "MinidoracatMiniMap_Clean.lua")
+    -- 房子上色的預覽：狀態名稱（_ClearedUI.lua）與色塊畫法（真的 _Tint.lua；它載入時只定義函式）
+    local states = assert(assert(readFile(REPO_CLIENT .. "MinidoracatMiniMap_ClearedUI.lua")):match("\n(Core%.CLEARED_STATES = {.-\n}\n)"))
+    assert(compile("local Core = ...\n" .. states))(Core)
+    Core.Cleared = {}
+    dofile(REPO_CLIENT .. "MinidoracatMiniMap_Tint.lua")
     -- 真的 _Markers.lua（圖層偏好 MarkerLayers 與 drawMarkerAt）
     assert(compile(assert(readFile(REPO_CLIENT .. "MinidoracatMiniMap_Markers.lua")), "@_Markers.lua"))()
     if not MinidoracatMiniMapPOICategories then dofile(REPO_SHARED .. "MinidoracatMiniMapPOICategories.lua") end

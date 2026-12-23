@@ -25,7 +25,6 @@ local deriveAffine = Core.deriveAffine
 local registeredZoneProviders = Core.registeredZoneProviders
 local hasExternalZoneProvider = Core.hasExternalZoneProvider
 local visibleWorldAABB = Core.visibleWorldAABB
-local drawClippedEdge = Core.drawClippedEdge
 local mapTextZoom = Core.mapTextZoom
 local drawMapText = Core.drawMapText
 local function log(msg) print("[MinidoracatMiniMap] " .. tostring(msg)) end
@@ -59,10 +58,11 @@ end
 -- （PoiDisplayDistance）。兩類距離閘同經 distGateParams/zoneWithinDist 合成。
 --------------------------------------------------------------------------------
 
--- 填色：每 rect 四角 worldToUIX/Y 投影（等軸測下矩形成菱形）→ 投影後 AABB 出視窗即略過
--- （DrawPolygon 不裁切、不查 isVisible，角落小地圖會畫出視窗外，研究 §1）→ drawPolygon
--- 純色填（⚠ 參數序 r,g,b,a）。整段包 setStencilRect/clearStencilRect 硬裁到元件矩形，
--- 兜住投影誤差與貼齊視窗邊的溢出（真 GPU stencil，ISUIElement.lua:459/475）。
+-- 填色與框線：投影是仿射，矩形投影後＝一角加兩條邊的向量（等軸測下成菱形）。直接呼叫
+-- javaObject 的 DrawPolygon／DrawLine（ISUIElement.lua:1254、:1235 只多包一層；⚠ 參數序 r,g,b,a，
+-- 和 ISUIElement:drawLine 的 a,r,g,b 不同），一個 pass 開一次 setStencilRect 硬裁到元件矩形
+-- （兩者都不裁切，角落小地圖會畫出視窗外；真 GPU stencil，ISUIElement.lua:459/475），
+-- 不必逐條邊在 Lua 裁。投影後還要不要再篩：見 quadOnScreen。
 -- test:zone-render:start
 -- Zone provider 繪製錯誤 log-once：provider 是外部 addon，個別隔離後壞的不得拖垮整個
 -- pass；依 owner 各記一次（沿用動物圖標 log-once 策略），旗標存 inner 實例
@@ -78,8 +78,8 @@ local function zoneProviderErrorOnce(inner, owner, err)
     end
 end
 
--- 繪製本體拆出：drawZoneFill 用 pcall(具名函式) 包起免每幀配置閉包；stencil 開啟狀態
--- 記在 inner 實例，跨 pcall 邊界回傳給呼叫端做無條件清除（見 drawZoneFill 的 A1 保護）
+-- 繪製本體拆出：stencilPass 用 pcall(具名函式) 包起免每幀配置閉包；stencil 開啟狀態
+-- 記在 inner 實例，跨 pcall 邊界回傳給呼叫端做無條件清除（A1）
 -- 區塊縮放 LOD 檔位（px/世界格，mapAPI:getWorldScale()；原版標記同機制
 -- WorldMapGridSquareMarker.java:45）：帶 lodRect 的 zone（POI）在
 -- < HIDE 整區塊不畫（此縮放下區塊已是色點，只留圖標）、< DETAIL 畫聯集框
@@ -504,13 +504,34 @@ local function providerShown(fr, provider)
     return not provider.optionKey or getBoolOption(provider.optionKey, true)
 end
 
+-- 平行四邊形（一角＋兩條邊的向量）的外接框有沒有碰到視窗。只有等軸測要問：俯視時可視框就是視窗，
+-- 世界座標預裁已經精準；等軸測的可視框約是視窗的兩倍大，過了預裁的有一半在畫面外
+local function quadOnScreen(ux, uy, ax, ay, bx, by, w, h)
+    local x1, x2, y1, y2 = ux, ux, uy, uy
+    if ax > 0 then x2 = x2 + ax else x1 = x1 + ax end
+    if bx > 0 then x2 = x2 + bx else x1 = x1 + bx end
+    if ay > 0 then y2 = y2 + ay else y1 = y1 + ay end
+    if by > 0 then y2 = y2 + by else y1 = y1 + by end
+    return x2 >= 0 and x1 <= w and y2 >= 0 and y1 <= h
+end
+local function stencilOn(inner, w, h)
+    if inner._minidoracatZoneStencilOn then return end
+    inner:setStencilRect(0, 0, w, h)
+    inner._minidoracatZoneStencilOn = true
+end
+
 local function drawZoneFillBody(inner)
     local w, h = inner.width, inner.height
+    local jo = inner.javaObject
+    -- 這張地圖有替房子上色（_Tint.lua）：有狀態的資源點不再蓋類別色，兩種顏色疊在同一棟會看不懂
+    local tinted = Core.tintShown and Core.tintShown(inner)
+    local pn = inner.playerNum or 0
     local fr = zoneFrame(inner)
     local scale = fr.scale
     local vMinX, vMaxX, vMinY, vMaxY = fr.vMinX, fr.vMaxX, fr.vMinY, fr.vMaxY
     local acx, acy = fr.acx, fr.acy
     local p0x, p0y, sxx, sxy, syx, syy = fr.p0x, fr.p0y, fr.sxx, fr.sxy, fr.syx, fr.syy
+    local iso = sxy ~= 0 or syx ~= 0
     local ppx, ppy, pdist2, zdist2, poiBlocked, zoneBlocked =
         fr.ppx, fr.ppy, fr.pdist2, fr.zdist2, fr.poiBlocked, fr.zoneBlocked
     for pi = 1, #registeredZoneProviders do
@@ -540,6 +561,7 @@ local function drawZoneFillBody(inner)
                 vMinX, vMaxX, vMinY, vMaxY, ppx, ppy, gd2)
             -- 拉遠檔 lodRect zone 整區不畫（下方條件），內部 provider 只掃地標（見 zcCandidates）
             if provider.internal and scale < ZONE_LOD_HIDE then cand = ce.noLod end
+            local marked = tinted and provider.layer == "poi"
             for ci = 1, #cand do
                 local z = rawget(zones, cand[ci]) or ZC_EMPTY -- rawget: stale slot 不得觸發第三方 __index（codex review）
                 local fill, rects = z.fill, z.rects
@@ -548,6 +570,7 @@ local function drawZoneFillBody(inner)
                 -- zone 另過該 provider 的顯示距離閘（not gd2 先行短路：閘未啟用
                 -- ——絕大多數玩家的預設——不付逐 zone 函式呼叫）
                 if fill and rects and z.fillAlpha ~= 0
+                    and not (marked and z.mark and z.mark[pn])
                     and not (disCats and z.category and disCats[z.category])
                     and not (lod and scale < ZONE_LOD_HIDE)
                     and (not gd2 or zoneWithinDist(z, ppx, ppy, gd2, provider.internal)) then
@@ -567,67 +590,25 @@ local function drawZoneFillBody(inner)
                     -- ——地堡實測回饋：橄欖綠 0.2 alpha 融進迷彩地形，中距整棟剛好
                     -- 同框時沒有暗邊＝「有染色卻看不出區域」；拉近後框大於視窗、邊
                     -- 又在螢幕外。此類 zone 全圖僅 20 筆地標＋少數伺服器大區域，
-                    -- 每 rect 多 1 次 drawPolygon 可忽略
+                    -- 每 rect 多 1 次 DrawPolygon 可忽略
                     local halo = z.haloAlpha
-                    if halo and halo > 0 and (lod == nil or scale >= ZONE_LOD_DETAIL) then
-                        local wpad = ZONE_HALO_PX / scale
+                    local wpad = halo and halo > 0 and (lod == nil or scale >= ZONE_LOD_DETAIL)
+                        and ZONE_HALO_PX / scale
+                    for pass = wpad and 1 or 2, 2 do
+                        local pad, cr, cg, cb, ca = 0, fill.r, fill.g, fill.b, a
+                        if pass == 1 then pad, cr, cg, cb, ca = wpad, 0, 0, 0, halo end
                         for ri = 1, rn do
                             local rc = rects[ri]
-                            local hx1, hy1 = rc.x1 - wpad, rc.y1 - wpad
-                            local hx2, hy2 = rc.x2 + wpad, rc.y2 + wpad
-                            if hx2 >= vMinX and hx1 <= vMaxX and hy2 >= vMinY and hy1 <= vMaxY then
-                                local dx1, dy1 = hx1 - acx, hy1 - acy
-                                local dx2, dy2 = hx2 - acx, hy2 - acy
-                                local ux1, uy1 = p0x + dx1 * sxx + dy1 * syx, p0y + dx1 * sxy + dy1 * syy
-                                local ux2, uy2 = p0x + dx2 * sxx + dy1 * syx, p0y + dx2 * sxy + dy1 * syy
-                                local ux3, uy3 = p0x + dx2 * sxx + dy2 * syx, p0y + dx2 * sxy + dy2 * syy
-                                local ux4, uy4 = p0x + dx1 * sxx + dy2 * syx, p0y + dx1 * sxy + dy2 * syy
-                                -- 純 Lua min/max 比較鏈（ZR-2：math.* 在 Kahlua 是 JavaFunction
-                                -- 跨界呼叫——rectDist2 既有先例；每個過預裁 rect 省 4 次跨界）
-                                local minx, maxx = ux1, ux1
-                                if ux2 < minx then minx = ux2 elseif ux2 > maxx then maxx = ux2 end
-                                if ux3 < minx then minx = ux3 elseif ux3 > maxx then maxx = ux3 end
-                                if ux4 < minx then minx = ux4 elseif ux4 > maxx then maxx = ux4 end
-                                local miny, maxy = uy1, uy1
-                                if uy2 < miny then miny = uy2 elseif uy2 > maxy then maxy = uy2 end
-                                if uy3 < miny then miny = uy3 elseif uy3 > maxy then maxy = uy3 end
-                                if uy4 < miny then miny = uy4 elseif uy4 > maxy then maxy = uy4 end
-                                if maxx >= 0 and minx <= w and maxy >= 0 and miny <= h then
-                                    if not inner._minidoracatZoneStencilOn then
-                                        inner:setStencilRect(0, 0, w, h)
-                                        inner._minidoracatZoneStencilOn = true
-                                    end
-                                    inner:drawPolygon(nil, ux1, uy1, ux2, uy2, ux3, uy3, ux4, uy4,
-                                        0, 0, 0, halo)
+                            local rx1, ry1, rx2, ry2 = rc.x1 - pad, rc.y1 - pad, rc.x2 + pad, rc.y2 + pad
+                            if rx2 >= vMinX and rx1 <= vMaxX and ry2 >= vMinY and ry1 <= vMaxY then
+                                local dx, dy, dw, dh = rx1 - acx, ry1 - acy, rx2 - rx1, ry2 - ry1
+                                local ux, uy = p0x + dx * sxx + dy * syx, p0y + dx * sxy + dy * syy
+                                local ax, ay, bx, by = dw * sxx, dw * sxy, dh * syx, dh * syy
+                                if not iso or quadOnScreen(ux, uy, ax, ay, bx, by, w, h) then
+                                    stencilOn(inner, w, h)
+                                    jo:DrawPolygon(nil, ux, uy, ux + ax, uy + ay, ux + ax + bx, uy + ay + by,
+                                        ux + bx, uy + by, cr, cg, cb, ca)
                                 end
-                            end
-                        end
-                    end
-                    for ri = 1, rn do
-                        local rc = rects[ri]
-                        if rc.x2 >= vMinX and rc.x1 <= vMaxX and rc.y2 >= vMinY and rc.y1 <= vMaxY then
-                            local dx1, dy1 = rc.x1 - acx, rc.y1 - acy
-                            local dx2, dy2 = rc.x2 - acx, rc.y2 - acy
-                            local ux1, uy1 = p0x + dx1 * sxx + dy1 * syx, p0y + dx1 * sxy + dy1 * syy
-                            local ux2, uy2 = p0x + dx2 * sxx + dy1 * syx, p0y + dx2 * sxy + dy1 * syy
-                            local ux3, uy3 = p0x + dx2 * sxx + dy2 * syx, p0y + dx2 * sxy + dy2 * syy
-                            local ux4, uy4 = p0x + dx1 * sxx + dy2 * syx, p0y + dx1 * sxy + dy2 * syy
-                            -- 純 Lua min/max 比較鏈（ZR-2，同 halo 段註解）
-                            local minx, maxx = ux1, ux1
-                            if ux2 < minx then minx = ux2 elseif ux2 > maxx then maxx = ux2 end
-                            if ux3 < minx then minx = ux3 elseif ux3 > maxx then maxx = ux3 end
-                            if ux4 < minx then minx = ux4 elseif ux4 > maxx then maxx = ux4 end
-                            local miny, maxy = uy1, uy1
-                            if uy2 < miny then miny = uy2 elseif uy2 > maxy then maxy = uy2 end
-                            if uy3 < miny then miny = uy3 elseif uy3 > maxy then maxy = uy3 end
-                            if uy4 < miny then miny = uy4 elseif uy4 > maxy then maxy = uy4 end
-                            if maxx >= 0 and minx <= w and maxy >= 0 and miny <= h then
-                                if not inner._minidoracatZoneStencilOn then
-                                    inner:setStencilRect(0, 0, w, h)
-                                    inner._minidoracatZoneStencilOn = true
-                                end
-                                inner:drawPolygon(nil, ux1, uy1, ux2, uy2, ux3, uy3, ux4, uy4,
-                                    fill.r, fill.g, fill.b, a)
                             end
                         end
                     end
@@ -637,17 +618,18 @@ local function drawZoneFillBody(inner)
     end
 end
 
-local function drawZoneFill(inner)
+-- A1：繪製本體整段包 pcall，clearStencilRect 於其後無條件執行——setStencilRect 後
+-- 任何繪製/provider 錯誤都不得漏掉 clear，否則引擎全域 stencilLevel 洩漏（set 未配對
+-- clear）→ 當幀後續 UI 持續被小地圖矩形裁切
+local function stencilPass(inner, body)
     if #registeredZoneProviders == 0 then return end
     inner._minidoracatZoneStencilOn = false
-    -- A1：繪製本體整段包 pcall，clearStencilRect 於其後無條件執行——setStencilRect 後
-    -- 任何繪製/provider 錯誤都不得漏掉 clear，否則引擎全域 stencilLevel 洩漏（set 未配對
-    -- clear）→ 當幀後續 UI 持續被小地圖矩形裁切
-    local ok, err = pcall(drawZoneFillBody, inner)
+    local ok, err = pcall(body, inner)
     if inner._minidoracatZoneStencilOn then inner:clearStencilRect() end
     -- clear 已保證執行後，把繪製錯誤交回呼叫端 safeDrawZone 的 log-once（保留原行為）
     if not ok then error(err, 0) end
 end
+local function drawZoneFill(inner) stencilPass(inner, drawZoneFillBody) end
 
 -- 區塊名稱標籤（深底白字；(x, y)＝字的左上角，tw／th＝已乘文字倍率的字寬高）：地圖與設定預覽共用
 local function drawZoneName(inner, name, x, y, tw, th, tz)
@@ -808,8 +790,8 @@ local function zoneNameWinners(inner, ce, zones, disCats, gd2, tz, th, tm, fr)
 end
 
 -- 畫選中的名稱：查視窗蓋到的格（多看 2 px），位置用和其他 pass 相同、以視野中心為錨的公式。
--- 標籤和地圖框有交集就畫；第一個超出框的標籤才開 stencil（旗標同 fill pass，記在 inner 上，
--- 由呼叫端無條件清除）。名稱與位置是挑的時候記下的，外部 addon 原地改表最多晚 1 秒（TTL）
+-- 標籤和地圖框有交集就畫；沒開 stencil 時，第一個超出框的標籤才開（旗標記在 inner 上，
+-- stencilPass 無條件清除）。名稱與位置是挑的時候記下的，外部 addon 原地改表最多晚 1 秒（TTL）
 local function drawZoneNameWinners(inner, nm, fr, th, tz)
     local w, h = inner.width, inner.height
     local acx, acy = fr.acx, fr.acy
@@ -843,10 +825,8 @@ local function drawZoneNameWinners(inner, nm, fr, th, tz)
                     local cx = p0x + dx * sxx + dy * syx - tw / 2
                     local cy = p0y + dx * sxy + dy * syy - th / 2
                     if cx + tw + 3 > 0 and cx - 3 < w and cy + th + 1 > 0 and cy - 1 < h then
-                        if not inner._minidoracatZoneStencilOn
-                            and (cx - 3 < 0 or cy - 1 < 0 or cx + tw + 3 > w or cy + th + 1 > h) then
-                            inner:setStencilRect(0, 0, w, h)
-                            inner._minidoracatZoneStencilOn = true
+                        if cx - 3 < 0 or cy - 1 < 0 or cx + tw + 3 > w or cy + th + 1 > h then
+                            stencilOn(inner, w, h)
                         end
                         drawZoneName(inner, names[k], cx, cy, tw, th, tz)
                     end
@@ -857,11 +837,11 @@ local function drawZoneNameWinners(inner, nm, fr, th, tz)
     end
 end
 
--- 框線＋名稱：複用 drawClippedEdge（Liang-Barsky Lua 裁切）畫每 rect 四邊；
--- 名稱畫在第一個 rect 中心（底墊同 drawMapBounds；⚠ drawRect 參數序 a,r,g,b）
-local function drawZoneLines(inner)
-    if #registeredZoneProviders == 0 then return end
+-- 框線＋名稱：每 rect 四邊（stencil 裁切）；名稱畫在第一個 rect 中心
+-- （底墊同 drawMapBounds；⚠ drawRect 參數序 a,r,g,b）
+local function drawZoneLinesBody(inner)
     local w, h = inner.width, inner.height
+    local jo = inner.javaObject
     local tm = getTextManager()
     local tz = mapTextZoom()
     local th = tm:getFontHeight(UIFont.Small) * tz
@@ -871,6 +851,7 @@ local function drawZoneLines(inner)
     local vMinX, vMaxX, vMinY, vMaxY = fr.vMinX, fr.vMaxX, fr.vMinY, fr.vMaxY
     local acx, acy = fr.acx, fr.acy
     local p0x, p0y, sxx, sxy, syx, syy = fr.p0x, fr.p0y, fr.sxx, fr.sxy, fr.syx, fr.syy
+    local iso = sxy ~= 0 or syx ~= 0
     local ppx, ppy, pdist2, zdist2, poiBlocked, zoneBlocked =
         fr.ppx, fr.ppy, fr.pdist2, fr.zdist2, fr.poiBlocked, fr.zoneBlocked
     for pi = 1, #registeredZoneProviders do
@@ -921,7 +902,7 @@ local function drawZoneLines(inner)
                     and not (disCats and z.category and disCats[z.category])
                     and (not gd2 or zoneWithinDist(z, ppx, ppy, gd2, provider.internal)) then
                     local r, g, b, a
-                    if drawEdges then r, g, b, a = border.r, border.g, border.b, z.borderAlpha end
+                    if drawEdges then r, g, b, a = border.r, border.g, border.b, z.borderAlpha or 0.85 end
                     local zoneVisible = false
                     -- name-only zone（POI 區塊模式）免整組 quad 投影（ZR-4）：名稱的
                     -- 繪製條件（標籤完整落窗內，見下方界檢）嚴格強於 zoneVisible，
@@ -938,33 +919,21 @@ local function drawZoneLines(inner)
                     local rn = drawEdges and #rects or 0
                     for ri = 1, rn do
                         local rc = rects[ri]
-                        -- 世界座標預裁（被裁者投影後必在窗外，zoneVisible 語意不變）
+                        -- 世界座標預裁（被裁者投影後必在窗外，zoneVisible 語意不變）；A3：等軸測再篩一次投影後的
+                        -- 外接框。zoneVisible 記住至少一 rect 落在視窗內
                         if rc.x2 >= vMinX and rc.x1 <= vMaxX and rc.y2 >= vMinY and rc.y1 <= vMaxY then
-                            local dx1, dy1 = rc.x1 - acx, rc.y1 - acy
-                            local dx2, dy2 = rc.x2 - acx, rc.y2 - acy
-                            local ux1, uy1 = p0x + dx1 * sxx + dy1 * syx, p0y + dx1 * sxy + dy1 * syy
-                            local ux2, uy2 = p0x + dx2 * sxx + dy1 * syx, p0y + dx2 * sxy + dy1 * syy
-                            local ux3, uy3 = p0x + dx2 * sxx + dy2 * syx, p0y + dx2 * sxy + dy2 * syy
-                            local ux4, uy4 = p0x + dx1 * sxx + dy2 * syx, p0y + dx1 * sxy + dy2 * syy
-                            -- A3：投影後 AABB 早退（同 drawZoneFill）——略過離屏 rect 的
-                            -- clipSegment＋drawLine；zoneVisible 記住至少一 rect 落在視窗內
-                            -- 純 Lua min/max 比較鏈（ZR-2，同 halo 段註解）
-                            local minx, maxx = ux1, ux1
-                            if ux2 < minx then minx = ux2 elseif ux2 > maxx then maxx = ux2 end
-                            if ux3 < minx then minx = ux3 elseif ux3 > maxx then maxx = ux3 end
-                            if ux4 < minx then minx = ux4 elseif ux4 > maxx then maxx = ux4 end
-                            local miny, maxy = uy1, uy1
-                            if uy2 < miny then miny = uy2 elseif uy2 > maxy then maxy = uy2 end
-                            if uy3 < miny then miny = uy3 elseif uy3 > maxy then maxy = uy3 end
-                            if uy4 < miny then miny = uy4 elseif uy4 > maxy then maxy = uy4 end
-                            if maxx >= 0 and minx <= w and maxy >= 0 and miny <= h then
+                            local dx, dy, dw, dh = rc.x1 - acx, rc.y1 - acy, rc.x2 - rc.x1, rc.y2 - rc.y1
+                            local ux1, uy1 = p0x + dx * sxx + dy * syx, p0y + dx * sxy + dy * syy
+                            local ax, ay, bx, by = dw * sxx, dw * sxy, dh * syx, dh * syy
+                            if not iso or quadOnScreen(ux1, uy1, ax, ay, bx, by, w, h) then
                                 zoneVisible = true
-                                if drawEdges then
-                                    drawClippedEdge(inner, ux1, uy1, ux2, uy2, r, g, b, a)
-                                    drawClippedEdge(inner, ux2, uy2, ux3, uy3, r, g, b, a)
-                                    drawClippedEdge(inner, ux3, uy3, ux4, uy4, r, g, b, a)
-                                    drawClippedEdge(inner, ux4, uy4, ux1, uy1, r, g, b, a)
-                                end
+                                stencilOn(inner, w, h)
+                                local ux2, uy2, ux4, uy4 = ux1 + ax, uy1 + ay, ux1 + bx, uy1 + by
+                                local ux3, uy3 = ux2 + bx, uy2 + by
+                                jo:DrawLine(nil, ux1, uy1, ux2, uy2, 1, r, g, b, a)
+                                jo:DrawLine(nil, ux2, uy2, ux3, uy3, 1, r, g, b, a)
+                                jo:DrawLine(nil, ux3, uy3, ux4, uy4, 1, r, g, b, a)
+                                jo:DrawLine(nil, ux4, uy4, ux1, uy1, 1, r, g, b, a)
                             end
                         end
                     end
@@ -995,24 +964,16 @@ local function drawZoneLines(inner)
                     end
                 end
             end
-            -- ZoneNamesFar 開：外部名稱畫在這個 provider 的框線之上。stencil 開了就一定清
-            -- （同 drawZoneFill 的 A1：繪製出錯也不得漏 clear），錯誤再交回 safeDrawZone。
+            -- ZoneNamesFar 開：外部名稱畫在這個 provider 的框線之上。
             -- 地圖 API 未就緒（投影全回 0，見 zoneFrame）時不畫：名單不看視窗，全部名稱會疊在同一點
             if nameFar and (fr.sxx ~= 0 or fr.sxy ~= 0) then
                 local nm = zoneNameWinners(inner, ce, zones, disCats, gd2, tz, th, tm, fr)
-                if nm.n > 0 then
-                    inner._minidoracatZoneStencilOn = false
-                    local ok, err = pcall(drawZoneNameWinners, inner, nm, fr, th, tz)
-                    if inner._minidoracatZoneStencilOn then
-                        inner._minidoracatZoneStencilOn = false
-                        inner:clearStencilRect()
-                    end
-                    if not ok then error(err, 0) end
-                end
+                if nm.n > 0 then drawZoneNameWinners(inner, nm, fr, th, tz) end
             end
         end
     end
 end
+local function drawZoneLines(inner) stencilPass(inner, drawZoneLinesBody) end
 
 -- Zone 繪製呼叫端共用：pcall 包裹＋首次錯誤記 log（同動物圖標 log-once 策略）——
 -- provider 是外部 addon 程式碼，拋錯不得拖垮整張地圖 prerender；旗標記在 inner 實例上
@@ -1084,8 +1045,9 @@ end
 -- 最後畫的那顆內建資源點圖標若壓在指標下，記在這裡（drawZoneIcons 存到 inner._minidoracatPoiHit，地圖右鍵用）
 local iconHitZone = nil
 -- 畫一顆 zone 圖標（兩條迭代路徑共用）；指標壓在這顆上時回提示文字。
--- 內建資源點帶 mark（_Cleared.lua 代碼 1 去過、2 已清空、3 隊友已清空、4 已刷新，依本機玩家）：已清空變淡
--- （alpha×0.4）；noBadge 為假才在左上畫角標（拉遠去重疊或圖標小於 12 px 只變淡，_ClearedUI.lua clearedBadge）
+-- 內建資源點帶 mark（_Cleared.lua 代碼 1 去過、2 已清空、3 隊友已清空、4 已刷新、5 翻過一部分，依本機玩家）：
+-- 已清空變淡（alpha×0.4）；noBadge 為假才在左上畫角標（拉遠去重疊或圖標小於 12 px 只變淡，_ClearedUI.lua
+-- clearedBadge）。去過的白點（1、5）看 inner._minidoracatVisitDot（drawZoneIcons）
 local function drawZoneIcon(inner, z, icon, ix, iy, s, ia, hx, hy, internal, noBadge)
     local mk = internal and z.mark
     local code = mk and mk[inner.playerNum or 0]
@@ -1101,10 +1063,11 @@ local function drawZoneIcon(inner, z, icon, ix, iy, s, ia, hx, hy, internal, noB
         if bs > 9 then bs = 9 end
         drawBasementBadge(inner, ix + s - bs, iy + s - bs, bs, ia)
     end
-    if code and not noBadge and Core.clearedBadge then
+    if code and not noBadge and Core.clearedBadge
+        and (code ~= 1 and code ~= 5 or inner._minidoracatVisitDot) then
         Core.clearedBadge(inner, code, ix, iy, s, ia)
         local seen = inner._minidoracatMarkSeen -- 世界地圖圖例只列畫面上出現過的狀態
-        if seen then seen[code] = true end
+        if seen then seen[code == 5 and 1 or code] = true end
     end
     if hx and hx >= ix and hx < ix + s and hy >= iy and hy < iy + s then
         local text = iconTipText(z, internal)
@@ -1159,6 +1122,9 @@ local function drawZoneIcons(inner)
         seen[1], seen[2], seen[3], seen[4] = false, false, false, false
         inner._minidoracatMarkSeen = seen
     end
+    -- 這張地圖有替房子上色（_Tint.lua）：顏色已經說明去過沒，白點不畫
+    local tinted = Core.tintShown and Core.tintShown(inner)
+    inner._minidoracatVisitDot = not tinted and getBoolOption("PoiVisitMarks", true)
     for pi = 1, #registeredZoneProviders do
         local provider = registeredZoneProviders[pi]
         s = provider.internal and sPoi or sZone
@@ -1270,7 +1236,18 @@ local function drawZoneIcons(inner)
     inner._minidoracatPoiHit, inner._minidoracatPoiHitFrame = iconHitZone, inner._minidoracatFrame
     -- 命中點是不是畫面中央（手把準星）：手把 A 選單只認準星下的圖標（_WorldMapNav.lua）
     inner._minidoracatPoiHitCenter = hx == inner.width / 2 and hy == inner.height / 2
-    if hitText then drawIconTip(inner, hitText, hitX, hitY, hitS) end
+    if hx and not hitText and tinted then -- 沒壓在圖標上：指標下那棟上了色的房子
+        hitText, hitX, hitY, hitS = Core.tintTip(inner, hx, hy), hx - 8, hy - 8, 16
+    end
+    inner._minidoracatIconTip = hitText and { hitText, hitX, hitY, hitS } or nil
+end
+-- 名稱提示留到自己的箭頭之後才畫：剛走出房子就開地圖時，箭頭正好壓在提示的字上。
+-- 畫完就清掉，圖標 pass 沒跑的那一幀不會留著舊的
+Core.drawIconTip = function(inner)
+    local tip = inner._minidoracatIconTip
+    if not tip then return end
+    inner._minidoracatIconTip = nil
+    drawIconTip(inner, tip[1], tip[2], tip[3], tip[4])
 end
 -- test:zone-render:end
 

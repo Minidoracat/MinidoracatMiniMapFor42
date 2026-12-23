@@ -18,6 +18,7 @@
 --   us＝伺服器最後一次改這筆狀態時發的序號（和 rs 同一個計數器 seq；跨來源碼合併取最新用它，不比遊戲時數）。
 --   索引 MMCLRIDX <版本> <最後套用的重置 run id 或 -> <索引建立的 epoch 毫秒> <已套用的最新 RUN 毫秒>；
 --   A <帳號十六進位> <筆數> <share>；END <A 筆數>。chunk → 作者不存檔（伺服器開服從作者檔重建）。
+--   民宅檔 MMCLRHOMES（只在客戶端本機）：只追加的一行一棟，見下方「民宅檔」。
 --   缺 END 或筆數不符＝invalid；版本較新＝unsupported（拒寫，防降級抹資料）。
 -- 封包裡一筆標記是字串 "x,y,w,h,vh,ch,cs,n,s,l,i,oh,rh,rs,t"。
 -- 檔案 IO 與檔名轉義借 MinidoracatMiniMapRoadCodec（字母序在本檔之後載入，所以一律執行時才查）。
@@ -197,9 +198,14 @@ function C.fromWire(s)
     return fromFields(f, 1, C.MAX_EDGE)
 end
 
--- 翻過的容器鍵："dx,dy,z,類型"（類型只收 %w _ -，其他字元的 MOD 容器記成 ?）。dx、dy 相對標記外框左上，可以是負的
-function C.containerKey(m, sx, sy, z, ctype)
-    if type(ctype) ~= "string" or not ctype:match("^[%w_%-]+$") or #ctype > 40 then ctype = "?" end
+-- 翻過的容器鍵："dx,dy,z,類型"（類型只收 %w _ -，其他字元的 MOD 容器記成 ?）。dx、dy 相對標記外框左上，可以是負的。
+-- nth＝同一格同類型的第幾個（上下疊的箱子），第 2 個起類型後面加 -2、-3；第 1 個和舊版同一個鍵
+function C.containerKey(m, sx, sy, z, ctype, nth)
+    if type(ctype) ~= "string" or not ctype:match("^[%w_%-]+$") or #ctype > 36 then
+        ctype = "?"
+    elseif nth > 1 then
+        ctype = ctype .. "-" .. fmtI(nth)
+    end
     return fmtI(sx - m.x) .. "," .. fmtI(sy - m.y) .. "," .. fmtI(z) .. "," .. ctype
 end
 local function validContainerKey(k)
@@ -290,6 +296,58 @@ function C.decodeClient(lines, n)
     end
     if lines[n] ~= "END\t" .. store.count or store.count > C.MAX_MARKS then return nil, "invalid" end
     return store
+end
+
+-- 民宅檔（資源點以外的房子；2026-12-24 使用者裁定「全部房子都記，民宅只在自己的電腦」）------------------
+-- 最多 MAX_HOMES 棟、翻每個櫃子都會改，整份重寫太慢，所以只追加：同一棟後面的行蓋掉前面的，讀檔時才整理
+-- （_Cleared.lua CL.loadHomes）。一行就是一棟的完整狀態，行尾固定一欄 "."：寫到一半的那行認得出來，只丟那一行。
+--   MMCLRHOMES <版本> <整理時的棟數>；H <15 欄> <翻過的容器>… .；D <x,y,w,h> .（忘記這一棟）
+C.HOME_TAG, C.MAX_HOMES = "MMCLRHOMES", 10000
+function C.homeHead(count) return C.HOME_TAG .. "\t" .. C.SCHEMA .. "\t" .. fmtI(count) end
+function C.encodeHome(m)
+    if m.dead then return "D\t" .. C.key(m) .. "\t." end
+    local f, n = fields(m), NF
+    if m.ch == 0 and m.keys then
+        for key in pairs(m.keys) do
+            n = n + 1
+            f[n] = key
+        end
+    end
+    return "H\t" .. table.concat(f, "\t", 1, n) .. "\t."
+end
+-- 把一份檔疊到 byKey（{ [C.key] = 標記 }）上；回 { base = 整理時的棟數, n = H 行數, lines = 總行數, bad = 壞行數 }
+-- 或 nil, "unsupported"（只看檔頭的標記和版本，後面的格式留給較新的版本）。檔頭壞了照樣收下面好的行，
+-- base 當成無限大＝不完整，讀檔那邊會再看備份
+function C.decodeHomes(lines, n, byKey)
+    local head = n > 0 and lines[1] or ""
+    local schema, count = head:match("^" .. C.HOME_TAG .. "\t(%d+)"), head:match("^[^\t]*\t[^\t]*\t(%d+)$")
+    if schema and tonumber(schema) > C.SCHEMA then return nil, "unsupported" end
+    local base = schema == fmtI(C.SCHEMA) and int(count, false) or math.huge
+    local out = { base = base, n = 0, lines = n, bad = 0 }
+    for li = 2, n do
+        local f, fn = split(lines[li], "\t", C.MAX_COUNT)
+        local whole = f and fn >= 3 and f[fn] == "."
+        local m = whole and f[1] == "H" and fn >= NF + 2 and fromFields(f, 2, C.MAX_LOCAL_EDGE)
+        if m then
+            for k = NF + 2, fn - 1 do
+                if m.ch == 0 and validContainerKey(f[k]) then
+                    m.keys = m.keys or {}
+                    if not m.keys[f[k]] then
+                        m.keys[f[k]] = true
+                        m.kn = (m.kn or 0) + 1
+                    end
+                end
+            end
+            m.home = true
+            byKey[C.key(m)] = m
+            out.n = out.n + 1
+        elseif whole and f[1] == "D" and fn == 3 then
+            byKey[f[2]] = nil
+        else
+            out.bad = out.bad + 1
+        end
+    end
+    return out
 end
 
 -- 伺服器作者檔 ----------------------------------------------------------------------

@@ -161,4 +161,64 @@ assert(idsEqual(st2.ids, { "forest", "paper" }), "失敗後不應殘留本 MOD �
 mod.mountPyramidLayers(st2, entriesOf({ "A.pyramid.zip", "B.pyramid.zip" }))
 assert(idsEqual(st2.ids, { "forest", "paper", "minidoracat_A", "minidoracat_B" }), "失敗後重跑應自癒")
 
+--------------------------------------------------------------------------------
+-- 三、原版向量圖形整片被底圖蓋住時收起（Core.hideVectorLayers／imageryCovers，2026-12-24）
+--------------------------------------------------------------------------------
+do
+    local vectorBody = assert(source:match("%-%- test:vector%-layers:start\n(.-)\n%-%- test:vector%-layers:end"),
+        "找不到 vector-layers 測試區段")
+    local files, mounted = {}, {}
+    local Core = {}
+    assert(compile("local Core, fileExists, mountedLayerIds = ...\n" .. vectorBody, "vector-layers"))(Core,
+        function(p) return files[p] == true end, mounted)
+
+    local list = {}
+    local function add(kind, z)
+        local layer = { z = z, kind = kind, id = "layer" .. #list }
+        function layer:getID() return self.id end
+        function layer:getTypeString() return self.kind end
+        function layer:getMinZoom() return self.z end
+        function layer:setMinZoom(v) self.z = v end
+        list[#list + 1] = layer
+    end
+    add("Polygon", 0); add("Line", 13.5); add("Text", 0); add("Texture", 0); add("Pyramid", 0); add("Polygon", 11)
+    local api = { getLayerCount = function() return #list end, getLayerByIndex = function(_, i) return list[i + 1] end }
+    local function zooms()
+        local t = {}
+        for i, l in ipairs(list) do t[i] = string.format("%g", l.z) end
+        return table.concat(t, " ")
+    end
+    Core.hideVectorLayers(api, true)
+    assert(zooms() == "100 113.5 0 0 0 111", "收起＝只有多邊形與線的最小縮放加 100（得 " .. zooms() .. "）")
+    Core.hideVectorLayers(api, true)
+    assert(zooms() == "100 113.5 0 0 0 111", "重複收起不得再加（得 " .. zooms() .. "）")
+    Core.hideVectorLayers(api, false)
+    assert(zooms() == "0 13.5 0 0 0 11", "復原＝原值（得 " .. zooms() .. "）")
+    Core.hideVectorLayers(api, false)
+    assert(zooms() == "0 13.5 0 0 0 11", "沒收起時復原不得動（得 " .. zooms() .. "）")
+    -- 別的 MOD 疊在我們底圖上面的線（最後那個 Polygon）：畫得出來，不收；底圖在的時候也復原得回來
+    mounted["layer4"] = true
+    Core.hideVectorLayers(api, true)
+    assert(zooms() == "100 113.5 0 0 0 11", "只收墊在底圖下面的（得 " .. zooms() .. "）")
+    Core.hideVectorLayers(api, false)
+    assert(zooms() == "0 13.5 0 0 0 11", "復原＝原值（得 " .. zooms() .. "）")
+
+    -- 收不收：載入的地圖裡，有向量地圖檔的都要有底圖。讀不出範圍的 zip（壞檔）引擎回寬度 1
+    local mapAPI = { getImagePyramidWidthInSquares = function(_, path) return path == "bad" and 1 or 4000 end }
+    local base = { path = "a", zip = "Muldraugh_KY.pyramid.zip", mapDir = "Muldraugh, KY" }
+    files["media/maps/Muldraugh, KY/worldmap.xml"] = true
+    assert(Core.imageryCovers(mapAPI, { base }, { ["Muldraugh, KY"] = 1 }), "只有原版、有底圖：收")
+    assert(Core.imageryCovers(mapAPI, { base }, { ["Muldraugh, KY"] = 1, ["Rosewood, KY"] = 2 }), "沒有向量地圖檔的原版城鎮目錄不算")
+    files["media/maps/ModTown/worldmap.xml"] = true
+    local loaded = { ["Muldraugh, KY"] = 1, ModTown = 2 }
+    assert(not Core.imageryCovers(mapAPI, { base }, loaded), "有一張 MOD 地圖沒有底圖：全部照畫")
+    assert(Core.imageryCovers(mapAPI, { base, { path = "b", zip = "ModTown.pyramid.zip" } }, loaded), "MOD 地圖的底圖以檔名認目錄")
+    assert(Core.imageryCovers(mapAPI, { base, { path = "b", zip = "Other.pyramid.zip", mapDir = "ModTown" } }, loaded), "或以 mapDir 認目錄")
+    assert(not Core.imageryCovers(mapAPI, { base, { path = "bad", zip = "ModTown.pyramid.zip" } }, loaded), "底圖檔壞掉：不算有底圖，照畫")
+    files["media/maps/ModTown/worldmap.xml"] = nil
+    files["media/maps/ModTown/worldmap-forest.xml"] = true
+    assert(not Core.imageryCovers(mapAPI, { base }, loaded), "只有樹林檔的 MOD 地圖也算有向量圖形")
+    assert(not Core.imageryCovers(mapAPI, { base }, nil), "載入清單拿不到：照畫")
+end
+
 print("test_layer_tail: OK")

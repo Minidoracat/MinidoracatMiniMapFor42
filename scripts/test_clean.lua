@@ -154,7 +154,7 @@ assert(not Core.cleanOn(1) and not Core.cleanOn(0) and values.CleanPins == 2, "r
 
 -- 空清單不假裝已啟用，也不在選回第一項時自己開啟。
 Core.toggleClean(0); Core.toggleClean(1)
-values.CleanPins, values.CleanPoi, values.CleanParking = 3, false, false
+values.CleanPins, values.CleanPoi, values.CleanTint, values.CleanParking = 3, false, false, false
 Core.cleanApply()
 assert(not Core.cleanOn(0) and not Core.cleanOn(1) and not Core.cleanHasItems())
 assert(not Core.toggleClean(0) and messages[0] == "Empty")

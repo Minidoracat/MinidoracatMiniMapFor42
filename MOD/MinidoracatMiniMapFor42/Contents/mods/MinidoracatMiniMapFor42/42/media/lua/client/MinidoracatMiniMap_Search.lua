@@ -1261,14 +1261,14 @@ local function placeMenuApply(_, payload)
     local playerObj = getSpecificPlayer(pn)
     if playerObj == nil or playerObj ~= payload.owner then return end
     local op = payload.op
-    local fn = op == "home" and Core.placesSetHome or op == "rename" and Core.placesPromptRename
+    local fn = op == "home" and Core.placesSetHome or op == "edit" and Core.placesEdit
         or op == "remove" and Core.navPromptPlaceRemove or op == "add" and Core.placesPromptAdd
     if not fn then
         winMessage(pn, placesErrorText("failed"))
         return
     end
     if op == "add" then
-        fn(pn, payload.x, payload.y, payload.label)
+        fn(pn, payload.x, payload.y, payload.label, nil)
     elseif op == "home" then
         local ok, reason = fn(pn, payload.placeId)
         if ok then
@@ -1282,8 +1282,8 @@ local function placeMenuApply(_, payload)
 end
 
 -- 收藏的動作直接放進「動作…」與清單右鍵（openActions 的 fill，不另開第二張選單；2026-10-18 設計稿
--- minimap-places-remove-1018 作答）：收藏列＝設為家（已是家不列）／改名／從收藏移除（會刪資料的排最後）；
--- 其他結果＝加入收藏...（直接開命名框）；沒選到地點或缺 _Places＝灰字的加入收藏...（同其他目標動作）。
+-- minimap-places-remove-1018 作答）：收藏列＝設為家（已是家不列）／編輯／從收藏移除（會刪資料的排最後）；
+-- 其他結果＝加入收藏...（直接開新增視窗）；沒選到地點或缺 _Places＝灰字的加入收藏...（同其他目標動作）。
 -- 座標結果不帶預設名稱：無名收藏顯示即時座標、無名的家顯示「家」，寫死座標字串會蓋掉這兩種顯示
 local function placeOptions(menu, win)
     local it = winSelectedItem(win)
@@ -1304,7 +1304,7 @@ local function placeOptions(menu, win)
         return
     end
     if not it.home then add("UI_MinidoracatMiniMap_PlaceMenuSetHome", { op = "home", placeId = it.placeId }) end
-    add("UI_MinidoracatMiniMap_PlaceRename", { op = "rename", placeId = it.placeId })
+    add("UI_MinidoracatMiniMap_PlaceRename", { op = "edit", placeId = it.placeId })
     add("UI_MinidoracatMiniMap_PlaceRemove", { op = "remove", placeId = it.placeId })
 end
 
@@ -1353,7 +1353,7 @@ local function confirmApply(panel)
         -- 收藏與行程無關：不驗行程 revision（自駕推進行程不該讓移除收藏失效），
         -- 只驗收藏仍在；移除本身由 Core 做原子寫入
         if not placeById(pn, payload.placeId) then
-            winMessage(pn, placesErrorText("stale"))
+            winMessage(pn, placesErrorText("gone"))
             return
         end
         local remove = Core.placesRemove
@@ -1604,7 +1604,7 @@ Core.navPromptPlaceRemove = function(pn, id)
     pn = pn or 0
     local place = placeById(pn, id)
     if not place then
-        winMessage(pn, placesErrorText("stale"))
+        winMessage(pn, placesErrorText("gone"))
         return
     end
     local label = placeName(pn, place)
@@ -2137,6 +2137,7 @@ local function addPlaceRows(win, pn, ps, err, px, py, keepId)
             if home == (pass == 1) then
                 local item = finalizeItem({ kind = "place", placeId = place.id, home = home,
                     x = place.x, y = place.y, label = placeName(pn, place),
+                    look = Core.placeLook and Core.placeLook(place, home),
                     d = math.sqrt(dist2(px, py, place.x, place.y)) })
                 local row = list:addItem(item.label, item)
                 prepareRow(list, row, item, 24 + item.tagW + 10, item.rightW)
@@ -2177,6 +2178,7 @@ local function matchPlaces(pn, ps, text, px, py)
                 if name:lower():find(q, 1, true) then
                     out[#out + 1] = finalizeItem({ kind = "place", placeId = place.id, home = home,
                         x = place.x, y = place.y, label = name,
+                        look = Core.placeLook and Core.placeLook(place, home),
                         d = math.sqrt(dist2(px, py, place.x, place.y)) })
                 end
             end
@@ -2816,7 +2818,7 @@ local function drawMeta(self, it, ty, nextY, c)
     return y + self._minidoracatLineH
 end
 
--- 搜尋結果列：hover/選中圓角填色＋kind 徽章色點＋名稱＋座標與距離
+-- 搜尋結果列：hover/選中圓角填色＋kind 徽章色點（收藏改畫它在地圖上的圖標）＋名稱＋座標與距離
 local function listDrawItem(self, y, item, alt)
     local hgt = item.height or self.itemheight
     -- 可見性早退（stencil 之外自己也省：捲出視窗的列不畫不量）
@@ -2827,7 +2829,12 @@ local function listDrawItem(self, y, item, alt)
     local ty = y + self._minidoracatTextY
     if it and it.kind and it.kind ~= "info" then
         local kc = it.dot or KIND_COLORS[it.kind] or KIND_COLORS.coord
-        self:drawRect(12, y + math.floor(self.itemheight / 2) - 3, 6, 6, 1, kc.r, kc.g, kc.b)
+        local midY = y + math.floor(self.itemheight / 2)
+        if it.kind == "place" and Core.drawPlaceAt and Core.adotsDrawGlyph then
+            Core.drawPlaceAt(self, it.home, 14, midY, 14, nil, nil, nil, nil, it.look)
+        else
+            self:drawRect(12, midY - 3, 6, 6, 1, kc.r, kc.g, kc.b)
+        end
         self:drawText(it.tag, 24, ty, kc.r, kc.g, kc.b, 1, UIFont.Small)
         local hintY = drawMeta(self, it, ty, drawNameLines(self, it, ty), nil)
         if it.sourceHint then

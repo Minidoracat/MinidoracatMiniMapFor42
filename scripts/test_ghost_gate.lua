@@ -309,6 +309,17 @@ assert(poly2.fills[0].a == 51, "A7: 滑條 20% 須以原值重壓（255×0.2=51�
 applyChunk.setGhost(false)
 applyChunk.applyGhost(mmV)
 assert(poly2.fills[0].a == 255, "A7: 滑條改動後退出仍還原原始值")
+-- A7b: 房子上色（_Tint.lua）也是 Texture 層，濃度由它自己乘 ghostMapAlpha：不可跟著底紙歸零
+do
+    local tint = mkLayer(2, 130, "Texture", "minidoracat_tint_1")
+    local mmT = mkMM({})
+    mmT.inner.mapAPI = mkMapAPI(mkStyle({ [0] = mkLayer(1, 255, "Texture", "pa3"), [1] = tint }))
+    applyChunk.setGhost(true)
+    applyChunk.applyGhost(mmT)
+    assert(tint.fills[0].a == 130 and tint.fills[1].a == 130, "A7b: 上色層不歸這裡管")
+    applyChunk.setGhost(false)
+    applyChunk.applyGhost(mmT)
+end
 applyChunk.setSlider(50)
 
 -- A8: in-place 重掛（index 漂移）：快照鍵＝getID，layer 順序調換後退出仍還原到

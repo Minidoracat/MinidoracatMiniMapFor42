@@ -21,8 +21,8 @@ if not (WorldMapOptions and ISTickBox and ISLabel and ISButton) then return end
 -- {LAYER_MAPS 名稱, 列名翻譯鍵}。LAYERS 吃「地圖圖層」總開關（縮排；總開關關＝停用、值保留），
 -- OTHERS 不是圖層、不受總開關影響（同世界地圖 prerender wrap 的分法）
 local LAYERS = {
-    { "poi", "UI_MinidoracatMiniMap_SecPOI" }, { "parking", "UI_MinidoracatMiniMap_Parking" },
-    { "pumps", "UI_MinidoracatMiniMap_Pumps" },
+    { "poi", "UI_MinidoracatMiniMap_SecPOI" }, { "tint", "UI_MinidoracatMiniMap_SecTint" },
+    { "parking", "UI_MinidoracatMiniMap_Parking" }, { "pumps", "UI_MinidoracatMiniMap_Pumps" },
     { "zones", "UI_MinidoracatMiniMap_SecZones" }, { "zombie", "UI_MinidoracatMiniMap_SecZombie" },
     { "wild", "UI_MinidoracatMiniMap_RowWild" }, { "livestock", "UI_MinidoracatMiniMap_RowLivestock" },
     { "vehicles", "UI_MinidoracatMiniMap_SecVehicles" }, { "safehouse", "UI_MinidoracatMiniMap_SecSafehouse" },

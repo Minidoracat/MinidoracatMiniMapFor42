@@ -556,7 +556,7 @@ local function collectPyramids()
             end
         end
     end
-    return orderByMapPriority(list, loadedDirs)
+    return orderByMapPriority(list, loadedDirs), loadedDirs
 end
 -- test:collect-pyramids:end
 
@@ -567,6 +567,7 @@ local mountedLayerIds = {}
 local appliedWorldImagery -- 世界地圖側已套用狀態快照（nil＝尚未掛載過；apply 比對用）
 local function removeMiniMapPyramidLayers(mapUI)
     local styleAPI = mapUI.mapAPI:getStyleAPI()
+    Core.hideVectorLayers(styleAPI, false)
     for layerId in pairs(mountedLayerIds) do
         if styleAPI:indexOfLayer(layerId) ~= -1 then
             styleAPI:removeLayerById(layerId) -- 原版用例：initDefaultStyleV3 移除 "forest"
@@ -689,6 +690,44 @@ local function mountPyramidLayers(styleAPI, entries)
 end
 -- test:layer-mount:end
 
+-- 原版的向量圖形（樹林、水、道路、建築；型別字串見 _Ghost.lua KIND_MAP）整片被底圖蓋住時，引擎照樣每幀畫：
+-- 收起來世界地圖拉遠時每次重畫 10.5→6.3 ms（2026-12-24 E2E）。minZoom 加 100＝引擎整層跳過，減回來就復原；
+-- 層與資料都不動，地名、街名是別的型別、照畫。只收墊在我們底圖下面的：別的 MOD 疊在底圖上面的線照畫
+-- test:vector-layers:start
+function Core.hideVectorLayers(styleAPI, hide)
+    for i = 0, styleAPI:getLayerCount() - 1 do
+        local layer = styleAPI:getLayerByIndex(i)
+        if hide and mountedLayerIds[layer:getID()] then return end
+        local kind = layer:getTypeString()
+        if kind == "Polygon" or kind == "Line" then
+            local z = layer:getMinZoom()
+            if (z >= 100) ~= hide then layer:setMinZoom(hide and z + 100 or z - 100) end
+        end
+    end
+end
+-- 能不能收：載入的每個地圖目錄都有底圖；沒有底圖的地圖要靠向量圖形才看得到，有一張就整組照畫（沒底圖、但也沒有
+-- 向量地圖檔的目錄本來就沒東西可畫，不算）。目錄清單拿不到＝照畫。zip 壞了讀不出範圍，寬度回 1
+--（ImagePyramid.java:55、WorldMapImages.java:81），不算有底圖
+function Core.imageryCovers(mapAPI, entries, loadedDirs)
+    if not loadedDirs then return false end
+    local has = {}
+    for i = 1, #entries do
+        local e = entries[i]
+        if mapAPI:getImagePyramidWidthInSquares(e.path) > 1 then
+            has[e.mapDir or ""] = true
+            has[(e.zip:gsub("%.pyramid%.zip$", ""))] = true
+        end
+    end
+    for dir in pairs(loadedDirs) do
+        local base = "media/maps/" .. dir
+        if not has[dir] and (fileExists(base .. "/worldmap.xml") or fileExists(base .. "/worldmap-forest.xml")) then
+            return false
+        end
+    end
+    return true
+end
+-- test:vector-layers:end
+
 local function applyMiniMapPyramids(mapUI)
     -- 框線資料重建先於圖片化閘門：框線是 Lua 自繪、與圖片化無關（codex review）
     rebuildMapOverlays()
@@ -700,11 +739,14 @@ local function applyMiniMapPyramids(mapUI)
     if ISWorldMap_instance and mapUI == ISWorldMap_instance then
         appliedWorldImagery = imageryOn -- 世界地圖側基準（instance 於 init 前已賦值，見下方 wrap 註解）
     end
-    if not imageryOn then return end
     local mapAPI = mapUI.mapAPI
     local styleAPI = mapAPI:getStyleAPI()
+    -- 房子的上色層（_Tint.lua）疊在底圖上面：先拿掉，底圖才佔得到最上層；下一幀 Core.tintUpdate 會重新疊上來
+    if Core.tintClear then Core.tintClear(mapUI) end
+    Core.hideVectorLayers(styleAPI, false)
+    if not imageryOn then return end
 
-    local entries = collectPyramids()
+    local entries, loadedDirs = collectPyramids()
     if #entries == 0 then
         log("no pyramid zip found, no layers added")
         return
@@ -730,6 +772,7 @@ local function applyMiniMapPyramids(mapUI)
     end
 
     mapAPI:setBoolean("ImagePyramid", true)
+    Core.hideVectorLayers(styleAPI, Core.imageryCovers(mapAPI, entries, loadedDirs))
 end
 
 -- 純決策（離線測試矩陣覆蓋，見 scripts/test_key_migration.lua）：比對快照與現值
@@ -892,6 +935,9 @@ Core.LAYER_MAPS = {
     poi = { layer = true,
         { id = "PoiIcons", label = "UI_MinidoracatMiniMap_PoiIcons", default = true, on = true },
         { id = "WMPoiIcons", label = "UI_MinidoracatMiniMap_WMPoiIcons", default = true, on = true } },
+    tint = { layer = true,
+        { id = "TintOnMini", label = "UI_MinidoracatMiniMap_TintOnMini", default = true, on = true },
+        { id = "TintOnWorld", label = "UI_MinidoracatMiniMap_TintOnWorld", default = true, on = true } },
     parking = { layer = true,
         { id = "ParkingLayer", label = "UI_MinidoracatMiniMap_ParkingLayer", default = true, on = true },
         { id = "WMParkingLayer", label = "UI_MinidoracatMiniMap_WMParkingLayer", default = true, on = true } },
@@ -1255,6 +1301,11 @@ if PZAPI and PZAPI.ModOptions then
         "UI_MinidoracatMiniMap_GameContextMenu_tooltip")
     -- 標記大小（px）：家／收藏、導航旗與行程站、搜尋落點、未分層的 addon marker（Core.markerIconSize）
     modOptions:addSlider("MarkerIconSize", "UI_MinidoracatMiniMap_MarkerIconSize", 8, 48, 1, 16)
+    -- 原版標記與備註新放上去時的大小（%，100＝原版大小）：已經放好的不動（_SymbolSize.lua）
+    modOptions:addSlider("NewSymbolScale", "UI_MinidoracatMiniMap_NewSymbolScale", 30, 200, 5, 100,
+        "UI_MinidoracatMiniMap_NewMarkScale_tooltip")
+    modOptions:addSlider("NewNoteScale", "UI_MinidoracatMiniMap_NewNoteScale", 30, 200, 5, 100,
+        "UI_MinidoracatMiniMap_NewMarkScale_tooltip")
 
     -- 自訂道路 --------------------------------------------------------------------
     -- 全部只管畫法與畫不畫（_RoadDraw.lua 每幀讀），導航照常使用。兩格＝Core.LAYER_MAPS.customRoads；
@@ -1365,6 +1416,20 @@ if PZAPI and PZAPI.ModOptions then
     modOptions:addTickBox("ClearedShare", "UI_MinidoracatMiniMap_ClearedShare", true,
         "UI_MinidoracatMiniMap_ClearedShare_tooltip")
     modOptions:addDescription("UI_MinidoracatMiniMap_ClearedHow")
+
+    -- 房子上色 --------------------------------------------------------------------
+    -- 去過的每一棟（含一般房子）依狀態替整棟塗色（_Tint.lua；2026-12-24 設計稿 minimap-place-tint-1224）。
+    -- 記不記錄不看這兩格：關掉再打開，之前去過的照樣上色
+    modOptions:addSeparator()
+    modOptions:addTitle("UI_MinidoracatMiniMap_SecTint")
+    modOptions:addTickBox("TintOnMini", "UI_MinidoracatMiniMap_TintOnMini", true,
+        "UI_MinidoracatMiniMap_TintOnMini_tooltip")
+    modOptions:addTickBox("TintOnWorld", "UI_MinidoracatMiniMap_TintOnWorld", true,
+        "UI_MinidoracatMiniMap_WMCell_tooltip")
+    combo = modOptions:addComboBox("TintClearedColor", "UI_MinidoracatMiniMap_TintClearedColor",
+        "UI_MinidoracatMiniMap_TintClearedColor_tooltip")
+    combo:addItem("UI_MinidoracatMiniMap_TintClearedColor_Green", true)
+    combo:addItem("UI_MinidoracatMiniMap_TintClearedColor_Teal", false)
 
     -- 殭屍 ------------------------------------------------------------------------
     modOptions:addSeparator()
@@ -1536,6 +1601,9 @@ if PZAPI and PZAPI.ModOptions then
     -- （Core.markerLayer／setMarkerLayer／resetMarkerLayers）；齒輪設定的擴充分類自動寫入
     modOptions:addTextEntry("MarkerLayers", "UI_MinidoracatMiniMap_MarkerLayers", "",
         "UI_MinidoracatMiniMap_MarkerLayers_tooltip")
+    -- 新收藏的預設樣式：收藏編輯視窗的同名開關自動寫入，格式與讀寫在 _Places.lua
+    modOptions:addTextEntry("PlaceStyle", "UI_MinidoracatMiniMap_PlaceStyle", "",
+        "UI_MinidoracatMiniMap_PlaceStyle_tooltip")
 
     -- 按「接受/套用」時由 MainOptions:apply 呼叫（3789）。該函式先跑 gameOptions:apply()
     -- （3787）把 UI 值寫回 option，所以此處 getValue() 已是新值。
@@ -2084,13 +2152,13 @@ if ISMiniMapOuter and ISMiniMapOuter.onToggleOptionsPanel then
             -- 兩種要自動收合的情境：小地圖整個關掉（ToggleMiniMap＝
             -- removeFromUIManager，ISMiniMap.lua:757→isReallyVisible false）；
             -- 手把開背包時原版只是把 outer 挪出畫面（setPosition 設 hideInventoryX，
-            -- ISMiniMap.lua:499-514），inner 仍 isReallyVisible，須另查該旗標，
-            -- 否則面板會被 viewport 夾回畫面內單獨懸空
+            -- ISMiniMap.lua:499-514），outer 仍 isReallyVisible，須另查該旗標，
+            -- 否則面板會被 viewport 夾回畫面內單獨懸空。看 outer 不看 inner：世界地圖
+            -- 蓋住時 inner 會被藏起來（Core.hideCoveredMap），那不算小地圖關掉
             local originalUIPrerender = ui.prerender
             function ui:prerender()
-                local inner = self.map
-                local outer = inner and inner.parent
-                if not (inner and inner:isReallyVisible()) or (outer and outer.hideInventoryX) then
+                local outer = self.map and self.map.parent
+                if not (outer and outer:isReallyVisible()) or outer.hideInventoryX then
                     hideOptionsPanel(self)
                     return
                 end
@@ -2664,6 +2732,7 @@ installMinidoracatButtons = function(mm)
                 self.borderColor.a, self.borderColor.r, self.borderColor.g, self.borderColor.b)
         end
         self.inner:prerenderHack()
+        Core.hideCoveredMap(self.inner)
         -- 別人分享的標記：被蓋住、或附近沒有我看得到的，就壓掉這張小地圖引擎的 RemoteSymbols（_RemoteSymbols.lua 閘門；
         -- 原版每幀對每則分享標記查陣營與安全屋，畫面外的也算）。放在回中之後、小地圖本體畫之前：這一幀的視野與清單
         -- 就是本體要畫的
@@ -2926,50 +2995,56 @@ local function drawMapBounds(inner)
     local af = MAPB_ALPHAS[getComboIndex("MapBoundsAlpha", 1)] or 1.0
     local mapAPI = inner.mapAPI
     local tz = Core.mapTextZoom()
+    -- 不在畫面裡的地圖整筆跳過（投影、裁線、名稱都省；伺服器常掛幾十張地圖，畫面裡通常只有一兩張）。
+    -- 多留 8 px：名稱畫在最上面那個頂點上方，頂點剛出下緣時名稱還在畫面裡
+    local fr = Core.zoneFrame(inner)
+    local pad = 8 / fr.scale
     for i = 1, #mapOverlays do
         local ov = mapOverlays[i]
         local x1, y1, x2, y2 = ov.bounds[1], ov.bounds[2], ov.bounds[3], ov.bounds[4]
-        local ux1, uy1 = mapAPI:worldToUIX(x1, y1), mapAPI:worldToUIY(x1, y1)
-        local ux2, uy2 = mapAPI:worldToUIX(x2, y1), mapAPI:worldToUIY(x2, y1)
-        local ux3, uy3 = mapAPI:worldToUIX(x2, y2), mapAPI:worldToUIY(x2, y2)
-        local ux4, uy4 = mapAPI:worldToUIX(x1, y2), mapAPI:worldToUIY(x1, y2)
-        drawClippedEdge(inner, ux1, uy1, ux2, uy2, c[1], c[2], c[3], SH_EDGE_A * af)
-        drawClippedEdge(inner, ux2, uy2, ux3, uy3, c[1], c[2], c[3], SH_EDGE_A * af)
-        drawClippedEdge(inner, ux3, uy3, ux4, uy4, c[1], c[2], c[3], SH_EDGE_A * af)
-        drawClippedEdge(inner, ux4, uy4, ux1, uy1, c[1], c[2], c[3], SH_EDGE_A * af)
-        -- 名稱：缺譯退 mod ID（慣例同齒輪面板 getTextOrNull(label) or id）；
-        -- nameKey 為 nil 時不可傳入 getTextOrNull（Java 端 startsWith 會 NPE，
-        -- Translator.java:324）。
-        -- 名稱/寬/高首繪 memo 在 overlay 表（perf 稽核 MISC-1）：session 內不變，
-        -- 原每 overlay 每幀付翻譯查找＋逐字形量測＋字高共 4 次跨界，且與可見性
-        -- 無關；collectMapOverlays 重建 overlay 表即自然失效。
-        -- （稽核另提投影仿射化：MapBounds 無世界預裁、遠角經仿射誤差隨距離放大，
-        -- 裁線後窗內線段可能可見偏移——與 zone pass「僅投影近處」前提不同，不採）
-        local name = ov._name
-        if name == nil then
-            name = (ov.nameKey and getTextOrNull(ov.nameKey)) or ov.mapMod or false
-            ov._name = name
-            if name then
-                local tm = getTextManager()
-                ov._tw = tm:MeasureStringX(UIFont.Small, name) -- 用例 ISFactionUI.lua:238
-                ov._th = tm:getFontHeight(UIFont.Small) -- 字高隨 UI 字型倍率變動，不可硬編碼
+        if x2 >= fr.vMinX - pad and x1 <= fr.vMaxX + pad and y2 >= fr.vMinY - pad and y1 <= fr.vMaxY + pad then
+            local ux1, uy1 = mapAPI:worldToUIX(x1, y1), mapAPI:worldToUIY(x1, y1)
+            local ux2, uy2 = mapAPI:worldToUIX(x2, y1), mapAPI:worldToUIY(x2, y1)
+            local ux3, uy3 = mapAPI:worldToUIX(x2, y2), mapAPI:worldToUIY(x2, y2)
+            local ux4, uy4 = mapAPI:worldToUIX(x1, y2), mapAPI:worldToUIY(x1, y2)
+            drawClippedEdge(inner, ux1, uy1, ux2, uy2, c[1], c[2], c[3], SH_EDGE_A * af)
+            drawClippedEdge(inner, ux2, uy2, ux3, uy3, c[1], c[2], c[3], SH_EDGE_A * af)
+            drawClippedEdge(inner, ux3, uy3, ux4, uy4, c[1], c[2], c[3], SH_EDGE_A * af)
+            drawClippedEdge(inner, ux4, uy4, ux1, uy1, c[1], c[2], c[3], SH_EDGE_A * af)
+            -- 名稱：缺譯退 mod ID（慣例同齒輪面板 getTextOrNull(label) or id）；
+            -- nameKey 為 nil 時不可傳入 getTextOrNull（Java 端 startsWith 會 NPE，
+            -- Translator.java:324）。
+            -- 名稱/寬/高首繪 memo 在 overlay 表（perf 稽核 MISC-1）：session 內不變，
+            -- 原每 overlay 每幀付翻譯查找＋逐字形量測＋字高共 4 次跨界，且與可見性
+            -- 無關；collectMapOverlays 重建 overlay 表即自然失效。
+            -- （稽核另提投影仿射化：範圍框很大、遠角經仿射誤差隨距離放大，
+            -- 裁線後窗內線段可能可見偏移——與 zone pass「僅投影近處」前提不同，不採）
+            local name = ov._name
+            if name == nil then
+                name = (ov.nameKey and getTextOrNull(ov.nameKey)) or ov.mapMod or false
+                ov._name = name
+                if name then
+                    local tm = getTextManager()
+                    ov._tw = tm:MeasureStringX(UIFont.Small, name) -- 用例 ISFactionUI.lua:238
+                    ov._th = tm:getFontHeight(UIFont.Small) -- 字高隨 UI 字型倍率變動，不可硬編碼
+                end
             end
-        end
-        if name then
-            local tw = ov._tw * tz
-            local th = ov._th * tz
-            -- 錨點＝畫面最上方的頂點（等軸測＝菱形的上角；俯視時上緣兩角同高，取兩角中點）
-            local top = math.min(uy1, uy2, uy3, uy4)
-            local sx, n = 0, 0
-            if uy1 - top < 1 then sx, n = sx + ux1, n + 1 end
-            if uy2 - top < 1 then sx, n = sx + ux2, n + 1 end
-            if uy3 - top < 1 then sx, n = sx + ux3, n + 1 end
-            if uy4 - top < 1 then sx, n = sx + ux4, n + 1 end
-            local cx = sx / n - tw / 2
-            local cy = top - th - 4
-            if cx >= 2 and cy >= 2 and cx + tw <= inner.width - 2 and cy + th <= inner.height - 2 then
-                inner:drawRect(cx - 3, cy - 1, tw + 6, th + 2, 0.6 * af, 0, 0, 0)
-                Core.drawMapText(inner, name, cx, cy, 1, 1, 1, 0.95 * af, UIFont.Small, tz)
+            if name then
+                local tw = ov._tw * tz
+                local th = ov._th * tz
+                -- 錨點＝畫面最上方的頂點（等軸測＝菱形的上角；俯視時上緣兩角同高，取兩角中點）
+                local top = math.min(uy1, uy2, uy3, uy4)
+                local sx, n = 0, 0
+                if uy1 - top < 1 then sx, n = sx + ux1, n + 1 end
+                if uy2 - top < 1 then sx, n = sx + ux2, n + 1 end
+                if uy3 - top < 1 then sx, n = sx + ux3, n + 1 end
+                if uy4 - top < 1 then sx, n = sx + ux4, n + 1 end
+                local cx = sx / n - tw / 2
+                local cy = top - th - 4
+                if cx >= 2 and cy >= 2 and cx + tw <= inner.width - 2 and cy + th <= inner.height - 2 then
+                    inner:drawRect(cx - 3, cy - 1, tw + 6, th + 2, 0.6 * af, 0, 0, 0)
+                    Core.drawMapText(inner, name, cx, cy, 1, 1, 1, 0.95 * af, UIFont.Small, tz)
+                end
             end
         end
     end
@@ -2979,16 +3054,16 @@ end
 --------------------------------------------------------------------------------
 -- Zone 圖層繪製（fill/lines/icons 三 pass＋ZC 候選快取）已拆至
 -- MinidoracatMiniMap_Zones.lua（Kahlua 主 chunk locvar 上限對策，2026-09-03）。
--- 主檔只留呼叫入口：模組檔載入序在本檔之後，呼叫時查 Core.*；模組缺席（載入
--- 失敗）時依 flagKey log-once 可診斷（同 _Dots 的 pcall(nil) 慣例），不炸 prerender。
+-- 主檔只留呼叫入口（房子上色 _Tint.lua 的 tintUpdate 也走這裡）：模組檔載入序在本檔之後，呼叫時查 Core.*；
+-- 模組缺席（載入失敗）時依 flagKey log-once 可診斷（同 _Dots 的 pcall(nil) 慣例），不炸 prerender。
 -- Core 匿名閉包＝零主 chunk locvar。
 --------------------------------------------------------------------------------
 Core.drawZonePass = function(inner, pass, flagKey)
     local fn = Core[pass]
-    if fn then return Core.safeDrawZone(inner, fn, flagKey) end
+    if fn and Core.safeDrawZone then return Core.safeDrawZone(inner, fn, flagKey) end
     if not inner[flagKey] then
         inner[flagKey] = true
-        log("zone pass " .. tostring(pass) .. " unavailable (_Zones module missing)")
+        log("map pass " .. tostring(pass) .. " unavailable (module missing)")
     end
 end
 
@@ -3009,6 +3084,8 @@ if ISWorldMap and ISWorldMap.prerender then
         -- 自訂區域、安全屋、殭屍／動物／載具圖標、擴充圖層）；各層自己的「顯示在」格不動。chunk 格線與
         -- MOD 地圖邊界屬底圖、家／收藏與導航在外層 _WorldMapNav，都不受它影響
         local layers = getBoolOption("WMLayers", true)
+        -- 去過的房子整棟上色（_Tint.lua）：樣式層由引擎畫，這裡只決定要不要重排；「地圖圖層」關掉時由它自己收走
+        Core.drawZonePass(self, "tintUpdate", "_minidoracatTintErrLogged")
         -- Zone 填色置於 wrap 最前端＝最底層：Java 地圖本體早在 Lua prerender 前畫完
         -- （UIWorldMap.java:152→317），置頂即壓在 base map 之上、動物圖標與框線之下
         if layers then Core.drawZonePass(self, "drawZoneFill", "_minidoracatWMZoneFillErrLogged") end
@@ -3308,6 +3385,25 @@ function Core.miniMapCovered(inner)
     local x, y, wx, wy = inner:getAbsoluteX(), inner:getAbsoluteY(), wm:getX(), wm:getY()
     return wx <= x and wy <= y and wx + wm:getWidth() >= x + inner.width and wy + wm:getHeight() >= y + inner.height
 end
+-- 被蓋住時整張小地圖不畫（外框的 prerender 每幀呼叫，在地圖本體畫之前）：地圖本體是引擎畫的，只在 Lua 早退省不到。
+-- 只藏 inner，外框照常跑，所以關掉世界地圖的同一幀就回來；只還原自己藏的。
+-- 藏著的時候 ISMiniMapInner:prerender 不會跑：殭屍熱度要每幀確認安全（Core.heatViewUnsafe），所以先關掉，
+-- 回來後由那裡重新確認過才打開；標題列座標看 _minidoracatNavBarH，清掉就不排字
+function Core.hideCoveredMap(inner)
+    local covered = Core.miniMapCovered(inner)
+    if covered and inner:isVisible() then
+        if inner.mapAPI:getBoolean("ZombieIntensity") then
+            inner.mapAPI:setBoolean("ZombieIntensity", false)
+            inner._minidoracatZISuppressed = true
+        end
+        inner._minidoracatHeatAt, inner._minidoracatNavBarH = nil, nil
+        inner._minidoracatCovered = true
+        inner:setVisible(false)
+    elseif inner._minidoracatCovered and not covered then
+        inner._minidoracatCovered = nil
+        inner:setVisible(true)
+    end
+end
 -- test:minimap-covered:end
 
 if ISMiniMapInner and ISMiniMapInner.prerender then
@@ -3317,7 +3413,7 @@ if ISMiniMapInner and ISMiniMapInner.prerender then
         originalInnerPrerender(self)
         -- 幀號：zone 三 pass 同幀共用可視框等量（_Zones.lua zoneFrame）；本 wrap 內其餘加繪都不動視野
         self._minidoracatFrame = (self._minidoracatFrame or 0) + 1
-        self._minidoracatNavBarH = nil -- 幀頭清掉、HUD 段才填值：被蓋住或無訊號早退時維持 nil，標題列就不畫座標（_Nav.lua titleCoordsX）
+        self._minidoracatNavBarH = nil -- 幀頭清掉、HUD 段才填值：無訊號早退時維持 nil，標題列就不畫座標（_Nav.lua titleCoordsX）
         local pn = self.playerNum or 0
         local fa = Core.featureAllowed -- 功能閘門（_FeatureGate.lua）；缺檔＝放行
         -- 沙盒禁用殭屍熱度時每幀壓回；重新允許時恢復（雙向即時）。
@@ -3327,8 +3423,6 @@ if ISMiniMapInner and ISMiniMapInner.prerender then
         -- 無 PZAPI（面板不回寫）時維持舊行為：恢復為開。功能閘門 zombie 被擋同樣壓回
         -- （熱度跟偵測一起閘）。視野碰到沒有地圖資料的格子也壓回（Core.heatViewUnsafe：
         -- 引擎畫到那種格子會讓遊戲閃退），熱度開著或被壓著時才檢查。
-        -- （置於 WM-1 早退之前：沙盒不變式須每幀維持，且引擎側小地圖 Java render
-        -- 在遮蔽下照跑，本段只設引擎旗標、不繪製，順序與 zone 填色互不影響）
         local ziOn = self.mapAPI:getBoolean("ZombieIntensity")
         if sandboxGate("AllowZombieIntensity", true, pn) == false
             or (fa and not fa(pn, "zombie", "mini"))
@@ -3356,20 +3450,16 @@ if ISMiniMapInner and ISMiniMapInner.prerender then
                 return
             end
         end
-        -- perf 稽核 WM-1：世界地圖蓋住這張小地圖時（Core.miniMapCovered：同一位玩家、在上層、框住整張）小地圖的
-        -- 全部 mod 加繪 100% 被遮蔽，整段早退（省每幀 ~50 次固定跨界＋數千次 zone 迭代＋全部繪製呼叫；取樣節流
-        -- 狀態不受影響，關圖後下一幀自然恢復）。別人分享的標記另由外框 prerender 的閘門壓（_RemoteSymbols.lua）
-        local covered = Core.miniMapCovered(self)
         -- 街名（ShowStreetNames 唯一寫入點；資料已於 InitPlayer wrapper 補載）：42.21 起每幀重排、
         -- 每字元兩次 Translator.getText（StreetRenderData.java:45-73、WorldMapStreet.java:729-730）。
-        -- E2E 389x380：zoom 16-20 每幀 0.2-2.2 ms 且可讀；15 以下 1.6-4.3 ms、標籤擠成一團被圖標蓋住；
-        -- 被世界地圖蓋住時照樣排版。這兩種不畫，其餘依選項；值改變才 set，下一幀生效
-        -- （本 prerender 在地圖本體之後跑，UIWorldMap.java:189/327）。
-        local streetNames = not covered and self.mapAPI:getZoomF() >= 16 and getBoolOption("StreetNames", true)
+        -- E2E 389x380：zoom 16-20 每幀 0.2-2.2 ms 且可讀；15 以下 1.6-4.3 ms、標籤擠成一團被圖標蓋住，
+        -- 不畫，其餘依選項；值改變才 set，下一幀生效（本 prerender 在地圖本體之後跑，UIWorldMap.java:189/327）。
+        local streetNames = self.mapAPI:getZoomF() >= 16 and getBoolOption("StreetNames", true)
         if self.mapAPI:getBoolean("ShowStreetNames") ~= streetNames then
             self.mapAPI:setBoolean("ShowStreetNames", streetNames)
         end
-        if covered then return end
+        -- 去過的房子整棟上色（_Tint.lua）：樣式層由引擎畫，這裡只決定要不要重排；先於區塊，有狀態的資源點不蓋類別色
+        Core.drawZonePass(self, "tintUpdate", "_minidoracatTintErrLogged")
         -- Zone 填色＝mod 加繪最底層（base map 之上，安全屋/框線之下）
         Core.drawZonePass(self, "drawZoneFill", "_minidoracatZoneFillErrLogged")
         -- chunk 格線（_ChunkGrid.lua，預設關）：zone 填色之上、安全屋與其餘加繪之下；錯誤 log-once
@@ -3468,6 +3558,7 @@ if ISMiniMapInner and ISMiniMapInner.prerender then
             self._minidoracatFacingErrLogged = true
             log("player facing draw failed: " .. tostring(pfErr))
         end
+        Core.drawZonePass(self, "drawIconTip", "_minidoracatIconTipErrLogged")
         -- 目標資訊條是不透明的外框區：蓋在全部地圖加繪之上，只在管理員檢視標記之下
         local nbOk, nbErr = pcall(Core.drawNavBar, self)
         if not nbOk and not self._minidoracatNavBarErrLogged then

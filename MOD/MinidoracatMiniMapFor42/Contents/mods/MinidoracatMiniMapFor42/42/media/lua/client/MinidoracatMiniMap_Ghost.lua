@@ -86,11 +86,14 @@ local BG_R, BG_G, BG_B = 219 / 255, 215 / 255, 192 / 255
 --   Pyramid（圖磚）＝內容 → ×滑條值；Text（地名/街名）＝資訊 → ×滑條值
 --   Polygon（向量填色）：圖片模式下被 pyramid 蓋住本就不可見 → 0；
 --     向量模式（無 pyramid）它就是內容 → ×滑條值
---   Texture（底紙/背景）→ 0；Line（無 fill 存取器）與未知型別 → skip 完全不碰
+--   Texture（底紙/背景）→ 0；Line（無 fill 存取器）與未知型別 → skip 完全不碰；
+--     房子上色（_Tint.lua）也是 Texture，但它是內容、濃度自己乘 ghostMapAlpha → skip
 local KIND_MAP = { Pyramid = "pyramid", Texture = "texture",
     Text = "text", Polygon = "polygon" }
 local function layerKind(layer)
-    return KIND_MAP[layer:getTypeString()] or "skip"
+    local kind = KIND_MAP[layer:getTypeString()] or "skip"
+    if kind == "texture" and layer:getID():find("minidoracat_tint_", 1, true) then return "skip" end
+    return kind
 end
 -- 只讀快照（不寫入）：讀與寫分離——寫入中途拋錯時快照已在手上，restore 可救
 -- （合併版的「邊讀邊寫」在多 stop 層寫到一半失敗會丟快照＝永久汙染，codex review）
@@ -431,6 +434,7 @@ end
 
 Core.isGhost = isGhost
 Core.applyGhost = applyGhost
+Core.ghostMapAlpha = ghostMapAlpha
 -- 無 PZAPI＝選項無處持久化、穿透整組停用：不匯出 toggleGhost。FloatIcon 的
 -- tooltip/右鍵與主檔熱鍵分支都以 Core.toggleGhost 存在與否判斷——一閘全通，
 -- 不會出現「tooltip 廣告但按了沒反應」

@@ -122,10 +122,15 @@ local SEC_PLACES = { id = "places", label = "UI_MinidoracatMiniMap_SecPlaces", i
             tooltip = "UI_MinidoracatMiniMap_FloorMarkStyle_tooltip",
             items = { "UI_MinidoracatMiniMap_FloorMarkStyle_BFH", "UI_MinidoracatMiniMap_FloorMarkStyle_BF6" } },
     },
-    -- 標記大小（家／收藏、導航旗與行程站、搜尋落點、未分層 addon marker）：繪製端每幀讀值
+    -- 標記大小（家／收藏、導航旗與行程站、搜尋落點、未分層 addon marker）：繪製端每幀讀值。
+    -- 後兩條＝原版標記與備註新放上去時的大小（_SymbolSize.lua）
     sliders = {
         { id = "MarkerIconSize", label = "UI_MinidoracatMiniMap_MarkerIconSize",
             default = 16, min = 8, max = 48, step = 1, fmt = "%dpx" },
+        { id = "NewSymbolScale", label = "UI_MinidoracatMiniMap_NewSymbolScale",
+            default = 100, min = 30, max = 200, step = 5, fmt = "%d%%", tooltip = "UI_MinidoracatMiniMap_NewMarkScale_tooltip" },
+        { id = "NewNoteScale", label = "UI_MinidoracatMiniMap_NewNoteScale",
+            default = 100, min = 30, max = 200, step = 5, fmt = "%d%%", tooltip = "UI_MinidoracatMiniMap_NewMarkScale_tooltip" },
     },
 }
 -- 自訂道路（_RoadDraw.lua 每幀讀這些鍵；預覽是它的 Core.drawRoadsPreview）：分類開關＝「顯示在」兩格，
@@ -230,6 +235,17 @@ local SEC_POI = { id = "poicat", label = "UI_MinidoracatMiniMap_SecPOI", icon = 
         { id = "ClientPoiDisplayDistance", label = "UI_MinidoracatMiniMap_DistPoi", block = 4,
             default = 0, min = 0, max = 2000, step = 1, fmt = "%d",
             zeroLabel = "UI_MinidoracatMiniMap_DistUnlimited", capBy = "PoiDisplayDistance" },
+    },
+}
+-- 房子上色（_Tint.lua）：分類開關＝「顯示在」兩格，只管畫不畫，去過哪些照記。預覽列出每種顏色的意思（和世界地圖
+-- 圖例同一套色塊與名稱）；怎樣算翻過、自動標記的設定在資源點分類，說明列（addNotes）寫明去哪裡改
+MapRows.TINT = { id = "tint", label = "UI_MinidoracatMiniMap_SecTint", icon = "clipboardCheck", tallPreview = true,
+    master = { label = "UI_MinidoracatMiniMap_SecTint", members = LM.tint, tooltip = MapRows.TIP },
+    maps = { { label = MapRows.SHOW_ON, cells = LM.tint } },
+    combos = {
+        { id = "TintClearedColor", label = "UI_MinidoracatMiniMap_TintClearedColor", default = 1,
+            tooltip = "UI_MinidoracatMiniMap_TintClearedColor_tooltip",
+            items = { "UI_MinidoracatMiniMap_TintClearedColor_Green", "UI_MinidoracatMiniMap_TintClearedColor_Teal" } },
     },
 }
 -- 停車場：分類開關＝「顯示在」兩格（MinidoracatMiniMapParking.lua 的內部 provider 讀它）；圖標大小、
@@ -413,13 +429,13 @@ local SEC_MAPPACK = { id = "mappack", label = "UI_MinidoracatMiniMap_SecMapPack"
 -- 每次重建與每幀 live 檢查都現判。
 local SEC_ADMIN = { id = "admin", label = "UI_MinidoracatMiniMap_SecAdmin", icon = "shieldCheck" }
 -- 自訂道路排在其他玩家標記之後：單機緊接「玩家與導航」，多人時其他玩家標記仍緊接玩家
-local LAYER_SECTIONS = { SEC_BASE, SEC_PLACES, SEC_REMOTE, MapRows.ROADS, MapRows.SKETCH, SEC_POI, SEC_PARKING,
-    MapRows.PUMPS, SEC_ZOMBIE, SEC_ANIMALS, SEC_VEHICLES, SEC_SAFEHOUSE }
+local LAYER_SECTIONS = { SEC_BASE, SEC_PLACES, SEC_REMOTE, MapRows.ROADS, MapRows.SKETCH, SEC_POI, MapRows.TINT,
+    SEC_PARKING, MapRows.PUMPS, SEC_ZOMBIE, SEC_ANIMALS, SEC_VEHICLES, SEC_SAFEHOUSE }
 local WINDOW_SECTIONS = { SEC_WINDOW, SEC_PERF }
 if Core.cleanSection then table.insert(WINDOW_SECTIONS, 2, Core.cleanSection) end
 -- 分類 id → 清爽遮罩欄位；有圖層的 addon 分類另看 markers。
-MapRows.CLEAN_KEYS = { places = "pins", poicat = "poi", parking = "parking", pumps = "pumps", sketch = "sketch",
-    zones = "zones", zombie = "zombie", animals = "scan", vehicles = "scan" }
+MapRows.CLEAN_KEYS = { places = "pins", poicat = "poi", tint = "tint", parking = "parking", pumps = "pumps",
+    sketch = "sketch", zones = "zones", zombie = "zombie", animals = "scan", vehicles = "scan" }
 
 local function adminSectionEligible(pn)
     if not Policy then return false end
@@ -1190,8 +1206,8 @@ local function previewPlaces(self, x, y, w, h)
     local p = self._pv
     local tz = Core.mapTextZoom()
     local lblH = getTextManager():getFontHeight(UIFont.Small) * tz
-    Core.drawPlaceAt(self, true, x + w * 0.3, cy, size, p.home, p.homeW, tz, lblH)
-    Core.drawPlaceAt(self, false, x + w * 0.7, cy, size, p.pin, p.pinW, tz, lblH)
+    Core.drawPlaceAt(self, true, x + w * 0.3, cy, size, p.home, p.homeW, tz, lblH, nil)
+    Core.drawPlaceAt(self, false, x + w * 0.7, cy, size, p.pin, p.pinW, tz, lblH, nil)
 end
 
 local function previewZones(self, x, y, w, h)
@@ -1268,6 +1284,13 @@ local function previewSamples(sec, pv)
             end
         end
         pv._pv = icons
+    elseif sec == MapRows.TINT then
+        local rows = {}
+        for i = 1, #Core.CLEARED_STATES do
+            local state = Core.CLEARED_STATES[i]
+            if state[1] ~= 3 or isClient() then rows[#rows + 1] = { state[1], getText(state[2]) } end -- 3＝隊友的
+        end
+        pv._pv = rows
     elseif sec == SEC_SAFEHOUSE then
         pv._pv = getText("UI_MinidoracatMiniMap_SecSafehouse")
     elseif sec == SEC_PLACES then
@@ -1306,6 +1329,18 @@ local PREVIEWS = {
     -- 自訂道路：畫法在 _RoadDraw.lua（地圖同一套）；還沒載入就留空
     [MapRows.ROADS] = function(self, x, y, w, h)
         if Core.drawRoadsPreview then Core.drawRoadsPreview(self, x, y, w, h) end
+    end,
+    -- 房子上色：每種狀態一列，色塊＋名稱（色塊畫法在 _Tint.lua，跟著「翻完的顏色」換）
+    [MapRows.TINT] = function(self, x, y, w, h)
+        local rows, tz = self._pv, Core.mapTextZoom()
+        local rowH = (h - 8) / #rows
+        local sh = rowH - 8
+        local dy = 4 + (rowH - getTextManager():getFontHeight(UIFont.Small) * tz) / 2
+        for i = 1, #rows do
+            local ry = y + (i - 1) * rowH
+            Core.tintSwatch(self, rows[i][1], x + 10, ry + 8, sh * 1.6, sh, 0.85)
+            Core.drawMapText(self, rows[i][2], x + 20 + sh * 1.6, ry + dy, 1, 1, 1, 0.95, UIFont.Small, tz)
+        end
     end,
 }
 
@@ -2054,6 +2089,8 @@ local function addNotes(ctx, sec)
         local w = math.min(ctx.w, math.max(120, getTextManager():MeasureStringX(ctx.font, text) + 24))
         advance(ctx, addButton(ctx, text, onRemoteShowAll, getText("UI_MinidoracatMiniMap_RemoteShowAll_tooltip"), w))
         addNote(ctx, getText("UI_MinidoracatMiniMap_RemoteAuthorsNote"))
+    elseif sec == MapRows.TINT then
+        addNote(ctx, getText("UI_MinidoracatMiniMap_TintHow"), nil, nil)
     elseif sec == SEC_PARKING then
         addNote(ctx, getText("UI_MinidoracatMiniMap_ParkingHow"))
     elseif sec == MapRows.PUMPS then
@@ -2287,6 +2324,7 @@ local PERF_LEVELS = {
 PERF_ITEMS = {
     { name = "UI_MinidoracatMiniMap_PerfItemMap", lvl = 0, desc = "UI_MinidoracatMiniMap_PerfDescMap" },
     { name = "UI_MinidoracatMiniMap_PerfItemPoi", lvl = 2, desc = "UI_MinidoracatMiniMap_PerfDescPoi" },
+    { name = "UI_MinidoracatMiniMap_SecTint", lvl = 1, desc = "UI_MinidoracatMiniMap_PerfDescTint" },
     { name = "UI_MinidoracatMiniMap_PerfItemZone", lvl = 1, desc = "UI_MinidoracatMiniMap_PerfDescZone" },
     { name = "UI_MinidoracatMiniMap_PerfItemZombie", lvl = 2, desc = "UI_MinidoracatMiniMap_PerfDescZombie" },
     { name = "UI_MinidoracatMiniMap_PerfItemAnimal", lvl = 1, desc = "UI_MinidoracatMiniMap_PerfDescAnimal" },

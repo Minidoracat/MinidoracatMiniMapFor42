@@ -456,7 +456,7 @@ assert(groups[1].name == "UI_MinidoracatMiniMap_WmGroupShared"
 assert(groups[1]:getY() < groups[2]:getY() and groups[2]:getY() < groups[3]:getY(),
     "W1: 三組標題 y 須嚴格由上而下遞增")
 
-local wantSP = "MapImagery,WMLayers,WMPoiIcons,WMParkingLayer,WMPumpLayer,WMZombieDots,WMAnimalWild,"
+local wantSP = "MapImagery,WMLayers,WMPoiIcons,TintOnWorld,WMParkingLayer,WMPumpLayer,WMZombieDots,WMAnimalWild,"
     .. "WMAnimalLivestock,WMVehicleDots,SafehouseOnWorld,WMPlaces,WMNavRoute,WMCustomRoads,WMSketch"
 assert(rowIds(rows) == wantSP, "W1: 單機列順序須符合 Core.LAYER_MAPS（實得 " .. rowIds(rows) .. "）")
 
@@ -476,7 +476,7 @@ local indented = 0
 for _, r in ipairs(rows) do
     if r:getX() > byId.WMLayers:getX() then indented = indented + 1 end
 end
-assert(indented == 8, "W1: 單機無區域 addon 時第二組須有 8 列縮排（實得 " .. indented .. "）")
+assert(indented == 9, "W1: 單機無區域 addon 時第二組須有 9 列縮排（實得 " .. indented .. "）")
 assert(byId.WMPlaces:getX() == byId.WMLayers:getX() and byId.MapImagery:getX() == byId.WMLayers:getX(),
     "W1: 第一組與第三組不得縮排")
 assert(byId.WMSharedTargets == nil and byId.RemoteTrustedOnly == nil,
@@ -580,7 +580,7 @@ assert(scroll:getScrollHeight() > 720 and scroll:getScrollHeight() > scroll:getH
 
 -- 檢查子面板內所有列都保有 _minidoracatOption 且 y 嚴格遞增（不受 keepOnScreen 夾限）
 local sg, sr = collectUI(sp)
-assert(#sg == 3 and #sr == 18, "W4: 捲動模式下三組與 18 列完整保留（實得 groups=" .. #sg .. " rows=" .. #sr .. "）")
+assert(#sg == 3 and #sr == 19, "W4: 捲動模式下三組與 19 列完整保留（實得 groups=" .. #sg .. " rows=" .. #sr .. "）")
 for i = 2, #sr do
     assert(sr[i]:getY() > sr[i - 1]:getY(),
         "W4: 子面板內列 y 須嚴格遞增，不得被 keepOnScreen 夾疊（第 " .. i .. " 列）")

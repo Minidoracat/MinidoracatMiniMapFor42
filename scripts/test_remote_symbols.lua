@@ -1555,6 +1555,31 @@ do
     checkEq(C.miniMapCovered(inner), false, "C5 another split-screen player's world map: not covered")
     wm.playerNum, wm.visible = 0, false
     checkEq(C.miniMapCovered(inner), false, "C6 world map hidden: not covered")
+    -- 被蓋住＝整張小地圖不畫（Core.hideCoveredMap，2026-12-24）：只藏本體、關掉世界地圖的同一幀回來
+    local flags = { ZombieIntensity = true }
+    inner.mapAPI = { getBoolean = function(_, k) return flags[k] end, setBoolean = function(_, k, v) flags[k] = v end }
+    function inner:setVisible(v) self.visible = v end
+    C.hideCoveredMap(inner)
+    check(inner.visible and flags.ZombieIntensity, "C7 not covered: nothing changes")
+    wm.visible = true
+    inner._minidoracatNavBarH, inner._minidoracatHeatAt = 12, 5
+    C.hideCoveredMap(inner)
+    check(not inner.visible, "C8 covered: the mini-map body is not drawn")
+    check(flags.ZombieIntensity == false and inner._minidoracatZISuppressed and inner._minidoracatHeatAt == nil,
+        "C8 zombie heat is switched off until the per-frame safety check runs again")
+    checkEq(inner._minidoracatNavBarH, nil, "C8 the title bar stops drawing coordinates")
+    C.hideCoveredMap(inner)
+    check(not inner.visible, "C8 stays hidden while covered")
+    wm.visible = false
+    C.hideCoveredMap(inner)
+    check(inner.visible and inner._minidoracatCovered == nil, "C9 world map closed: back in the same frame")
+    -- 別人藏的不還原
+    inner.visible = false
+    wm.visible = true
+    C.hideCoveredMap(inner)
+    wm.visible = false
+    C.hideCoveredMap(inner)
+    check(not inner.visible, "C10 a mini-map hidden by someone else stays hidden")
 end
 
 print(string.format("test_remote_symbols: %d assertions, %d failures", assertions, failures))

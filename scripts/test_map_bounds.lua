@@ -14,7 +14,9 @@ end
 
 local opts, combos, sandbox = {}, {}, {}
 local edges, rects, texts = {}, {}, {}
+local view = { scale = 1, vMinX = -1000, vMaxX = 2000, vMinY = -1000, vMaxY = 2000 }
 local Core = {
+    zoneFrame = function() return view end,
     mapTextZoom = function() return 1 end,
     drawMapText = function(_, text, x, y) texts[#texts + 1] = { text = text, x = x, y = y } end,
 }
@@ -95,6 +97,17 @@ eq((draw(mini)), 4, "世界地圖那格關不影響小地圖")
 opts.WMMapBounds, opts.WMLayers = nil, false
 eq((draw(world)), 4, "地圖圖層總開關不管框線")
 opts.WMLayers = nil
+
+-- 整塊在畫面外就整筆跳過（投影、四邊、名稱都不算）；只差一點點的（線寬、名稱跨過邊界）照畫
+view = { scale = 0.5, vMinX = 217, vMaxX = 900, vMinY = 0, vMaxY = 900 }
+n, label = draw(world)
+eq(n, 0, "可視範圍外（右邊界 200，視野從 217 起、留 16 格）不畫")
+eq(label, nil, "可視範圍外名稱也不畫")
+view.vMinX = 216
+eq((draw(world)), 4, "留 8 像素（0.5 px/格＝16 格）的餘裕")
+view = { scale = 0.5, vMinX = 0, vMaxX = 900, vMinY = -900, vMaxY = 83 }
+eq((draw(world)), 0, "上下方向也一樣")
+view = { scale = 1, vMinX = -1000, vMaxX = 2000, vMinY = -1000, vMaxY = 2000 }
 
 -- 伺服器沙盒 AllowMapBounds 關：兩張地圖都不畫（玩家的格開著也一樣）
 sandbox.AllowMapBounds = false

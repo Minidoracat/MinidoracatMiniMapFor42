@@ -2178,7 +2178,7 @@ do
         record("placeHome", { pn = pn, id = id })
         return placeResult.ok, placeResult.reason
     end
-    Core.placesPromptRename = function(pn, id) record("placeRename", { pn = pn, id = id }) end
+    Core.placesEdit = function(pn, id) record("placeEdit", { pn = pn, id = id }) end
     Core.placesPromptAdd = function(pn, x, y, label)
         record("placeAdd", { pn = pn, x = x, y = y, label = label })
     end
@@ -2401,10 +2401,10 @@ do
     eq(lastCall("placeHome").id, 1, "Z6: 設為家走 Core.placesSetHome(捕捉的 placeId)")
     truthy(win.msgGood, "Z6: 成功回饋用成功色")
     linesContain(win.msgLines, "HomeSet", "Z6: 成功要說出來")
-    placeResult = { ok = false, reason = "stale" }
+    placeResult = { ok = false, reason = "gone" }
     choose(moreMenu(), P .. "PlaceMenuSetHome")
     falsy(win.msgGood, "Z6: 失敗不得用成功色")
-    linesContain(win.msgLines, "PlaceError_stale", "Z6: 失敗走 placesErrorText，不得靜默")
+    linesContain(win.msgLines, "PlaceError_gone", "Z6: 失敗走 placesErrorText，不得靜默")
     placeResult = { ok = true }
     selectPlace(2)
     menu = moreMenu()
@@ -2420,7 +2420,7 @@ do
     selectPlace(1)
     clearCalls()
     choose(moreMenu(), P .. "PlaceRename")
-    eq(lastCall("placeRename").id, 1, "Z6: 改名走 Core.placesPromptRename")
+    eq(lastCall("placeEdit").id, 1, "Z6: 編輯走 Core.placesEdit")
 
     -- 移除：收藏列按右鍵直接選「從收藏移除」；共用確認面板；不驗行程 revision，只驗 owner 與收藏仍在
     menu = rightClickPlace(3)
@@ -2449,7 +2449,7 @@ do
     clearCalls()
     pressButton(panel.actionBtn)
     eq(countCalls("placeRemove"), 0, "Z10: 收藏已不存在時拒絕")
-    linesContain(win.msgLines, "PlaceError_stale", "Z10: 並明確回報")
+    linesContain(win.msgLines, "PlaceError_gone", "Z10: 並明確回報")
     Core.navPromptPlaceRemove(0, 3)
     panel = UI.confirm
     players[0] = makePlayer(0, 0)
@@ -2459,7 +2459,7 @@ do
     UI.confirm = nil
     Core.navPromptPlaceRemove(0, 99)
     falsy(UI.confirm, "Z10: 不存在的收藏不開確認")
-    linesContain(win.msgLines, "PlaceError_stale", "Z10: 而是回報 stale")
+    linesContain(win.msgLines, "PlaceError_gone", "Z10: 而是回報已移除")
 
     -- 非收藏結果：只列加入收藏、直接開命名框；座標結果不帶預設名稱，其他結果帶結果名稱
     win.entry.text = "12895,3499"
@@ -2663,7 +2663,7 @@ do
 
     -- 缺 _Places（單獨抽載）：不列收藏、加入收藏停用、回家顯示 generic 錯誤，不丟錯
     for _, name in ipairs({ "placesState", "placesError", "placeLabel", "placesErrorText",
-        "placesSetHome", "placesPromptRename", "placesPromptAdd", "placesRemove", "placesGoHome" }) do
+        "placesSetHome", "placesEdit", "placesPromptAdd", "placesRemove", "placesGoHome" }) do
         Core[name] = nil
     end
     win = openWindow(0, "search")

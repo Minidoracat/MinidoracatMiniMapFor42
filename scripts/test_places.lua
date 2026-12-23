@@ -58,9 +58,9 @@ local function fixture(opts)
         end }, { __index = _G })))()
     assert(load(layerMapsSource, "layer-maps", "t", setmetatable({ Core = core,
         getBoolOption = core.getBoolOption }, { __index = _G })))()
-    -- 白 glyph 染色畫法（_Dots.lua adotsDrawGlyph）：記錄邊長與左上角
-    core.adotsDrawGlyph = function(inner, tex, x, y, size)
-        inner.glyphs[#inner.glyphs + 1] = { tex = tex, x = x, y = y, size = size }
+    -- 白 glyph 染色畫法（_Dots.lua adotsDrawGlyph）：記錄貼圖、邊長、左上角與顏色
+    core.adotsDrawGlyph = function(inner, tex, x, y, size, r, g, b)
+        inner.glyphs[#inner.glyphs + 1] = { tex = tex, x = x, y = y, size = size, r = r, g = g, b = b }
     end
     core.navMessage = function(pn, text, good) log.messages[#log.messages + 1] = { pn = pn, text = text, good = good } end
     core.navPromptTarget = function(pn, x, y, label, op)
@@ -443,7 +443,7 @@ do
     eq(s.places[1].label, "Base", "名稱去頭尾空白")
     local b = assert(t.core.placesAdd(0, 5, 6, "   "))
     eq(t.core.placeLabel(0, t.core.placesState(0).places[2]), "5, 6", "無名顯示座標")
-    assert(t.core.placesRename(0, b, "Farm"))
+    assert(t.core.placesUpdate(0, b, "Farm"))
     eq(t.core.placesState(0).places[2].label, "Farm", "改名")
     local ok, why = t.core.placesAdd(0, 1, 1, string.rep("x", 129))
     eq(ok, nil, "過長名稱拒收"); eq(why, "badargs", "過長原因")
@@ -463,13 +463,19 @@ do
     eq((restored.api.getNavHome(0)), 64, "第 64 筆可設為家")
     assert(restored.api.goNavHome(0))
     eq(restored.api.getNavItinerary(0).stops[1].x, 64, "可導航到第 64 筆收藏")
+    -- 遊戲開著時檔案被換過（這裡是 restored 寫的）：這次不蓋、清單換成檔案裡的，再做一次就成功
+    ok, why = t.core.placesUpdate(0, b, "Lost")
+    eq(ok, false, "檔案被換過：不蓋掉"); eq(why, "failed", "回報沒存成")
+    eq(t.core.placesState(0).homeId, loaded.places[64].id, "清單換成檔案裡的")
+    eq(t.core.placesState(0).places[2].label, "Farm", "沒存成的修改不留在清單上")
+    assert(t.core.placesSetHome(0, a), "再做一次就成功")
     local rev = t.core.placesState(0).revision
     assert(t.core.placesRemove(0, a))
     assert(t.core.placesState(0).revision ~= rev, "變更換新 revision")
     eq(t.core.placesState(0).homeId, nil, "移除家即無家")
     eq(t.core.placesState(0).count, 63, "移除一筆")
     ok, why = t.core.placesRemove(0, a)
-    eq(ok, false, "重複移除"); eq(why, "stale", "已不存在")
+    eq(ok, false, "重複移除"); eq(why, "gone", "已不存在")
 end
 
 -- 持久化：寫進帳號檔 places/<模式>/<世界>_p<序號>.txt，不寫角色 modData；同存檔的新 fixture 完整
@@ -485,13 +491,23 @@ do
     local x, y, label = t2.api.getNavHome(0)
     eq(x, 11.5, "載回 x"); eq(y, 12, "載回 y"); eq(label, "Shop\t1%\n2", "名稱原樣載回")
     eq(t.fs.files["MinidoracatMiniMap/places/Sandbox/Save1_p0.bak.txt"], text, "備份與主檔同內容")
-    local future = "MMPLACES\t2\tnew-format"
+    local future = "MMPLACES\t3\tnew-format"
     t.fs.files[path] = future
     local t4 = fixture({ fs = t.fs }); t4.player(0)
     eq(t4.core.placesError(0), "unsupported", "較新版本")
     local ok, why = t4.core.placesSetHomeAt(0, 1, 1)
     eq(ok, false, "較新版本拒絕寫入"); eq(why, "unsupported", "原因")
     eq(t.fs.files[path], future, "原檔未被覆寫")
+    -- 遊戲開著時才換上較新版本的檔：下一次存檔就看到，不蓋、轉成只讀
+    eq(select(2, t2.core.placesAdd(0, 1, 1)), "failed", "遊戲中換成較新版本：這次不寫")
+    eq(t.fs.files[path], future, "較新版本的檔沒被蓋掉")
+    eq(select(2, t2.core.placesAdd(0, 1, 1)), "unsupported", "之後說明原因")
+    -- 遊戲開著時檔案被刪掉：手上的還在，照樣寫回去
+    local t5 = fixture(); t5.player(0)
+    assert(t5.core.placesAdd(0, 1, 2, "A"))
+    t5.fs.files[path] = nil
+    assert(t5.core.placesAdd(0, 3, 4, "B"))
+    assert(t5.fs.files[path]:find("\n1\t1\t2\tA\n2\t3\t4\tB\n", 1, true), "檔案不見：整份寫回去")
 end
 
 -- 存到一半斷掉（卡 #524）：主檔截斷、空檔、整份變 NUL、不見了，都從 .bak.txt 救回並當場補好主檔；
@@ -500,7 +516,7 @@ do
     local PATH = "MinidoracatMiniMap/places/Sandbox/Save1_p0.txt"
     local BAK = "MinidoracatMiniMap/places/Sandbox/Save1_p0.bak.txt"
     local GOOD = table.concat({ "MMPLACES\t1\t3\t2", "1\t10\t20\tFarm", "2\t30\t40\t", "END\t2" }, "\n")
-    local CUT, NEWER = "MMPLACES\t1\t3\t2\n1\t10\t20\tFa", "MMPLACES\t2\tnew-format"
+    local CUT, NEWER = "MMPLACES\t1\t3\t2\n1\t10\t20\tFa", "MMPLACES\t3\tnew-format"
     local function open(main, backup)
         local fs = newFs()
         fs.files[PATH], fs.files[BAK] = main, backup
@@ -683,7 +699,7 @@ do
     fs.files[PATH] = GOOD
     eq(t.core.placesStartOver(0), false, "放回好的檔就不清"); eq(t.core.placesState(0).count, 2, "放回來的收藏直接能用")
     eq(count(fs), 2, "放回好的檔不另存"); eq(fs.files[PATH], GOOD, "放回來的檔不動")
-    t, fs = open({ [PATH] = BAD, [BAK] = "MMPLACES\t2\tnew-format" })
+    t, fs = open({ [PATH] = BAD, [BAK] = "MMPLACES\t3\tnew-format" })
     eq(t.core.placesStartOver(0), false, "備份版本較新不清"); eq(fs.files[PATH], BAD, "較新版本時主檔不動")
     eq(lastMessage(t), "UI_MinidoracatMiniMap_PlaceError_unsupported", "較新版本說明要更新")
     t, fs = open({ [PATH] = BAD, [BAK] = BADBAK })
@@ -706,7 +722,7 @@ do
     fs.onOutput = { [bak1] = function() fs.files[PATH] = BAD .. "\255" end }
     eq(t.core.placesStartOver(0), false, "另存期間壞檔內容變了就不清"); eq(fs.files[PATH], BAD .. "\255", "變了的壞檔不動")
     t, fs = open({ [PATH] = BAD, [BAK] = BADBAK })
-    fs.onOutput = { [main1] = function() fs.files[BAK] = "MMPLACES\t2\tnew-format" end }
+    fs.onOutput = { [main1] = function() fs.files[BAK] = "MMPLACES\t3\tnew-format" end }
     eq(t.core.placesStartOver(0), false, "另存期間換上較新版本就不清"); eq(t.core.placesError(0), "unsupported", "照實說版本較新")
     eq(lastMessage(t), "UI_MinidoracatMiniMap_PlaceError_unsupported", "訊息也說要更新")
     -- 另存完備份突然打不開：不知道裡面是什麼，不清；打得開後再按就成功
@@ -792,7 +808,7 @@ do
     local p2 = t2.player(0, { MinidoracatMiniMapPlaces = legacy })
     eq(t2.core.placesState(0).count, 2, "搬移失敗仍顯示舊收藏")
     eq(p2.md.MinidoracatMiniMapPlaces, legacy, "搬移失敗保留舊鍵")
-    t2.core.placesRename(0, 1, "Farm")
+    t2.core.placesUpdate(0, 1, "Farm")
     eq(p2.md.MinidoracatMiniMapPlaces, legacy, "還沒搬成：改成同名也不清舊鍵")
     -- 寫入失敗留下截斷的空備份（主檔還沒寫到）；主檔也是空檔時同樣改用角色上的舊收藏
     eq(t2.fs.files["MinidoracatMiniMap/places/Sandbox/Save1_p0.bak.txt"], "", "寫入失敗留下空備份")
@@ -815,7 +831,7 @@ do
     eq(t4.core.placesState(0).count, 0, "壞資料當空清單")
     assert(t4.core.placesAdd(0, 1, 1, "New"))
     eq(p4.md.MinidoracatMiniMapPlaces, nil, "覆寫成功後清掉壞的舊鍵")
-    local future = { schemaVersion = 2, whatever = true }
+    local future = { schemaVersion = 3, whatever = true }
     local t5 = fixture(); local p5 = t5.player(0, { MinidoracatMiniMapPlaces = future })
     eq(t5.core.placesError(0), "unsupported", "舊鍵是較新版本")
     eq(select(2, t5.core.placesSetHomeAt(0, 1, 1)), "unsupported", "較新版本拒絕寫入")
@@ -877,7 +893,7 @@ do
     box:press("OK", "Named")
     eq(t.core.placesState(0).places[1].label, "Named", "OK 寫入")
     eq(lastMessage(t), "UI_MinidoracatMiniMap_PlaceAdded", "新增回饋")
-    t.core.placesPromptRename(0, t.core.placesState(0).places[1].id)
+    t.core.placesEdit(0, t.core.placesState(0).places[1].id)
     local rename = t.log.dialogs[2]
     eq(rename.default, "Named", "改名預填現名")
     rename:press("OK", "Renamed")
@@ -1015,9 +1031,206 @@ do
     t.core.toggleSearchWindow = nil
     eq(t.core.placeMenuTitle(0, t.core.placesState(0).places[2]), "UI_MinidoracatMiniMap_PlaceMenuOf|Barn",
         "父項帶這一筆的名稱")
-    assert(t.core.placesRename(0, barn, "Abcdefghijklmnopqrstuvwxyz"))
+    assert(t.core.placesUpdate(0, barn, "Abcdefghijklmnopqrstuvwxyz"))
     eq(t.core.placeMenuTitle(0, t.core.placesState(0).places[2]),
         "UI_MinidoracatMiniMap_PlaceMenuOf|Abcdefghijklmnopqrs...", "名稱超過 20 字截短")
+end
+
+-- 自訂圖標、顏色、大小的存檔：沒有任何一筆自訂就照舊寫版本 1（逐位元相同）；有自訂才寫版本 2，升級前先把
+-- 版本 1 的主檔另存成 .v1.txt，另存不成就不寫；欄位壞掉整份拒收。
+do
+    local PATH = "MinidoracatMiniMap/places/Sandbox/Save1_p0.txt"
+    local BAK, V1 = PATH:gsub("%.txt$", ".bak.txt"), PATH:gsub("%.txt$", ".v1.txt")
+    local OLD = table.concat({ "MMPLACES\t1\t3\t2", "1\t10\t20\tFarm", "2\t30\t40\t", "END\t2" }, "\n")
+    local STYLE = { icon = "sym:Odd\t100%", color = "38BDF8", size = 150 }
+    local NEW = table.concat({ "MMPLACES\t2\t3\t2", "1\t10\t20\tFarm\tsym:Odd%09100%25\t38BDF8\t150",
+        "2\t30\t40\t\t\t\t", "END\t2" }, "\n")
+    local function open(files)
+        local fs = newFs()
+        fs.files = files
+        local t = fixture({ fs = fs }); t.player(0)
+        return t, fs
+    end
+    local t, fs = open({ [PATH] = OLD, [BAK] = OLD })
+    assert(t.core.placesUpdate(0, 2, nil, {}))
+    eq(fs.files[PATH], OLD, "沒有自訂：版本 1 讀進來再寫出去逐位元不變"); eq(fs.files[V1], nil, "沒升級不另存")
+    assert(t.core.placesUpdate(0, 1, "Farm", STYLE))
+    eq(fs.files[PATH], NEW, "有自訂才寫版本 2"); eq(fs.files[BAK], NEW, "備份同內容")
+    eq(fs.files[V1], OLD, "升級前先留版本 1 的主檔")
+    local back = fixture({ fs = fs }); back.player(0)
+    local p = back.core.placesState(0).places
+    eq(p[1].icon, STYLE.icon, "載回圖標"); eq(p[1].color, "38BDF8", "載回顏色"); eq(p[1].size, 150, "載回大小")
+    eq(p[1].label, "Farm", "載回名稱"); eq(p[2].icon or p[2].color or p[2].size, nil, "另一筆仍是預設")
+    fs.files[V1] = "keep"
+    assert(back.core.placesSetHome(0, 1)); assert(back.core.placesUpdate(0, 1, "Barn"))
+    eq(back.core.placesState(0).places[1].size, 150, "只改名稱、設為家都不動樣式")
+    eq(fs.files[V1], "keep", "已經是版本 2 就不再另存")
+    assert(back.core.placesUpdate(0, 1, "Farm", {}))
+    eq(fs.files[PATH], (OLD:gsub("\t3\t2\n", "\t3\t1\n", 1):gsub("^MMPLACES\t1\t3\t2", "MMPLACES\t1\t3\t1")),
+        "全部清成預設就回到版本 1")
+    local again = fs.files[PATH]
+    assert(back.core.placesUpdate(0, 1, "Farm", STYLE))
+    eq(fs.files[V1], again, "再升級一次就更新那份")
+
+    t, fs = open({ [PATH] = OLD, [BAK] = OLD })
+    fs.noOutput = V1
+    local ok, why = t.core.placesUpdate(0, 1, "Farm", STYLE)
+    eq(ok, false, "版本 1 另存不成就不寫"); eq(why, "failed", "回報存檔失敗")
+    eq(fs.files[PATH], OLD, "主檔沒動"); eq(fs.files[BAK], OLD, "備份沒動")
+    eq(t.core.placesState(0).places[1].icon, nil, "清單也沒變"); eq(t.core.placesError(0), nil, "收藏照常能用")
+    fs.noOutput = nil
+    eq((t.core.placesUpdate(0, 1, "Farm", STYLE)), true, "存得下時再存就成功")
+
+    t, fs = open({})
+    assert(t.core.placesAdd(0, 1, 2, "New", { size = 200 }))
+    eq(fs.files[PATH], "MMPLACES\t2\t2\t\n1\t1\t2\tNew\t\t\t200\nEND\t1", "第一筆就自訂：直接寫版本 2")
+    eq(fs.files[V1], nil, "沒有舊檔可留")
+    for _, bad in ipairs({ { icon = "house" }, { icon = "ui:" }, { icon = "sym:" .. string.rep("x", 200) },
+        { color = "38BDF" }, { color = "38BDFG" }, { size = 49 }, { size = 301 }, { size = 120.5 }, { size = "100" } }) do
+        eq(select(2, t.core.placesAdd(0, 1, 1, nil, bad)), "badargs", "壞樣式不收（新增）")
+        eq(select(2, t.core.placesUpdate(0, 1, nil, bad)), "badargs", "壞樣式不收（編輯）")
+    end
+    for _, cols in ipairs({ "\t38BDF\t", "\tGGGGGG\t", "\t\t49", "\t\t301", "\t\t120.5", "\t\tbig", "house\t\t", "foo:bar\t\t",
+        "\t", "\t\t\t" }) do
+        local text = "MMPLACES\t2\t3\t\n1\t10\t20\tFarm\t" .. cols .. "\n2\t30\t40\tOk\t\t\t\nEND\t2"
+        t, fs = open({ [PATH] = text })
+        eq(t.core.placesError(0), "damaged", "任何一筆的樣式壞掉就整份拒收: " .. cols)
+        eq(t.core.placesState(0).count, 0, "不偷偷留下好的那幾筆"); eq(fs.files[PATH], text, "原檔不動")
+    end
+end
+
+-- 自訂的畫法：貼圖、顏色、大小；圖不見了或還沒載好先畫預設圖釘，檔裡的 id 留著；裁邊與右鍵命中照每筆的大小
+do
+    local symbols, icons = {}, { house = "icon:house", pin = "icon:pin" }
+    MapSymbolDefinitions = { getInstance = function()
+        return { getSymbolById = function(_, id)
+            return symbols[id] and { getTexturePath = function() return symbols[id] end }
+        end }
+    end }
+    local function open(fs)
+        local t = fixture({ fs = fs }); t.player(0)
+        t.core.Skin = { iconTexture = function(key) return icons[key] end }
+        return t
+    end
+    local function draw(t)
+        local s = { playerNum = 0, width = 1000, height = 400, glyphs = {},
+            mapAPI = { worldToUIX = function(_, x) return x end, worldToUIY = function(_, _, y) return y end } }
+        function s:drawRect() end
+        function s:drawText() end
+        function s:drawTextZoomed() end
+        t.core.drawPlaces(s)
+        return s, s.glyphs
+    end
+    local t = open()
+    assert(t.core.placesAdd(0, 100, 100, "Plain"))
+    assert(t.core.placesAdd(0, 200, 100, "Gone", { icon = "sym:Gone" }))
+    assert(t.core.placesAdd(0, 300, 100, "Gas", { icon = "poi:gas", color = "FF0080" }))
+    assert(t.core.placesAdd(0, 400, 100, "Late", { icon = "ui:markerStar", size = 200 }))
+    assert(t.core.placesSetHome(0, assert(t.core.placesAdd(0, 500, 100, "Home", { color = "0000FF" }))))
+    local _, g = draw(t)
+    eq(g[1].tex, "icon:pin", "沒自訂＝圖釘"); eq(g[1].g, 0.9, "沒自訂＝原本的黃色")
+    eq(g[2].tex, "icon:pin", "符號不見了畫圖釘"); eq(t.core.placesState(0).places[2].icon, "sym:Gone", "id 留著")
+    eq(g[3].tex, "media/ui/poi_icons/poi_gas.png", "資源點圖標")
+    eq(g[3].r, 1, "自訂顏色 r"); eq(g[3].g, 0, "自訂顏色 g"); eq(g[3].b, 128 / 255, "自訂顏色 b")
+    eq(g[4].tex, "icon:pin", "貼圖還沒好先畫圖釘"); eq(g[4].size, 32, "200%＝兩倍邊長")
+    eq(g[5].tex, "icon:house", "家只換顏色仍是房子"); eq(g[5].r, 0, "家的自訂顏色"); eq(g[5].b, 1, "家的自訂顏色")
+    icons.markerStar = "icon:star"
+    _, g = draw(t)
+    eq(g[4].tex, "icon:star", "貼圖好了就補上（收藏沒有變動也一樣）")
+    symbols.Gone = "media/ui/gone.png"
+    _, g = draw(open(t.fs))
+    eq(g[2].tex, "media/ui/gone.png", "提供符號的 MOD 裝回來就恢復")
+
+    -- 300%＝48px：命中框 24px 內、離邊界不到 24px 就不畫也點不到；預設大小在同一個位置照畫照點
+    local big = open()
+    local id = assert(big.core.placesAdd(0, 20, 100, "Edge"))
+    local mid = assert(big.core.placesAdd(0, 500, 200, "Big", { size = 300 }))
+    local function hit(s, x, y)
+        local p = big.core.placeAt(s, x, y)
+        return p and p.id
+    end
+    local s, glyphs = draw(big)
+    eq(#glyphs, 2, "都畫得出來"); eq(glyphs[2].size, 48, "300%＝48px"); eq(glyphs[2].x, 476, "放大仍置中")
+    eq(hit(s, 523, 177), mid, "放大後的圖示角落點得到"); eq(hit(s, 525, 200), nil, "圖示外點不到")
+    eq(hit(s, 20, 100), id, "預設大小靠邊點得到")
+    assert(big.core.placesUpdate(0, id, "Edge", { size = 300 }))
+    s, glyphs = draw(big)
+    eq(#glyphs, 1, "放大後超出邊界就不畫"); eq(hit(s, 20, 100), nil, "沒畫出來的點不到")
+    MapSymbolDefinitions = nil
+end
+
+-- 編輯視窗的交接（Core.openPlaceEditor 的 spec）：初始樣式＝呼叫端圖標＞「新收藏也用這個樣式」＞內建；
+-- 存檔只留和預設不同的欄；開關寫進或清掉 ModOptions 的 PlaceStyle，收藏沒存成就不動它。
+do
+    local value, saves = "", 0
+    PZAPI = { ModOptions = { save = function() saves = saves + 1 end } }
+    local t = fixture(); t.player(0)
+    local spec, opens
+    t.core.openPlaceEditor = function(_, s) spec, opens = s, true; return true end
+    local option = { getValue = function() return value end, setValue = function(_, v) value = v end }
+    t.core.modOptions = { getOption = function(_, id) return id == "PlaceStyle" and option or nil end }
+    local function style(why, icon, color, size)
+        eq(spec.style.icon, icon, why .. "：圖標"); eq(spec.style.color, color, why .. "：顏色")
+        eq(spec.style.size, size, why .. "：大小")
+    end
+    t.core.placesPromptAdd(0, 5, 6, "Shop")
+    style("內建", "ui:pin", "FFE68C", 100)
+    eq(spec.adding, true, "新增"); eq(spec.label, "Shop", "預填名稱"); eq(spec.blank, "5, 6", "留空顯示的字")
+    eq(spec.asDefault, false, "沒有記過樣式：開關沒勾")
+    t.core.placesPromptAdd(0, 5, 6, nil, "poi:gas")
+    style("呼叫端給圖標", "poi:gas", "FFE68C", 100)
+    value = "150,38BDF8,ui:skull"
+    t.core.placesPromptAdd(0, 5, 6)
+    style("記過的樣式", "ui:skull", "38BDF8", 150); eq(spec.asDefault, true, "開關勾著")
+    t.core.placesPromptAdd(0, 5, 6, nil, "poi:gas")
+    style("呼叫端的圖標蓋過記過的", "poi:gas", "38BDF8", 150); eq(spec.asDefault, false, "和記過的不同：沒勾")
+    for _, bad in ipairs({ "junk", "150,38BDF8,skull", "999,38BDF8,ui:skull", "150,38BDF,ui:skull", ",," }) do
+        value = bad
+        t.core.placesPromptAdd(0, 5, 6)
+        style("壞掉的設定當作沒有 " .. bad, "ui:pin", "FFE68C", 100)
+    end
+
+    value = ""
+    t.core.placesPromptAdd(0, 5, 6)
+    eq((spec.save("Mine", { icon = "ui:pin", color = "38BDF8", size = 100 }, true)), true, "存成")
+    local p = t.core.placesState(0).places[1]
+    eq(p.label, "Mine", "名稱"); eq(p.color, "38BDF8", "自訂的欄"); eq(p.icon or p.size, nil, "等於預設的欄不存")
+    eq(value, "100,38BDF8,ui:pin", "記成新收藏的樣式"); eq(saves, 1, "設定存檔一次")
+    t.core.placesEdit(0, p.id)
+    style("編輯帶目前樣式", "ui:pin", "38BDF8", 100); eq(spec.asDefault, true, "就是記過的那個樣式")
+    eq(spec.adding, nil, "編輯"); eq(spec.home, false, "不是家")
+    assert(spec.save("Mine", { icon = "ui:lock", color = "FFE68C", size = 100 }))
+    eq(value, "100,38BDF8,ui:pin", "沒動開關就不改設定"); eq(saves, 1, "也不重存")
+    assert(t.core.placesSetHome(0, p.id))
+    t.core.placesEdit(0, p.id)
+    eq(spec.home, true, "家"); eq(spec.defaults.icon, "ui:house", "家的預設圖標"); eq(spec.defaults.color, "FFFFFF", "家的預設顏色")
+    eq(spec.blank, "UI_MinidoracatMiniMap_PlaceHome", "家留空顯示「家」")
+    assert(spec.save(nil, spec.defaults, false))
+    p = t.core.placesState(0).places[1]
+    eq(p.icon or p.color or p.size or p.label, nil, "家用預設樣式＝不存"); eq(value, "", "關掉開關＝清掉")
+    -- 沒存成：設定不動、說明原因
+    t.fs.lossy = true
+    local ok, why = spec.save("X", { icon = "ui:lock", color = "FFFFFF", size = 100 }, true)
+    eq(ok, false, "寫不進去"); eq(why, "failed", "原因"); eq(value, "", "收藏沒存成就不改設定")
+    t.fs.lossy = false
+    assert(t.core.placesRemove(0, p.id))
+    local said = #t.log.messages
+    ok, why = spec.save("X", spec.style)
+    eq(ok, false, "開著的期間被刪"); eq(why, "gone", "原因"); eq(#t.log.messages, said + 1, "有提示")
+    eq(t.core.placesState(0).count, 0, "不寫入")
+    -- 已經不在的收藏不開視窗；主檔還沒有 PlaceStyle 這個設定時照樣能存
+    opens = nil
+    t.core.placesEdit(0, p.id)
+    eq(opens, nil, "不在的收藏不開視窗"); eq(#t.log.messages, said + 2, "直接提示")
+    t.core.modOptions = { getOption = function() return nil end }
+    t.core.placesPromptAdd(0, 5, 6)
+    eq((spec.save("Y", spec.style, true)), true, "沒有這個設定也能存")
+    -- 退回原版命名框：呼叫端的圖標照樣帶進去
+    t.core.openPlaceEditor = function() return false end
+    t.core.placesPromptAdd(0, 7, 7, "Gas", "poi:gas")
+    t.log.dialogs[1]:press("OK", "Gas")
+    eq(t.core.placesState(0).places[2].icon, "poi:gas", "命名框存檔也帶圖標")
+    PZAPI = nil
 end
 
 -- 清爽模式的收藏（_Clean.lua Core.cleanMask：只有開著的角落小地圖回表，這裡由元件 clean 欄位扮演）：

@@ -90,7 +90,9 @@ function Panel:drawText(s, x, y) drawn.text[#drawn.text + 1] = { s = s, x = x, y
 function Panel:drawTextZoomed(s, x, y, z) drawn.text[#drawn.text + 1] = { s = s, x = x, y = y, zoom = z } end
 
 local createCalls = 0
-local Core = { ready = true }
+-- 狀態與文字的順序用 _ClearedUI.lua 的真表（圖例照它由上往下列）
+local Core = { ready = true, CLEARED_STATES = assert(load("return " .. assert(read(CLIENT
+    .. "MinidoracatMiniMap_ClearedUI.lua"):match("Core%.CLEARED_STATES = (%b{})"), "找不到 CLEARED_STATES")))() }
 Core.poiLegend = function() return legendData end
 Core.drawBasementBadge = function() drawn.badges = drawn.badges + 1 end
 assert(load(slice(mainSource, "map-text"), "=map-text", "t", setmetatable({ Core = Core,
@@ -236,10 +238,45 @@ map._minidoracatMarkSeen = { false, false, false, false }
 badges = {}
 frame()
 check(panel.height == h0 and #badges == 0, "B9 畫面上沒有角標：不列")
-map._minidoracatMarkSeen, Core.clearedBadge = nil, nil
+
+-- B10 房子上色（_Tint.lua）：五種顏色各列一個色塊；去過與翻過一部分靠顏色分，已清空那幾種再疊角標
+local swatches = {}
+Core.tintShown = function(m) return m == map end
+Core.tintSwatch = function(_, code, x, y, w, h) swatches[#swatches + 1] = { code = code, x = x, y = y, w = w, h = h } end
+map._minidoracatTint = { seen = { true, true, true, true, true } }
+badges = {}
+frame()
+local codes = ""
+for _, s in ipairs(swatches) do codes = codes .. s.code end
+check(codes == "15234", "B10 五種狀態依序列出（去過、翻過一部分、已清空、隊友已清空、已刷新；得 " .. codes .. "）")
+check(#badges == 3 and badges[1] == 2 and badges[2] == 3 and badges[3] == 4, "B10 有顏色時去過與翻過一部分不疊白點")
+for i = 2, #swatches do check(swatches[i].y > swatches[i - 1].y, "B10 一列一個") end
+check(drawn.text[1].s == "UI_MinidoracatMiniMap_SecPOI", "B10 有資源點類別時標題不變")
+local five = panel.height
+map._minidoracatTint.seen = { true }
+swatches = {}
+frame()
+check(#swatches == 1 and swatches[1].code == 1 and panel.height < five, "B10 只列畫面上有的顏色")
+
+-- B11 資源點關掉、只剩房子上色：圖例照樣出現，標題換成房子上色；兩者都沒有才收起
+opts.WMPoiIcons = false
+swatches = {}
+frame()
+check(panel.height > 0 and #swatches == 1 and #drawn.tex == 0
+    and drawn.text[1].s == "UI_MinidoracatMiniMap_SecTint", "B11 只有上色時仍有圖例，標題是房子上色")
+map._minidoracatTint.seen = {}
+frame()
+check(panel.height == 0, "B11 畫面上沒有上色的房子：收起")
+Core.tintShown = function() return false end
+map._minidoracatTint.seen, map._minidoracatMarkSeen = { true, true }, { true, true, false, false }
+frame()
+check(panel.height == 0, "B11 上色與資源點都關掉：收起")
+opts.WMPoiIcons = nil
+map._minidoracatMarkSeen, map._minidoracatTint = nil, nil
+Core.clearedBadge, Core.tintShown, Core.tintSwatch = nil, nil, nil
 
 if failures > 0 then
     print(("map legend: %d check(s) failed"):format(failures))
     os.exit(1)
 end
-print("map legend: layout A1-A7 + panel mount/visibility/position/content B1-B9 cases passed")
+print("map legend: layout A1-A7 + panel mount/visibility/position/content B1-B11 cases passed")

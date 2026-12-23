@@ -1,8 +1,8 @@
 -- MinidoracatMiniMap_WorldMapNav.lua
 -- 本檔範圍：世界地圖（M）的導航與座標整合——(1) 底部置中玩家座標列（ShowPlayerCoords
 -- 同一開關管小地圖與世界地圖）；(2) 右鍵選單（內容與小地圖共用 Core.mapMenuFill，_Nav.lua）；
--- (3) 導航旗標/邊緣箭頭同步畫在世界地圖上（WM-1 早退期間小地圖加繪整段
--- 停用，世界地圖側自繪補位）。
+-- (3) 導航旗標/邊緣箭頭同步畫在世界地圖上（世界地圖蓋住小地圖時小地圖整張
+-- 不畫，主檔 Core.hideCoveredMap；世界地圖側自繪補位）。
 -- 繪製與導航狀態全部共用主檔實作（Core.drawNavTargets/drawPlayerCoords/nav*），
 -- 兩表面相容依據：ISWorldMap.lua:268 與 ISMiniMap.lua:192 同走 getAPIv3()，
 -- 共用函式只依賴 mapAPI/width/height/playerNum 與 ISUIElement 繪製方法（主檔
@@ -304,6 +304,7 @@ if ISWorldMap and ISWorldMap.prerender then
             self._minidoracatWMFacingErrLogged = true
             print("[MinidoracatMiniMap] worldmap facing draw failed: " .. tostring(err))
         end
+        Core.drawZonePass(self, "drawIconTip", "_minidoracatWMIconTipErrLogged")
         -- 手把準星下方 A 鍵提示：只在手把焦點在地圖上且原版 A 的三種情況都不成立時畫
         ok, err = pcall(Core.drawWorldMapPadHint, self)
         if not ok and not self._minidoracatWMPadHintErrLogged then

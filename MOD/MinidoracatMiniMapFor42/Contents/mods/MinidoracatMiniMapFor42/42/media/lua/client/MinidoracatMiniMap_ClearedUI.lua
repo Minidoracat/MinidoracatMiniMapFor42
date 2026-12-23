@@ -1,19 +1,27 @@
--- MinidoracatMiniMap_ClearedUI.lua — 資源點「去過／已清空」的介面：角標、停留提示、地圖右鍵、世界右鍵、搜尋用的狀態字
--- 資料在 _Cleared.lua（Core.Cleared）。地圖代碼：1 去過、2 已清空、3 隊友已清空、4 已刷新。
+-- MinidoracatMiniMap_ClearedUI.lua — 建築「去過／已清空」的介面：角標、停留提示、地圖右鍵、世界右鍵、搜尋用的狀態字
+-- 資料在 _Cleared.lua（Core.Cleared）。代碼：1 去過、2 已清空、3 隊友已清空、4 已刷新、5 翻過一部分（CL.state）；
+-- 房子的顏色在 _Tint.lua。
 -- 角標是預先產生的小貼圖（scripts/make_cleared_badges.py；白色形狀＋深色描邊，繪製時染色）：
--- 去過＝白點、已清空＝白勾（隊友青勾）、已刷新＝綠三角，畫在圖標左上（右下是地下室角標）。
+-- 去過與翻過一部分＝白點、已清空＝白勾（隊友青勾）、已刷新＝綠三角，畫在圖標左上（右下是地下室角標）。
 local Core = MinidoracatMiniMapCore
 if not (Core and Core.ready and Core.Cleared) or Core.clearedTip then return end
 local CL = Core.Cleared
 
 local UI = {
     TEX = { "media/ui/minimap_badge_visited.png", "media/ui/minimap_badge_cleared.png",
-        "media/ui/minimap_badge_cleared.png", "media/ui/minimap_badge_refreshed.png" },
-    COLOR = { { 1, 1, 1 }, { 1, 1, 1 }, { 0.35, 0.9, 1 }, { 0.4, 0.95, 0.45 } },
+        "media/ui/minimap_badge_cleared.png", "media/ui/minimap_badge_refreshed.png",
+        "media/ui/minimap_badge_visited.png" },
+    COLOR = { { 1, 1, 1 }, { 1, 1, 1 }, { 0.35, 0.9, 1 }, { 0.4, 0.95, 0.45 }, { 1, 1, 1 } },
     tex = {},
     NAME_MAX = 40,
 }
 CL.UI = UI
+-- 五種狀態的代碼與名稱（世界地圖圖例、設定頁預覽），照玩家會遇到的先後排
+Core.CLEARED_STATES = {
+    { 1, "UI_MinidoracatMiniMap_ClearedLegendVisited" }, { 5, "UI_MinidoracatMiniMap_ClearedLegendPart" },
+    { 2, "UI_MinidoracatMiniMap_ClearedLegendCleared" }, { 3, "UI_MinidoracatMiniMap_ClearedLegendTeam" },
+    { 4, "UI_MinidoracatMiniMap_ClearedLegendRefreshed" },
+}
 -- 搜尋結果切成「顯示已清空」時，已清空那一列的圓點變灰（_Search.lua）
 Core.CLEARED_DOT = { r = 0.5, g = 0.5, b = 0.5 }
 
@@ -54,18 +62,19 @@ function UI.progress(text, s, n)
     return getText("UI_MinidoracatMiniMap_ClearedTipProgressN", text, string.format("%d", s))
 end
 
--- 狀態那一段（不含名稱）：提示與搜尋共用。回 text 或 nil
+-- 狀態那一段（不含名稱）：提示與搜尋共用，先後同 CL.state（文字和顏色講同一件事）。回 text 或 nil
 function UI.stateText(own, team)
-    if own and own.ch > 0 then
+    local code = CL.state(own, team)
+    if code == 2 then
         return UI.progress(getText("UI_MinidoracatMiniMap_ClearedStateCleared",
             getText(own.cs == "a" and "UI_MinidoracatMiniMap_ClearedByAuto" or "UI_MinidoracatMiniMap_ClearedByManual"),
             UI.ago(own.ch)), own.s, own.n)
     end
-    if team and team.m.ch > 0 then
+    if code == 3 then
         return getText("UI_MinidoracatMiniMap_ClearedStateTeam", team.a, UI.ago(team.m.ch))
     end
     local text
-    if own and own.rh > 0 then
+    if code == 4 then
         text = getText("UI_MinidoracatMiniMap_ClearedStateRefreshed", UI.ago(own.rh))
     elseif own and own.vh > 0 then
         text = UI.progress(getText("UI_MinidoracatMiniMap_ClearedStateVisited", UI.ago(own.vh)), own.s, own.n)
@@ -78,11 +87,43 @@ function UI.stateText(own, team)
     return text
 end
 
+-- (x, y) 那一格所在的建築（地面層的房間索引，IsoMetaGrid.java:258）；院子、空地、玩家自己蓋的回 nil。
+-- 兩個參數的 getBuildingAt 用外框找，點草地也會中，不用
+function UI.defAt(x, y)
+    local def = getWorld():getMetaGrid():getBuildingAt(math.floor(x), math.floor(y), 0)
+    if def and not def:isUserDefined() then return def end
+    return nil
+end
+
+-- 資源點建築的名稱（類別名，多類時用「/」接）；一般房子回 nil
+function UI.defName(def)
+    local cats = def and CL.isPoi(def) and MinidoracatMiniMapResourceAPI.buildingCategories(def)
+    if not cats then return nil end
+    local order = MinidoracatMiniMapPOICategories and MinidoracatMiniMapPOICategories.ORDER
+    local name
+    for i = 1, order and #order or 0 do
+        if cats[order[i]] then
+            name = name and (name .. " / " .. UI.catName(order[i])) or UI.catName(order[i])
+        end
+    end
+    return name
+end
+
+-- 房子上色的停留提示（_Tint.lua）：m＝指標下那棟的標記，(x, y)＝指標的世界座標，fr＝Core.zoneFrame（太遠的隊友資料
+-- 不說，CL.beyond）。指標在外框裡沒有房間的地方時用外框中心再找一次名稱
+function UI.markText(pn, m, x, y, fr)
+    local own, team = CL.lookup(pn, m, fr)
+    local st = UI.stateText(own, team)
+    if not st then return nil end
+    local name = not m.home and (UI.defName(UI.defAt(x, y)) or UI.defName(UI.defAt(m.x + m.w / 2, m.y + m.h / 2)))
+    return getText("UI_MinidoracatMiniMap_ClearedTip", name or getText("UI_MinidoracatMiniMap_ClearedHome"), st)
+end
+
 -- 停留提示（_Zones.lua drawZoneIcon，只在指標壓在內建資源點圖標上時）
 Core.clearedTip = function(pn, z, base)
     local box = UI.box(z)
     if not (box and base) then return base end
-    local own, team = CL.lookup(pn, box)
+    local own, team = CL.lookup(pn, box, nil)
     local st = UI.stateText(own, team)
     if not st then return base end
     return getText("UI_MinidoracatMiniMap_ClearedTip", base, st)
@@ -166,25 +207,35 @@ Core.clearedMapMenu = function(context, pn, z)
     local r = z.iconRect or (z.rects and z.rects[1])
     if r and Core.placesPromptAdd then
         sub:addOption(getText("UI_MinidoracatMiniMap_PlaceAdd"), pn, Core.placesPromptAdd,
-            math.floor((r.x1 + r.x2) / 2) + 0.5, math.floor((r.y1 + r.y2) / 2) + 0.5, name)
+            math.floor((r.x1 + r.x2) / 2) + 0.5, math.floor((r.y1 + r.y2) / 2) + 0.5, name, "poi:" .. z.category)
     end
 end
 
--- 世界右鍵（_Places.lua onFillWorld）：點到的那格在資源點建築裡才列
+-- 選單上怎麼稱呼這棟：「資源點：名稱」或「這棟房子」
+function UI.houseTitle(def)
+    local name = UI.defName(def)
+    return name and UI.title(name) or getText("UI_MinidoracatMiniMap_ClearedMenuHere")
+end
+
+-- 地圖右鍵、沒點在圖標上（_Nav.lua Core.mapMenuFill）：游標下那棟的外框與稱呼，只在這張地圖有替房子上色時回。
+-- 點在外框裡沒有房間的地方（院子、只有地下室）改找蓋到這一點的標記；外框一樣時也認標記：上了色的可能是另一本的那筆
+-- （從地下酒吧的圖標標的），選單要對著看得到的那筆做。伺服器限制資源點顯示距離時，太遠又沒去過的資源點只叫「這棟房子」
+Core.clearedBuildingAt = function(pn, inner, wx, wy)
+    if not (Core.tintShown and Core.tintShown(inner)) then return nil, nil end
+    local def, fr = UI.defAt(wx, wy), Core.zoneFrame(inner)
+    local box, m, C = def and CL.defBox(def), CL.at(pn, wx, wy, fr), CL.codec()
+    if m and (not box or C.key(m) == C.key(box)) then box = m end
+    if not box then return nil, nil end
+    local _, mine = CL.code(pn, box)
+    return box, UI.houseTitle((mine or not CL.beyond(fr, box)) and def or nil)
+end
+
+-- 世界右鍵（_Places.lua onFillWorld）：點到的那格在房子裡才列（玩家自己蓋的不記）
 Core.clearedWorldMenu = function(pn, context, x, y, z)
     local cell = getCell()
     local sq = cell and cell:getGridSquare(math.floor(x), math.floor(y), z)
     local def = sq and sq:getBuildingDef()
-    if not (def and CL.isPoi(def)) then return end
-    local API = MinidoracatMiniMapResourceAPI
-    local cats = API and API.buildingCategories(def)
-    local order = MinidoracatMiniMapPOICategories and MinidoracatMiniMapPOICategories.ORDER
-    local name
-    for i = 1, order and #order or 0 do
-        if cats and cats[order[i]] then
-            name = name and (name .. " / " .. UI.catName(order[i])) or UI.catName(order[i])
-        end
+    if def and not def:isUserDefined() then
+        Core.clearedMenuFill(Core.mapSubMenu(context, nil, UI.houseTitle(def)) or context, pn, CL.defBox(def))
     end
-    local sub = Core.mapSubMenu(context, nil, UI.title(name or "?")) or context
-    Core.clearedMenuFill(sub, pn, CL.defBox(def))
 end

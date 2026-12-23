@@ -2,6 +2,8 @@
 # python scripts/verify_mod.py --rebase-args。不要為了讓新的呼叫通過而重跑：少的補 nil 傳齊，
 # 或把選用參數改成 ... 接。只有確定呼叫的是 Java 方法，或最後一個引數的呼叫確定每條路都回夠多個值
 # （key 裡是 ~，後面是那個呼叫的函式名）才加進來。
+# key 的個數後面有 v＝被呼叫的函式有 ...：--rebase-args 不會加這種行，只保留手寫的（確定呼叫的不是
+# 那個函式才寫，另加一行 # 註明是哪個 key 與查證依據）。
 4	client/MinidoracatMiniMap.lua|sandboxGate|2<3
 1	client/MinidoracatMiniMap.lua|toolbarOpenMore|1<2
 3	client/MinidoracatMiniMap_ClearedShare.lua|requestSync|0<1
@@ -21,9 +23,6 @@
 4	client/MinidoracatMiniMap_NavRoute.lua|drawApproach|6<7
 1	client/MinidoracatMiniMap_NavRoute.lua|drawOneRoute|7<9
 1	client/MinidoracatMiniMap_NavRoute.lua|gateEmit|8<9
-1	client/MinidoracatMiniMap_Places.lua|errorText|1<2
-2	client/MinidoracatMiniMap_Places.lua|report|3<4
-1	client/MinidoracatMiniMap_Places.lua|withFloor|2~4|sq:getZ
 1	client/MinidoracatMiniMap_RoadDraw.lua|buildLevels|4<5
 2	client/MinidoracatMiniMap_RoadDraw.lua|newEntry|5<6
 3	client/MinidoracatMiniMap_RoadShare.lua|requestSync|0<1
@@ -53,7 +52,6 @@
 6	client/MinidoracatMiniMap_Search.lua|winMessage|2~4|placesErrorText
 1	client/MinidoracatMiniMap_Search.lua|winMessage|2~4|tripErrorText
 3	client/MinidoracatMiniMap_Search.lua|winMessage|3<4
-5	client/MinidoracatMiniMap_Search.lua|wrapLines|2<3
 1	client/MinidoracatMiniMap_Settings.lua|addButton|3<6
 1	client/MinidoracatMiniMap_Settings.lua|addButton|4~6|getText
 5	client/MinidoracatMiniMap_Settings.lua|addButton|5<6
@@ -62,7 +60,7 @@
 1	client/MinidoracatMiniMap_Settings.lua|addCheckbox|5~6|getText
 1	client/MinidoracatMiniMap_Settings.lua|addCheckbox|5~6|tooltipFor
 16	client/MinidoracatMiniMap_Settings.lua|addNote|2~4|getText
-10	client/MinidoracatMiniMap_Settings.lua|addNote|3<4
+5	client/MinidoracatMiniMap_Settings.lua|addNote|3<4
 1	client/MinidoracatMiniMap_Settings.lua|addPreview|3<4
 1	client/MinidoracatMiniMap_Settings.lua|addSliderRow|6<8
 4	client/MinidoracatMiniMap_Settings.lua|addonRead|2<3
@@ -76,12 +74,10 @@
 3	client/MinidoracatMiniMap_Settings.lua|textLine|5<7
 3	client/MinidoracatMiniMap_Settings.lua|textLine|5~7|getText
 3	client/MinidoracatMiniMap_SketchShare.lua|requestSync|0<1
-6	client/MinidoracatMiniMap_SketchTool.lua|add|2<3
 1	client/MinidoracatMiniMap_SketchTool.lua|add|2<4
 1	client/MinidoracatMiniMap_SketchTool.lua|add|3<4
 1	client/MinidoracatMiniMap_SketchTool.lua|extend|1~2|self:center
 1	client/MinidoracatMiniMap_StreetRepairs.lua|validIndexList|2<3
-3	client/MinidoracatMiniMap_WorldPanel.lua|addRow|4<6
 2	server/MinidoracatMiniMapClearedShare.lua|author|1<2
 3	server/MinidoracatMiniMapClearedShare.lua|mergedWires|1<2
 2	server/MinidoracatMiniMapRoadShare.lua|reply|1<2

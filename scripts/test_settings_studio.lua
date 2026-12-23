@@ -108,7 +108,7 @@ local function bodyAlpha(w)
 end
 check(win.opaque == true, "B2b window asks the framework for an opaque body (opts.opaque)")
 checkEq(bodyAlpha(win), 1, "B2b window body is drawn at alpha 1")
-checkEq(table.concat(s.sections, ","), "base,places,roads,sketch,poicat,parking,pumps,zombie,animals,vehicles,safehouse,window,clean,perf",
+checkEq(table.concat(s.sections, ","), "base,places,roads,sketch,poicat,tint,parking,pumps,zombie,animals,vehicles,safehouse,window,clean,perf",
     "B3 built-in categories in fixed order without addons")
 do
     local headers, items = {}, {}
@@ -123,12 +123,12 @@ do
         icons[#icons + 1] = row.id .. "=" .. tostring(type(row.icon) == "table" and row.icon.path or row.icon)
     end
     checkEq(table.concat(icons, ","), "base=layers,places=markerFlag,roads=media/ui/minimap_road.png,sketch=Item_Pen,poicat=pin,"
-        .. "parking=carSedan,pumps=media/ui/poi_icons/color/poi_pump.png,zombie=skull,animals=pawprint,vehicles=steeringwheel,"
+        .. "tint=clipboardCheck,parking=carSedan,pumps=media/ui/poi_icons/color/poi_pump.png,zombie=skull,animals=pawprint,vehicles=steeringwheel,"
         .. "safehouse=house,window=sliders,clean=media/ui/minimap_clean.png,perf=chart",
         "B5 nav icons per category")
     local switches = {}
     for _, row in ipairs(items) do if row.switch then switches[#switches + 1] = row.id end end
-    checkEq(table.concat(switches, ","), "roads,sketch,poicat,parking,pumps,zombie,animals,vehicles,safehouse", "B6 master switches in nav")
+    checkEq(table.concat(switches, ","), "roads,sketch,poicat,tint,parking,pumps,zombie,animals,vehicles,safehouse", "B6 master switches in nav")
 end
 s.selectSection("parking") -- 只有母開關＋判定說明的分類也要建得出來（不拋錯）
 s.selectSection("pumps")
@@ -313,7 +313,9 @@ do
     local expect = {
         base = { "MapImagery", "PlaceNames", "StreetNames", "TextAnnotations", "ChunkGrid", "ChunkGridLabels",
             "Isometric", "Symbols", "MapTextScale" },
-        places = { "Players", "Places", "NavRoute", "KeepFinishedTrip", "GameContextMenu", "MarkerIconSize" },
+        places = { "Players", "Places", "NavRoute", "KeepFinishedTrip", "GameContextMenu", "MarkerIconSize",
+            "NewSymbolScale", "NewNoteScale" },
+        tint = { "TintOnMini", "TintOnWorld", "TintClearedColor" },
         poicat = { "PoiBlocks", "PoiWholeBuilding", "PoiColorIcons", "Cat:military", "PoiIconSize", "PoiIconAlpha",
             "ClientPoiDisplayDistance" },
         zombie = { "ZombieDots", "WMZombieDots", "ZombieIntensity", "NpcDotTint", "ZombieDotColor", "ZombieDotMax",
@@ -502,7 +504,7 @@ do
         return n
     end
     -- roads：這個殼沒有 _RoadDraw（Core.drawRoadsPreview 缺）＝預覽留空、不能拋錯
-    for _, id in ipairs({ "places", "roads", "poicat", "zombie", "animals", "vehicles", "safehouse" }) do
+    for _, id in ipairs({ "places", "roads", "poicat", "tint", "zombie", "animals", "vehicles", "safehouse" }) do
         local pv = previewOf(id)
         check(pv ~= nil, "J1 " .. id .. " has a preview")
         check(pv and not pv._failed, "J1 " .. id .. " preview draws without error")
@@ -510,6 +512,25 @@ do
     for _, id in ipairs({ "base", "window", "clean", "perf" }) do
         check(previewOf(id) == nil, "J2 no preview on " .. id)
     end
+    -- 房子上色：單機列四種狀態（隊友的不列），色塊和地圖同色、跟著「翻完的顏色」換；說明列寫明去哪裡改門檻
+    local function swatches(pv)
+        local t = {}
+        for _, d in ipairs(pv.draws) do
+            if d.kind == "rect" and d[5] == 0.85 then t[#t + 1] = string.format("%.0f,%.0f,%.0f", d[6] * 255, d[7] * 255, d[8] * 255) end
+        end
+        return table.concat(t, " ")
+    end
+    local pt = previewOf("tint")
+    checkEq(swatches(pt), "255,238,120 255,140,25 60,200,90 190,110,255", "J2b tint preview: one swatch per state in single player")
+    for _, key in ipairs({ "Visited", "Part", "Cleared", "Refreshed" }) do
+        check(count(pt, "text", function(d) return d[1] == T("UI_MinidoracatMiniMap_ClearedLegend" .. key) end) == 1,
+            "J2b tint preview names the state " .. key)
+    end
+    check(textShown(env, T("UI_MinidoracatMiniMap_TintHow")), "J2b tint category explains where the rules are set")
+    env.byKey("TintClearedColor"):setSelected(2)
+    env.frame()
+    checkEq(swatches(previewOf("tint")), "255,238,120 255,140,25 0,205,175 190,110,255", "J2c teal option recolours the cleared swatch")
+    env.values.TintClearedColor = nil
     env.values.ZombieDotColor = 2
     env.values.ZombieDotSize = 5
     local pv = previewOf("zombie")
@@ -804,7 +825,7 @@ do
     e.zoneCats = { "farm", "loot" }
     e.boot()
     local st = e.open(0)
-    checkEq(table.concat(st.sections, ","), "base,places,roads,sketch,poicat,parking,pumps,zombie,animals,vehicles,safehouse,window,clean,perf,zones,mappack",
+    checkEq(table.concat(st.sections, ","), "base,places,roads,sketch,poicat,tint,parking,pumps,zombie,animals,vehicles,safehouse,window,clean,perf,zones,mappack",
         "N1 zones (order 1) then map packs (order 2) in the add-on group")
     checkEq(navRow(st.nav, "zones").icon, "zone", "N1 zones icon")
     check(navRow(st.nav, "zones").switch ~= nil and navRow(st.nav, "mappack").switch == nil, "N1 zones nav switch = ZoneLayer")
@@ -1093,7 +1114,7 @@ do
     e.Core.remoteListSig = function() return listSig end
     e.Core.remoteShowAllAuthors = function() showAllCalls = showAllCalls + 1 end
     local st = e.open(0)
-    checkEq(table.concat(st.sections, ","), "base,places,remote,roads,sketch,poicat,parking,pumps,zombie,animals,vehicles,safehouse,window,clean,perf",
+    checkEq(table.concat(st.sections, ","), "base,places,remote,roads,sketch,poicat,tint,parking,pumps,zombie,animals,vehicles,safehouse,window,clean,perf",
         "S1 multiplayer lists the category right after players and navigation")
     check(navRow(st.nav, "remote").switch ~= nil, "S2 nav shows the master switch")
     st.selectSection("places")
@@ -1665,7 +1686,7 @@ do
 end
 
 -- ── CM 清爽模式分類（設計稿 minimap-quickmap-1214）：視窗之後、效能之前；啟用＝本座位暫時開關（不落盤）、快捷鍵、
---    空清單提示、收藏點三擇＋八開關、重設；開著時受影響分類寫 CleanMasked，控制項照常可改、不動一般設定 ─────
+--    空清單提示、收藏點三擇＋九開關、重設；開著時受影響分類寫 CleanMasked，控制項照常可改、不動一般設定 ─────
 do
     local e = H.load{}
     local sec = e.Core.cleanSection
@@ -1675,12 +1696,12 @@ do
     local function enableBox() return e.byKey("CleanEnable") end
     -- CM1 視窗與操作組：視窗 → 清爽模式 → 效能；本 MOD 貼圖；沒有導覽開關（暫時開關不是設定值）
     checkEq(table.concat(st.sections, ","),
-        "base,places,roads,sketch,poicat,parking,pumps,zombie,animals,vehicles,safehouse,window,clean,perf",
+        "base,places,roads,sketch,poicat,tint,parking,pumps,zombie,animals,vehicles,safehouse,window,clean,perf",
         "CM1 clean sits between window and perf")
     local row = navRow(st.nav, "clean")
     check(row and type(row.icon) == "table" and row.icon.path == "media/ui/minimap_clean.png" and row.switch == nil,
         "CM1 nav row uses the clean texture and has no switch")
-    -- CM2 頁面：標題 → 啟用 → 快捷鍵 → 小標題 → 收藏點 → 八個開關 → 說明 → 重設
+    -- CM2 頁面：標題 → 啟用 → 快捷鍵 → 小標題 → 收藏點 → 九個開關 → 說明 → 重設
     st.selectSection("clean")
     local order = {}
     for _, el in ipairs(e.studio().controls) do
@@ -1694,12 +1715,12 @@ do
         elseif line and line:gsub("%s", "") == T("UI_MinidoracatMiniMap_CleanNote"):gsub("%s", "") then
             order[#order + 1] = "note" end
     end
-    checkEq(table.concat(order, ","), "enable,key,hide,pins,tick,tick,tick,tick,tick,tick,tick,tick,note,reset",
+    checkEq(table.concat(order, ","), "enable,key,hide,pins,tick,tick,tick,tick,tick,tick,tick,tick,tick,note,reset",
         "CM2 clean page order")
     checkEq(e.byKey("CleanPins"):getSelected(), 1, "CM2 pins default = hide pins and names")
     local defaults = {}
     for _, t in ipairs(sec.ticks) do defaults[#defaults + 1] = t.id .. "=" .. tostring(e.byKey(t.id).checked) end
-    checkEq(table.concat(defaults, ","), "CleanPoi=true,CleanParking=true,CleanPumps=true,CleanSketch=false,"
+    checkEq(table.concat(defaults, ","), "CleanPoi=true,CleanTint=true,CleanParking=true,CleanPumps=true,CleanSketch=false,"
         .. "CleanZones=false,CleanMarkers=false,CleanScan=false,CleanZombie=false", "CM2 tick defaults")
     check(enableBox().checked == false and enableBox()._enabled ~= false, "CM2 enable box off and usable")
     check(not textShown(e, T("UI_MinidoracatMiniMap_CleanEmpty")), "CM2 no empty hint with default list")
@@ -1716,7 +1737,7 @@ do
     for k in pairs(before) do if e.values[k] == nil then changed[#changed + 1] = k end end
     checkEq(table.concat(changed, ","), "", "CM3 seat toggle writes no ModOptions value")
     -- CM4 暫藏中：受影響分類在「顯示在」列下寫 CleanMasked；值不動、控制項可改，改了照常寫
-    local want = { poicat = true, parking = true, pumps = true, places = true }
+    local want = { poicat = true, tint = true, parking = true, pumps = true, places = true }
     for _, id in ipairs(e.studio().sections) do
         st.selectSection(id)
         checkEq(masked(), want[id] == true, "CM4 masked note on " .. id)
@@ -1767,7 +1788,7 @@ do
     enableBox():forceClick()
     e.frame()
     check(e.Core.cleanOn(0), "CM6 seat on again")
-    for _, id in ipairs({ "CleanPoi", "CleanParking", "CleanPumps", "CleanZombie" }) do
+    for _, id in ipairs({ "CleanPoi", "CleanTint", "CleanParking", "CleanPumps", "CleanZombie" }) do
         e.byKey(id):forceClick()
         e.frame()
     end

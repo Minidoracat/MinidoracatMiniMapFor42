@@ -664,6 +664,24 @@ S.handlers.clrTeamUpsert(0, { a = "bob", marks = { tw[1].m } })
 check(CL.team[0].n == 2, "8q 同一棟再送一次是更新不是新增")
 S.handlers.clrTeamRemove(0, { a = "bob", keys = { "7000,7000,16,16" } })
 check(CL.team[0].n == 1 and CL.team[0].list[1].a == "carol", "8r 依外框移除")
+-- 已清空的增減只通知那幾棟（圖標與上色只補那幾棟，不整份重建；2026-12-24）
+do
+    Core.clearedPatches()
+    local icon0 = Core.clearedIconRevision(false)
+    S.handlers.clrTeamUpsert(0, { a = "bob", marks = { wire(mark(7300, 7000, 300)), wire(mark(7400, 7000, 0, 3, 10, 1)) } })
+    local list, n = Core.clearedPatches()
+    check(n == 1 and list[1].x == 7300, "8s 新的已清空：只通知那一棟（翻一部分的不通知）")
+    local rev, data = CL.rev, Core.clearedDataRevision()
+    S.handlers.clrTeamUpsert(0, { a = "bob", marks = { wire(mark(7300, 7000, 300, 5, 5)) } })
+    check(CL.rev == rev and Core.clearedDataRevision() > data, "8t 只有進度變了：不重畫，搜尋照樣讀到新的")
+    S.handlers.clrTeamUpsert(0, { a = "bob", marks = { wire(mark(7300, 7000, 301)) } })
+    list, n = Core.clearedPatches()
+    check(n == 1 and list[1].ch == 301, "8t2 又清空一次：通知那一棟")
+    S.handlers.clrTeamRemove(0, { a = "bob", keys = { "7300,7000,16,16", "7400,7000,16,16" } })
+    list, n = Core.clearedPatches()
+    check(n == 1 and list[1].x == 7300 and CL.team[0].n == 1, "8u 移除：通知原本已清空的那一棟")
+    check(Core.clearedIconRevision(false) == icon0, "8v 都沒有整份重建")
+end
 
 -- 索引壞掉（主檔與備份都壞）：只讀，不把索引重寫成只有新作者
 serverFlag, clientFlag = true, false
@@ -974,6 +992,7 @@ do
     lm.oh, lm.rs = 900, 100
     cs0.store.count = cs0.store.count + 1
     cs0.store.marks[cs0.store.count] = lm
+    cs0.store.cells = nil -- 直接塞進清單：讓格子索引重建（下同）
     local srvm = mark(7700, 7700, 0, 0, 10)
     srvm.rh, srvm.rs = 500, 200
     S.handlers.clrRefreshed(0, { marks = { wire(srvm) } })
@@ -1040,18 +1059,24 @@ do
     S.handlers.clrPutFail(0, { reason = "readonly", cmd = "clrPut" })
     check(S.srvRO[0], "17q clrPutFail readonly 也停")
     quiet()
-    -- N6：隊友只有進度變了不重建圖標，已清空集合有增減才重建
+    -- N6：隊友只有進度變了不重建圖標，已清空的增減、又清空一次（時間變了）才重建
     local r0 = CL.rev
-    CL.lookup(0, { x = 8800, y = 8800, w = 16, h = 16 }) -- 先建好查找索引
+    CL.lookup(0, { x = 8800, y = 8800, w = 16, h = 16 }, nil) -- 先建好查找索引
     S.handlers.clrTeamUpsert(0, { a = "zed", marks = { wire(mark(8800, 8800, 0, 3, 10)) } })
-    local _, tm = CL.lookup(0, { x = 8800, y = 8800, w = 16, h = 16 })
+    local _, tm = CL.lookup(0, { x = 8800, y = 8800, w = 16, h = 16 }, nil)
     check(CL.rev == r0 and tm and tm.m.s == 3, "17r 進度 upsert：不重建圖標，查找照樣讀到")
     S.handlers.clrTeamUpsert(0, { a = "zed", marks = { wire(mark(8800, 8800, 300, 10, 10)) } })
     check(CL.rev == r0 + 1, "17s 已清空 upsert：重建")
+    S.handlers.clrTeamUpsert(0, { a = "zed", marks = { wire(mark(8800, 8800, 300, 11, 11)) } })
+    check(CL.rev == r0 + 1, "17t 已清空、清空時間沒變：不重建")
+    -- 自己這邊在 305 刷新過（紫色）：隊友 310 又清空一次，要馬上變回隊友已清空
+    local own = mark(8800, 8800, 0, 0, 10)
+    own.vh, own.rh = 1, 305
+    check(CL.state(own, CL.findTeam(0, own, nil)) == 4, "17t2 前提：隊友清空在刷新之前＝已刷新")
     S.handlers.clrTeamUpsert(0, { a = "zed", marks = { wire(mark(8800, 8800, 310, 10, 10)) } })
-    check(CL.rev == r0 + 1, "17t 已清空只換時間：不重建")
+    check(CL.rev == r0 + 2 and CL.state(own, CL.findTeam(0, own, nil)) == 3, "17t3 隊友又清空一次：重建、變回隊友已清空")
     S.handlers.clrTeamRemove(0, { a = "zed", keys = { "8800,8800,16,16" } })
-    check(CL.rev == r0 + 2, "17u 移掉已清空：重建")
+    check(CL.rev == r0 + 3, "17u 移掉已清空：重建")
 end
 
 -- 18：序號是毫秒級大數；Kahlua 的 % 先把商轉 int（KahluaThread.java:1064），x % 1 在 2^31 以上不是 0，
@@ -1309,7 +1334,7 @@ end
 -- Q9：隊友或自己的進度變了，搜尋看的資料版本也變
 do
     local r0 = Core.clearedDataRevision()
-    S.teamChanged(false)
+    S.teamChanged({})
     local r1 = Core.clearedDataRevision()
     CL.dirty(CL.slots[0])
     check(r1 > r0 and Core.clearedDataRevision() > r1, "19z Q9 隊友進度、自己的資料變了：搜尋的資料版本前進")
@@ -1321,9 +1346,11 @@ do
     hand.ch, hand.cs = 5, "m"
     cs0.store.count = cs0.store.count + 1
     cs0.store.marks[cs0.store.count] = hand
+    cs0.store.cells = nil
     local rev = CL.rev
-    local def = { getX = function() return 9500 end, getY = function() return 9500 end,
-        getW = function() return 10 end, getH = function() return 10 end }
+    local def = { getIDString = function() return "q6" end, getX = function() return 9500 end,
+        getY = function() return 9500 end, getW = function() return 10 end, getH = function() return 10 end }
+    CL.poiCache.q6 = true
     CL.visit(0, cs0, def)
     check(hand.vh > 0 and CL.rev > rev, "19A Q6 第一次走進手動標過的建築：圖標重建")
 end
@@ -1560,9 +1587,13 @@ do
     hand.ch, hand.cs = 5, "m"
     cs0.store.count = cs0.store.count + 1
     cs0.store.marks[cs0.store.count] = hand
+    cs0.store.cells = nil
     CL.refreshChunk(cs0, 1225, 1225)
     check(hand.ch == 5, "20k Q20 單機：沒走進去過的手動標記遇到新 chunk 不刷新")
-    cs0.store.marks[cs0.store.count] = nil
+    hand.vh = 1
+    CL.refreshChunk(cs0, 1225, 1225)
+    check(hand.ch == 0 and hand.rh > 0, "20k2 走進去過的就刷新")
+    cs0.store.marks[cs0.store.count], cs0.store.cells = nil, nil
     cs0.store.count = cs0.store.count - 1
 end
 

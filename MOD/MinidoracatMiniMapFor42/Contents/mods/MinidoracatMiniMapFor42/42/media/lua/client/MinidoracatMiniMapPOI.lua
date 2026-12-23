@@ -31,7 +31,7 @@
 -- pass 對 alpha==0 早退；zone 一律不帶 border，line pass 只為名稱而跑。
 --
 -- 快取契約（沿主檔 zone provider C2）：providerFn 只回快取參照、絕不重建；快取僅在
--- OnGameStart 首建、以及 OnTick 偵測到開關/類別勾選簽章變動時重建（三時點）。
+-- OnGameStart 首建、以及 OnTickEvenPaused 偵測到開關/類別勾選簽章變動時重建（三時點）。
 
 local MODULE = "MinidoracatMiniMapPOI"
 local OWN_PROVIDER_ID = "MinidoracatMiniMapFor42.POI"
@@ -73,9 +73,9 @@ local Core = MinidoracatMiniMapCore
 --------------------------------------------------------------------------------
 local poiZones = {}   -- 轉好的 zone 陣列（provider 每幀回傳此參照）
 -- 世界地圖圖例（_Legend.lua 讀）：與 poiZones 同一次建置、同一組選項＝圖例列出的類別、
--- 彩色／單色貼圖與地圖上畫的完全一致；OnTick 暫停（單機開世界地圖）時兩者一起停在舊值
+-- 彩色／單色貼圖與地圖上畫的完全一致
 local poiLegend = { count = 0, basement = false }
-local lastSig = nil   -- 上次建置時的開關/類別簽章；OnTick 比對變動才重建
+local lastSig = nil   -- 上次建置時的開關/類別簽章；變動才重建
 -- 房間資料版最近一次建置用的建築清單（buildingsIn 的副本；搜尋讀它，不另外再查一次）
 local roomList, roomCount = nil, 0
 
@@ -200,7 +200,7 @@ end
 local function clearedStart()
     local visitedOnly = getBoolOption("PoiVisitedOnly", false)
     local start = Core.clearedBuildStart
-    return visitedOnly, start ~= nil and start(getBoolOption("PoiVisitMarks", true)) or false
+    return visitedOnly, start ~= nil and start() or false
 end
 
 -- 房間資料版（shared/MinidoracatMiniMapResources.lua 的掃描結果，一筆＝一筆 BuildingDef）：
@@ -470,6 +470,7 @@ end
 -- 背景掃描；掃完那一次簽章從 P 變 R，觸發重建。回傳第二值＝生效的資源版本
 local function currentSig()
     local source = effectiveSource()
+    local visitedOnly = getBoolOption("PoiVisitedOnly", false)
     local ready = "-"
     if source == "rooms" then
         local API = MinidoracatMiniMapResourceAPI
@@ -479,10 +480,9 @@ local function currentSig()
         getBoolOption("PoiBlocks", false) and "1" or "0",
         getBoolOption("PoiColorIcons", false) and "1" or "0",
         getBoolOption("PoiWholeBuilding", true) and "1" or "0",
-        -- 去過／已清空：兩個顯示選項與標記的 revision（新去過、清空、刷新、隊友資料才變；翻過進度不變）
-        getBoolOption("PoiVisitMarks", true) and "1" or "0",
-        getBoolOption("PoiVisitedOnly", false) and "1" or "0",
-        Core.clearedRevision and tostring(Core.clearedRevision()) or "" }
+        -- 去過／已清空：只有一兩棟變了不在這裡（patchMarks 只補那幾筆），「只顯示去過的」時資源點一變就重建
+        visitedOnly and "1" or "0",
+        Core.clearedIconRevision and tostring(Core.clearedIconRevision(visitedOnly)) or "" }
     local order = MinidoracatMiniMapPOICategories and MinidoracatMiniMapPOICategories.ORDER
     if type(order) == "table" then
         for i = 1, #order do
@@ -516,19 +516,39 @@ Events.OnGameStart.Add(function()
     lastSig = sig
 end)
 
+-- 標記變了的那幾棟（_Cleared.lua CL.bump）：只重查外框碰到它的 zone，不重建整份清單
+local function patchMarks(marks, n)
+    Core.clearedBuildStart()
+    for i = 1, #poiZones do
+        local z = poiZones[i]
+        for k = 1, n do
+            local m = marks[k]
+            if m.x < z.bx + z.bw and m.x + m.w > z.bx and m.y < z.by + z.bh and m.y + m.h > z.by then
+                z.mark = Core.clearedZoneMarks(z.bx, z.by, z.bw, z.bh)
+                break
+            end
+        end
+    end
+end
+
 -- 沿 C2：快取重建只在簽章變動時（開關/類別勾選改動經齒輪面板/統一視窗/ESC 選項頁
 -- 任一路徑寫回 ModOptions 後偵測到）。簽章比對 ~250ms 節流（perf 稽核 ZR-5，純
 -- Lua 幀計數零 Java 呼叫）：每 tick 全量重讀 24 個選項的成本主體在比較「前」的
 -- 重建（24 次三層查找＋25 個小配置/幀的 GC churn）；生效延遲 ≤250ms，各 UI 路徑
--- 本就寫回後才被偵測，不可感知。
+-- 本就寫回後才被偵測，不可感知。用 OnTickEvenPaused：單機開世界地圖會把遊戲速度設成 0
+-- （ISWorldMap.lua:1537），OnTick 停著時在地圖上標記或改選項，圖標要關掉地圖才會變
 local sigTick = 0
-Events.OnTick.Add(function()
+Events.OnTickEvenPaused.Add(function()
     sigTick = sigTick + 1
     if sigTick < 15 then return end
     sigTick = 0
+    local marks, n
+    if Core.clearedPatches then marks, n = Core.clearedPatches() end
     local sig, source = currentSig()
     if sig ~= lastSig then
         lastSig = sig
         buildPoiConverted(source)
+    elseif n and n > 0 then
+        patchMarks(marks, n)
     end
 end)

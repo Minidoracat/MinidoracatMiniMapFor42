@@ -165,7 +165,7 @@ function Editor:render()
     ui:setStencilRect(0, 0, ui.width, ui.height)
     if self.preview then
         local c = self.ink
-        ui.javaObject:DrawSymbol(self.preview, x, y, 20, 20, 0, ISMap.SCALE * map:getWorldScale(),
+        ui.javaObject:DrawSymbol(self.preview, x, y, 20, 20, 0, Core.newMarkScale("symbol") * map:getWorldScale(),
             false, false, c:getR(), c:getG(), c:getB(), 0.85)
     elseif modal and self.tool == "note" and modal.entry then
         local layer, c = self.symbolsAPI:getDefaultLayerID(), modal.currentColor

@@ -1,5 +1,6 @@
--- 資源點「去過／已清空」客戶端：資料格式、帳號檔、去過判定、容器掃描（預算、排除、整棟載入）、翻過、自動門檻、
--- 再走進去比對（B1）、單機 B2、手動標記、提示與圖標代碼。用真的 ClearedCodec、RoadCodec（記憶體假檔案系統）。
+-- 建築「去過／翻過／已清空」客戶端：資料格式、帳號檔、去過判定、容器掃描（預算、排除、整棟載入）、翻過（選著滿 1 秒）、
+-- 自動門檻、再走進去比對（B1）、單機 B2、手動標記、提示與圖標代碼、其他房子（民宅檔、上限、不上傳）、格子索引。
+-- 用真的 ClearedCodec、RoadCodec（記憶體假檔案系統）。
 -- 用法：lua scripts/test_cleared.lua
 local LUA = "MOD/MinidoracatMiniMapFor42/Contents/mods/MinidoracatMiniMapFor42/42/media/lua/"
 
@@ -25,9 +26,20 @@ function getFileReader(path)
     if files[path] == "" then lines = {} end
     return { readLine = function() i = i + 1; return lines[i] end, close = function() end }
 end
-function getFileWriter(path)
-    files[path] = ""
-    return { write = function(_, text) files[path] = files[path] .. text end, close = function() end }
+local writes, diskFull = {}, false -- writes＝每次開檔寫入 { 路徑, 是不是接在檔尾, 寫了什麼 }
+function getFileWriter(path, _, append)
+    if not append then files[path] = "" end
+    local rec = { path = path, append = append, text = "" }
+    writes[#writes + 1] = rec
+    return { write = function(_, text)
+        if diskFull then return end -- PrintWriter 遇到磁碟錯誤不拋例外
+        files[path] = (files[path] or "") .. text
+        rec.text = rec.text .. text
+    end, close = function() end }
+end
+function getFileInput(path)
+    if files[path] == nil then return nil end
+    return { available = function() return #files[path] end, close = function() end }
 end
 
 local handlers = {}
@@ -111,12 +123,15 @@ local defId = 0
 local function building(x, y, w, h)
     defId = defId + 1
     local def = { id = defId, rooms = {}, x = x, y = y, w = w, h = h }
-    def.getID = function() return def.id end
+    -- 引擎的識別碼是 64 位元整數，到 Lua 變成 double：cellY ≥ 32 起隔壁兩棟是同一個數字，只有字串分得出來
+    def.getID = function() return math.floor(def.id / 2) end
+    def.getIDString = function() return tostring(def.id) end
     def.getX = function() return x end
     def.getY = function() return y end
     def.getW = function() return w end
     def.getH = function() return h end
     def.getRooms = function() return jlist(def.rooms) end
+    def.isUserDefined = function() return def.user == true end
     return def
 end
 local function room(def, sqs, missing)
@@ -147,9 +162,20 @@ function getSpecificPlayer(pn) return players[pn] end
 
 -- 資源點判定：只有 poiDefs 裡的建築算
 local poiDefs = {}
-MinidoracatMiniMapResourceAPI = { buildingCategories = function(def)
-    return poiDefs[def.id] and { pharmacy = true } or nil
-end }
+local icons = {} -- 小地圖資源版的圖標（整棟外框）
+MinidoracatMiniMapResourceAPI = {
+    buildingCategories = function(def) return poiDefs[def.id] and { pharmacy = true } or nil end,
+    buildingsIn = function(x, y, w, h, version)
+        assert(version == "minimap")
+        local out = {}
+        for _, b in ipairs(icons) do
+            if b.x < x + w and x < b.x + b.w and b.y < y + h and y < b.y + b.h then
+                out[#out + 1] = { x = b.x, y = b.y, w = b.w, h = b.h }
+            end
+        end
+        return out, #out
+    end,
+}
 MinidoracatMiniMapPOICategories = { ORDER = { "pharmacy" }, CATEGORIES = { pharmacy = { nameKey = "Cat_pharmacy" } } }
 
 local opts = { ClearedAuto = true, ClearedAutoPct = 90 }
@@ -184,6 +210,25 @@ local function ticks(n)
         fire("OnTick")
         fire("OnTickEvenPaused")
     end
+end
+-- 搜刮視窗（getPlayerLoot）：選著 selected；list＝右邊那排（合併檢視用）；closed＝"collapsed"／"hidden"
+local lootPage = {}
+function getPlayerLoot(pn) return lootPage[pn] end
+local function page(selected, list, closed)
+    local bp = {}
+    for i, c in ipairs(list or { selected }) do bp[i] = { inventory = c } end
+    return { inventory = selected, backpacks = bp, isCollapsed = closed == "collapsed",
+        isReallyVisible = function() return closed ~= "hidden" end }
+end
+-- 一個一個選起來、各看 ms 毫秒（預設剛好滿 1 秒）
+local function open(conts, ms)
+    for _, c in ipairs(conts) do
+        lootPage[0] = page(c)
+        CL.look(0, CL.slots[0], nowMs)
+        nowMs = nowMs + (ms or CL.LOOK_MS)
+        CL.look(0, CL.slots[0], nowMs)
+    end
+    lootPage[0] = nil
 end
 local PATH0 = "MinidoracatMiniMap/cleared/Sandbox/w1_p0.txt"
 
@@ -228,7 +273,7 @@ do
     -- B2：合併的另一個外框在左上方＝負的相對座標；寫得出去就要讀得回來
     local neg = C.newMark(100, 100, 10, 10)
     neg.vh, neg.s = 5, 1
-    neg.keys, neg.kn = { [C.containerKey(neg, 97, 95, -1, "crate")] = true }, 1
+    neg.keys, neg.kn = { [C.containerKey(neg, 97, 95, -1, "crate", 1)] = true }, 1
     local st2 = C.emptyStore()
     st2.origin = "abcd1234"
     st2.count, st2.marks[1] = 1, neg
@@ -349,7 +394,9 @@ do
     local rev0 = Core.clearedRevision()
     p0.def = house
     ticks(30)
-    eq(CL.slots[0].store.count, 0, "V1 一般房子不記去過")
+    local homes = CL.slots[0].homes
+    check(CL.slots[0].store.count == 0 and homes.count == 1 and homes.marks[1].home == true and homes.marks[1].x == 200,
+        "V1 一般房子記在另一本（2026-12-24：全部房子都記）")
     p0.def = pharm
     ticks(30)
     local st = CL.slots[0].store
@@ -365,34 +412,65 @@ do
 end
 
 -- T 翻過與自動已清空 -------------------------------------------------------------------
-local function page(conts)
-    local bp = {}
-    for i, c in ipairs(conts) do bp[i] = { inventory = c } end
-    return { player = 0, onCharacter = false, backpacks = bp }
-end
 local outside = container("counter", 1, false)
 local outSq = square(300, 300, 0, house)
 object(outSq, "IsoObject", { outside })
 do
     local m = CL.slots[0].store.marks[1]
+    local s = CL.slots[0]
     local rev0 = Core.clearedRevision()
-    fire("OnRefreshInventoryWindowContainers", page({ counter, fridge, outside }), "begin")
-    eq(m.s, 0, "T1 只讀 end 階段")
-    fire("OnRefreshInventoryWindowContainers", page({ counter, fridge, outside }), "end")
-    eq(m.s, 2, "T2 搜刮視窗的容器在這棟才算翻過")
-    fire("OnRefreshInventoryWindowContainers", page({ counter }), "end")
-    eq(m.s, 2, "T3 同一個容器不重複算")
-    local onChar = page({ counter })
-    onChar.onCharacter = true
-    fire("OnRefreshInventoryWindowContainers", onChar, "end")
-    eq(m.s, 2, "T4 自己身上的背包頁不算")
+    -- 走過去＝視窗列出周圍的櫃子、選到的一直換：不算（2026-12-24 使用者裁定「真的打開才算」）
+    open({ counter, fridge, counter, fridge }, CL.LOOK_MS - 1)
+    eq(m.s, 0, "T1 選著不到 1 秒不算翻過")
+    lootPage[0] = page(counter, { counter, fridge })
+    CL.look(0, s, nowMs)
+    nowMs = nowMs + 600
+    lootPage[0] = page(fridge, { counter, fridge })
+    CL.look(0, s, nowMs)
+    nowMs = nowMs + 600
+    lootPage[0] = page(counter, { counter, fridge })
+    CL.look(0, s, nowMs)
+    nowMs = nowMs + 600
+    CL.look(0, s, nowMs)
+    eq(m.s, 0, "T1b 換走就重新計時（不累加）")
+    for _, closed in ipairs({ "collapsed", "hidden" }) do
+        lootPage[0] = page(counter, nil, closed)
+        CL.look(0, s, nowMs)
+        nowMs = nowMs + 5000
+        CL.look(0, s, nowMs)
+        eq(m.s, 0, "T1c 視窗收起或沒開不算（" .. closed .. "）")
+    end
+    lootPage[0] = page(counter)
+    CL.look(0, s, nowMs)
+    eq(m.s, 0, "T1d 收起期間不計時，再打開從頭算")
+    nowMs = nowMs + CL.LOOK_MS
+    CL.look(0, s, nowMs)
+    eq(m.s, 1, "T2 選著滿 1 秒＝翻過")
+    eq(CL.code(0, m), 5, "T2b 狀態＝翻過一部分")
+    open({ fridge, outside })
+    eq(m.s, 2, "T3 別棟的容器不算")
+    open({ counter })
+    eq(m.s, 2, "T4 同一個容器不重複算")
     eq(Core.clearedRevision(), rev0 + 1, "T5 進度不觸發重建（只有第一次有進度那一次）")
-    local list = {}
-    for k = 1, 6 do list[k] = sqs[40 + k].objs[1].conts[1] end
-    fire("OnRefreshInventoryWindowContainers", page(list), "end")
-    eq(m.s, 8, "T6 翻到 8/10")
+    -- 合併檢視（Proximity Inventory 的 proxInv）：看得到列出的每一個，但真的容器才算
+    local prox = container("proxInv", 0, false)
+    prox.getParent = function() return nil end
+    local list = { prox }
+    for k = 1, 6 do list[k + 1] = sqs[40 + k].objs[1].conts[1] end
+    lootPage[0] = page(prox, list)
+    CL.look(0, s, nowMs)
+    nowMs = nowMs + CL.LOOK_MS
+    CL.look(0, s, nowMs)
+    lootPage[0] = nil
+    eq(m.s, 8, "T6 合併檢視：列出的 6 個都算（8/10）")
     eq(m.ch, 0, "T7 未達 90% 不自動清空")
-    fire("OnRefreshInventoryWindowContainers", page({ sqs[47].objs[1].conts[1] }), "end")
+    -- 每 CHECK_TICKS 看一次就夠：整條 OnTick 走一遍
+    lootPage[0] = page(sqs[47].objs[1].conts[1])
+    ticks(CL.CHECK_TICKS)
+    eq(m.s, 8, "T8a 剛選到")
+    nowMs = nowMs + CL.LOOK_MS
+    ticks(CL.CHECK_TICKS)
+    lootPage[0] = nil
     check(m.ch == hours and m.cs == "a" and m.keys == nil, "T8 達 90% 自動清空、丟掉容器清單")
 end
 
@@ -526,7 +604,7 @@ do
     local m = s.cur
     eq(m.n, 0, "S8 有 chunk 沒載入時不記容器總數")
     check(s.rescanAt ~= nil, "S9 排定之後補掃")
-    fire("OnRefreshInventoryWindowContainers", page({ c1 }), "end")
+    open({ c1 })
     check(m.s == 1 and m.ch == 0, "S10 只顯示翻過幾個，不自動清空")
     loadChunks(400, 400, 16, 16, true)
     nowMs = nowMs + CL.RESCAN_MS + 1
@@ -630,16 +708,16 @@ do
     CL.bump()
     eq(CL.code(0, { x = 700, y = 700, w = 10, h = 10 }), 3, "M9 隊友已清空＝代碼 3")
     -- 圖標重建
-    check(Core.clearedBuildStart(true), "M10 有資料就查")
+    check(Core.clearedBuildStart(), "M10 有資料就查")
     local mk, own = Core.clearedZoneMarks(64, 64, 16, 16)
     check(mk and mk[0] == 2 and not own, "M11 沒去過、只手動標已清空：有代碼，但不算去過（I8）")
     local mk2, own2 = Core.clearedZoneMarks(700, 700, 10, 10)
     check(mk2 and mk2[0] == 3 and not own2, "M12 隊友的不算自己去過")
     CL.find(CL.slots[0], visited).vh = 150 -- 去過、再取消已清空＝留下只有去過
     Core.clearedSet(0, visited, false)
-    Core.clearedBuildStart(false)
+    Core.clearedBuildStart()
     local mk3, own3 = Core.clearedZoneMarks(64, 64, 16, 16)
-    check(mk3 == nil and own3, "M13 標示去過關：只有去過的不給代碼，但仍算去過（只顯示去過的照用）")
+    check(mk3 and mk3[0] == 1 and own3, "M13 只有去過的給代碼 1（白點畫不畫由 _Zones.lua 決定），也算去過")
 end
 
 -- S7 忘記這裡／取消已清空先確認、做完回報；標為已清空不必（2026-12-12 定案）-------------------------
@@ -690,7 +768,7 @@ do
     Core.navMessage = nil
 end
 
--- I6 容器數＝不同容器鍵：同一格兩個同類型的容器在搜刮視窗只算一個，分子分母同一集合 -----------------------
+-- I6 同一格兩個同類型的容器（上下疊的箱子）分開算，分子分母同一集合 --------------------------------------
 do
     local shop = building(2000, 2000, 8, 8)
     poiDefs[shop.id] = true
@@ -705,9 +783,11 @@ do
     ticks(33)
     local s = CL.slots[0]
     local m = s.cur
-    eq(m.n, 2, "I6-1 同一格同類型的兩個容器算一個")
-    fire("OnRefreshInventoryWindowContainers", page({ s1, s2, cr }), "end")
-    check(m.s == 2 and m.ch > 0, "I6-2 全部翻完＝100%，自動清空")
+    eq(m.n, 3, "I6-1 同一格同類型的兩個容器算兩個")
+    open({ s1, cr })
+    check(m.s == 2 and m.ch == 0, "I6-2 只開了上面那個：還沒翻完")
+    open({ s2 })
+    check(m.s == 3 and m.ch > 0, "I6-2 全部翻完＝100%，自動清空")
 end
 
 -- N1 一筆標記對到兩個 BuildingDef：容器數、翻過只算外框相同的那個 def --------------------------------------
@@ -733,12 +813,12 @@ do
     ticks(33)
     local s = CL.slots[0]
     local m = s.cur
-    fire("OnRefreshInventoryWindowContainers", page({ upC[1], upC[2] }), "end")
+    open({ upC[1], upC[2] })
     check(m.n == 10 and m.s == 2, "N1-0 前提：地上 10 個、翻過 2 個")
     p0.def = down
     ticks(33)
     check(s.cur == m and m.n == 10, "N1-1 走到另一個 def：同一筆，但容器數不被地下室的掃描蓋掉")
-    fire("OnRefreshInventoryWindowContainers", page(downC), "end")
+    open(downC)
     check(m.s == 2 and m.ch == 0, "N1-2 地下室的容器不算翻過，不會沒翻就自動清空")
 end
 
@@ -751,12 +831,12 @@ do
     s.store.marks[s.store.count] = m
     opts.ClearedAutoPct = 90
     client = true
-    CL.finish({ mark = m, slot = s, pn = 0, phase = "exit", full = true, n = 10, l = 0, i = 0 })
+    CL.finish({ mark = m, slot = s, pn = 0, phase = "exit", full = true, n = 10, l = 0, i = 0, seen = {} })
     client = false
     check(m.ch > 0 and m.u == true, "N2-1 容器數沒變、在出門掃描才自動清空：照樣標待上傳")
     m.u = nil
     client = true
-    CL.finish({ mark = m, slot = s, pn = 0, phase = "exit", full = true, n = 10, l = 3, i = 1 })
+    CL.finish({ mark = m, slot = s, pn = 0, phase = "exit", full = true, n = 10, l = 3, i = 1, seen = {} })
     client = false
     check(m.u == nil, "N2-2 只有 l、i 變了：不上傳（也不在對帳摘要裡）")
 end
@@ -771,12 +851,11 @@ do
         self.transactionId = self.nextTx or 0
         self.nextTx = nil
     end
-    -- 同引擎（LuaManager.java:12149-12155）：0 與沒登記的 id 回 true；登記的照設定
-    local txState = { [1] = true, [7] = false, [9] = false }
-    function isItemTransactionDone(id)
-        if id == 0 or txState[id] == nil then return true end
-        return txState[id]
-    end
+    -- 同引擎（LuaManager.java:12060-12070、TransactionManager.java）：0 與沒登記的 id（逾時被丟掉的）兩個都回 true；
+    -- 登記的照設定（"no"＝被拒）
+    local txState = { [1] = true, [7] = false, [9] = false, [11] = "no" }
+    function isItemTransactionDone(id) return id == 0 or txState[id] == nil or txState[id] == true end
+    function isItemTransactionRejected(id) return id == 0 or txState[id] == nil or txState[id] == "no" end
     ISInventoryTransferAction = { perform = origPerform }
     local keepSlots = CL.slots
     fire("OnGameStart")
@@ -797,7 +876,7 @@ do
     local s = CL.slots[0]
     local m = s.cur
     check(m and m.n == 5 and m.t == 0, "K-0 前提：走進去、掃到 5 個容器")
-    fire("OnRefreshInventoryWindowContainers", page({ kc1, kc2 }), "end")
+    open({ kc1, kc2 })
     check(m.s == 2 and not C.relevant(m) and m.u == nil, "K1 只翻過沒拿：不標待上傳")
     -- tx：多人交易編號（預設 1＝已完成；0＝零時間路徑沒建交易），move：單機假原版真的搬走一件
     local function take(char, src, tx, move)
@@ -827,12 +906,16 @@ do
     take({ _cls = "IsoPlayer", getPlayerNum = function() return 0 end, isDead = function() return false end,
         getCurrentBuildingDef = function() return kb end }, kc1)
     check(m.t == 0 and m.u == nil, "K2f 別的玩家（不是本機 0 號）的動作不算")
-    fire("OnRefreshInventoryWindowContainers", page({ contOf(holder("BaseVehicle", k1)) }), "end")
-    check(m.s == 2, "K2g 搜刮視窗列出載具的容器（父物件是 BaseVehicle）不算翻過")
+    open({ contOf(holder("BaseVehicle", k1)) })
+    check(m.s == 2, "K2g 搜刮視窗選到載具的容器（父物件是 BaseVehicle）不算翻過")
     ran = take(p0, kc1, 0)
     check(ran and m.t == 0 and m.u == nil, "K2h 零時間路徑（物品已不在、沒建交易就 perform）：不算拿過、不上傳")
     ran = take(p0, kc1, 7)
     check(ran and m.t == 0 and m.u == nil, "K2i 多人交易沒完成：不算拿過")
+    ran = take(p0, kc1, 11)
+    check(ran and m.t == 0, "K2i2 多人交易被拒：不算拿過")
+    ran = take(p0, kc1, 12)
+    check(ran and m.t == 0 and m.u == nil, "K2i3 多人交易逾時、引擎已丟掉那筆：不算拿過、不上傳")
     local realOn, realBefore = CL.onTransfer, CL.transferBefore
     CL.onTransfer = function() error("boom") end
     ran = take(p0, kc1)
@@ -873,7 +956,7 @@ do
         m.keys, m.kn = { a = true, b = true }, 2
         client = mp
         CL.finish({ mark = m, slot = s, pn = 0, phase = "enter", full = true, n = n or 5, l = jl or 1, i = ji or 11,
-            t = t or 0 })
+            t = t or 0, seen = m.keys })
         client = true
         return m.rh > 0
     end
@@ -902,7 +985,7 @@ do
     p0.def = kb3
     take(p0, rc)
     local mr = s.cur
-    check(mr and mr.t == 1 and s.lastDefId == kb3.id, "K10 進門後還沒輪詢就拿：當下認到這棟、記拿過")
+    check(mr and mr.t == 1 and s.lastDefId == kb3:getIDString(), "K10 進門後還沒輪詢就拿：當下認到這棟、記拿過")
     ticks(33)
     check(s.cur == mr and mr.t == 1 and mr.n == 1, "K10b 下一次輪詢與進門掃描之後仍是拿過")
     -- R1：進門掃描跨 tick，完成前的拿過與搜刮視窗不能繞過 F3 ------------------------------------
@@ -925,7 +1008,7 @@ do
         p0.def = def
         ticks(33)
         local mk = s.cur
-        fire("OnRefreshInventoryWindowContainers", page(looks), "end")
+        open(looks)
         p0.def = nil
         ticks(33)
         return mk
@@ -947,7 +1030,7 @@ do
     opts.ClearedAuto = true
     p0.def = hb2
     CL.sync(0, s, p0, nowMs)
-    fire("OnRefreshInventoryWindowContainers", page({ hc2[2] }), "end")
+    open({ hc2[2] })
     check(mb.s == 2 and mb.ch == 0 and mb.u == nil, "R1b 掃描還沒完成：舊進度加新容器到門檻也不自動已清空、不上傳")
     ticks(1)
     check(mb.s == 0 and mb.ch == 0 and mb.u == nil, "R1b 掃完物品數有變：清本機進度，沒有自動已清空")
@@ -957,7 +1040,7 @@ do
     opts.ClearedAuto = true
     p0.def = hb3
     CL.sync(0, s, p0, nowMs)
-    fire("OnRefreshInventoryWindowContainers", page({ hc3[2] }), "end")
+    open({ hc3[2] })
     check(mc.ch == 0, "R1c 前提：掃描還沒完成時不自動判斷")
     ticks(1)
     check(mc.s == 2 and mc.ch > 0 and mc.cs == "a" and s.entering == nil, "R1c 掃完物品數沒變：進度保留，這時才自動已清空")
@@ -971,7 +1054,7 @@ do
     ticks(33)
     p0.def = hb4
     ticks(33)
-    fire("OnRefreshInventoryWindowContainers", page({ hc4[1], hc4[2] }), "end")
+    open({ hc4[1], hc4[2] })
     check(md.ch > 0 and md.cs == "a", "R1d 再進門掃完後，自動判斷照常")
     opts.ClearedAuto = false
     local hb5, hc5 = house(8800, { 2, 2 })
@@ -980,7 +1063,7 @@ do
     opts.ClearedAuto = true
     p0.def = hb5
     CL.sync(0, s, p0, nowMs)
-    fire("OnRefreshInventoryWindowContainers", page({ hc5[2] }), "end")
+    open({ hc5[2] })
     check(me.ch == 0, "R1e 前提：掃描還沒完成時不自動判斷")
     ticks(1)
     check(me.ch > 0 and s.entering == nil, "R1e 沒整棟載入：finish 用上次的容器數補做自動判斷，不會永遠壓著")
@@ -1000,8 +1083,7 @@ do
     p0.def = kb2
     ticks(33)
     local mq = s.cur
-    CL.index(0)
-    fire("OnRefreshInventoryWindowContainers", page({ qc }), "end")
+    open({ qc })
     hours = hours + 1
     fire("LoadChunk", chunkAt(8200, 8200, true))
     check(mq and mq.s == 0 and mq.rh == hours, "K9 單機：只翻過沒拿的建築，重新生成的 chunk 照樣標已刷新")
@@ -1039,6 +1121,569 @@ do
     looked.s = 1
     CL.add(s, { x = 91000, y = 91000, w = 5, h = 5 })
     check(not looked.dead, "E2 只翻過沒拿的不先刪")
+end
+
+-- H 其他房子（民宅檔，2026-12-24 使用者裁定「全部房子都記，民宅只存自己的電腦」）-------------------------------
+local PATHH = "MinidoracatMiniMap/cleared/Sandbox/w1_p0_homes.txt"
+local BAKH = MinidoracatMiniMapRoadCodec.backupPath(PATHH)
+local function fresh() -- 從零開始：沒有檔案、沒有 slot
+    for k in pairs(files) do files[k] = nil end
+    for k in pairs(unreadable) do unreadable[k] = nil end
+    client, players[1], p0.def, lootPage[0] = false, nil, nil, nil
+    CL.newChunks, CL.newN, CL.warned = {}, 0, {}
+    opts.ClearedAuto, opts.ClearedAutoPct = true, 90
+    fire("OnGameStart")
+    ticks(30)
+    nowMs = nowMs + CL.HOME_SAVE_MS + CL.RETRY_MS
+    ticks(30)
+    for i = #writes, 1, -1 do writes[i] = nil end
+    return CL.slots[0]
+end
+local function reload()
+    CL.slots[0] = nil
+    return CL.slot(0)
+end
+local function countLines(text)
+    local n = 1
+    for _ in text:gmatch("\n") do n = n + 1 end
+    return n
+end
+-- 一棟 w×h、裡面有 n 個容器的一般房子
+local function homeAt(x, y, w, h, n)
+    local def, list, hs = building(x, y, w, h), {}, {}
+    for k = 1, n do
+        hs[k] = square(x + k, y, 0, def)
+        list[k] = container("cab" .. k, 2, false)
+        object(hs[k], "IsoObject", { list[k] })
+    end
+    if n == 0 then hs[1] = square(x, y, 0, def) end
+    room(def, hs)
+    loadChunks(x, y, w, h, true)
+    return def, list
+end
+do
+    local s = fresh()
+    local h = s.homes
+    check(h.count == 0 and not h.head and files[PATHH] == nil, "H1 沒有民宅就沒有檔")
+    local a, ac = homeAt(10000, 10000, 10, 10, 4)
+    local poiRev, dataRev = CL.poiRev, Core.clearedDataRevision()
+    p0.def = a
+    ticks(33)
+    local m = h.marks[1]
+    check(h.count == 1 and m.home and m.n == 4 and CL.code(0, m) == 1, "H2 走進民宅：去過、掃到 4 個容器")
+    check(CL.poiRev == poiRev and Core.clearedDataRevision() == dataRev, "H2b 民宅不動資源點圖標與搜尋清單的版本")
+    check(files[PATHH] == nil, "H3 先不寫檔（等 " .. CL.HOME_SAVE_MS .. " 毫秒，併成一行）")
+    open({ ac[1], ac[2] })
+    eq(CL.code(0, m), 5, "H4 翻過 2/4＝翻過一部分")
+    nowMs = nowMs + CL.HOME_SAVE_MS
+    ticks(30)
+    check(files[PATHH] and countLines(files[PATHH]) == 2 and files[PATHH]:find("^MMCLRHOMES\t1\t0\nH\t10000\t10000\t10\t10\t"),
+        "H5 去過＋翻過併成一行寫出")
+    check(#writes == 1 and writes[1].append, "H5b 只在檔尾接寫、不重寫整份")
+    open({ ac[3], ac[4] })
+    check(m.ch > 0 and m.cs == "a", "H6 民宅一樣自動標已清空")
+    nowMs = nowMs + CL.HOME_SAVE_MS
+    ticks(30)
+    check(countLines(files[PATHH]) == 3 and #writes == 2 and #writes[2].text < 120, "H7 再改只多接一行（" .. #writes[2].text .. " 位元組）")
+    s = reload()
+    local back = CL.findIn(s.homes, m)
+    check(s.homes.count == 1 and back.ch == m.ch and back.cs == "a" and back.n == 4 and back.home == true,
+        "H8 讀回來以最後一行為準")
+    -- 資源點那本照舊、兩本互不影響
+    check(s.store.count == 0 and files[PATH0] and not files[PATH0]:find("10000"), "H9 民宅不進資源點的帳號檔")
+    -- 忘記這裡、再走進去
+    p0.def = nil
+    ticks(30)
+    Core.clearedForget(0, { x = 10000, y = 10000, w = 10, h = 10 })
+    eq(CL.code(0, back), nil, "H10 忘記這裡")
+    CL.saveDue(s)
+    check(files[PATHH]:find("\nD\t10000,10000,10,10\t%.$"), "H10b 忘記寫成一行 D")
+    s = reload()
+    eq(s.homes.count, 0, "H10c 讀回來也沒有")
+    p0.def = a
+    ticks(33)
+    Core.clearedForget(0, s.cur)
+    p0.def = nil
+    ticks(30)
+    p0.def = a
+    ticks(33)
+    CL.saveDue(s)
+    s = reload()
+    check(s.homes.count == 1 and s.homes.marks[1].vh > 0, "H11 同一批裡忘記又走進去：後面那行為準")
+    -- 沒有半個容器的房子：掃完就算翻完；自動標記關著就只算去過
+    local shed = homeAt(10100, 10000, 5, 5, 0)
+    p0.def = shed
+    ticks(33)
+    eq(CL.code(0, s.cur), 2, "H12 沒有容器的房子掃過就是翻完")
+    opts.ClearedAuto = false
+    p0.def = homeAt(10120, 10000, 5, 5, 0)
+    ticks(33)
+    eq(CL.code(0, s.cur), 1, "H12b 自動標記關：只算去過")
+    opts.ClearedAuto = true
+    -- 玩家自己蓋的房子不記
+    local own = homeAt(10140, 10000, 5, 5, 1)
+    own.user = true
+    p0.def = own
+    ticks(33)
+    check(s.cur == nil and CL.find(s, CL.defBox(own)) == nil, "H13 玩家自己蓋的不記")
+    p0.def = nil
+    ticks(33)
+end
+do -- 檔案壞掉的各種情況
+    local s = fresh()
+    for k = 1, 3 do
+        p0.def = homeAt(11000 + k * 20, 11000, 8, 8, 2)
+        ticks(33)
+    end
+    CL.saveDue(s)
+    local good = files[PATHH]
+    eq(countLines(good), 4, "H20 前提：檔頭＋3 棟")
+    -- 寫到一半斷電：只丟最後那行，之後照樣接得下去
+    files[PATHH] = good:sub(1, -8)
+    s = reload()
+    check(s.homes.count == 2 and not s.homes.readOnly, "H21 最後一行寫到一半：只丟那一棟")
+    check(countLines(files[PATHH]) == 3 and files[PATHH]:find("^MMCLRHOMES\t1\t2\n") and files[BAKH] == files[PATHH],
+        "H21b 讀檔時整理成乾淨的一份並留備份")
+    p0.def = nil
+    ticks(33)
+    p0.def = homeAt(11200, 11000, 8, 8, 2)
+    ticks(33)
+    CL.saveDue(s)
+    s = reload()
+    eq(s.homes.count, 3, "H21c 整理後接著記")
+    -- 整理寫到一半（棟數比檔頭少）：備份補回來
+    local full = files[PATHH]
+    files[BAKH] = full
+    files[PATHH] = "MMCLRHOMES\t1\t3\n" .. full:match("\n(H[^\n]+)")
+    s = reload()
+    check(s.homes.count == 3 and not s.homes.readOnly, "H22 整份重寫到一半：從備份補回全部")
+    -- 主檔不見了、備份在
+    files[PATHH] = nil
+    s = reload()
+    check(s.homes.count == 3 and files[PATHH] ~= nil, "H23 主檔不見：用備份、把主檔寫回來")
+    -- 主檔是別的東西
+    files[PATHH] = "junk"
+    s = reload()
+    check(s.homes.count == 3 and files[PATHH]:find("^MMCLRHOMES"), "H24 檔頭壞了：用備份")
+    -- 檔頭壞了、後面的行是好的：備份之後才接的那幾棟也要留著
+    p0.def = nil
+    ticks(33)
+    p0.def = homeAt(11250, 11000, 8, 8, 2)
+    ticks(33)
+    CL.saveDue(s)
+    p0.def = nil
+    ticks(33)
+    CL.saveDue(s)
+    files[PATHH] = "junk" .. files[PATHH]:sub(5)
+    s = reload()
+    check(s.homes.count == 4 and files[PATHH]:find("^MMCLRHOMES\t1\t4\n"), "H24b 只有檔頭壞掉：備份加上後來接的行")
+    CL.remove(s, CL.findIn(s.homes, { x = 11250, y = 11000, w = 8, h = 8 }, true))
+    CL.tidyHomes(s.homes)
+    -- 救回來時磁碟寫不進去：唯一一份好的備份不能先動
+    full = files[PATHH]
+    files[PATHH] = "MMCLRHOMES\t1\t3\n" .. full:match("\n(H[^\n]+)")
+    diskFull = true
+    s = reload()
+    diskFull = false
+    check(files[BAKH] == full and s.homes.count == 3 and s.homes.tidy, "H24c 補主檔失敗：備份原封不動、資料還在")
+    nowMs = nowMs + CL.RETRY_MS
+    ticks(30)
+    s = reload()
+    check(s.homes.count == 3 and files[PATHH]:find("^MMCLRHOMES\t1\t3\n") and files[BAKH] == files[PATHH], "H24d 之後補寫成功")
+    -- 遊戲開著時檔案被刪掉：不能只接一行（沒有檔頭），整份重寫
+    files[PATHH] = nil
+    CL.dirty(s, s.homes.marks[1])
+    CL.saveHomes(s.homes)
+    check(files[PATHH]:find("^MMCLRHOMES\t1\t3\n") and countLines(files[PATHH]) == 4, "H24e 遊戲中檔案不見：整份重寫、帶檔頭")
+    -- 遊戲開著時被換成較新版本（檔頭欄位再多也認得出版本）：停手
+    local newer = "MMCLRHOMES\t2" .. string.rep("\tx", 40) .. "\nZ\tfuture"
+    files[PATHH] = newer
+    CL.dirty(s, s.homes.marks[1])
+    CL.saveHomes(s.homes)
+    check(files[PATHH] == newer and s.homes.readOnly, "H24f 遊戲中被換成較新版本的檔：不動它")
+    s = reload()
+    check(files[PATHH] == newer and s.homes.readOnly, "H24g 重新讀到較新版本：只讀")
+    files[PATHH] = full
+    s = reload()
+    -- 較新版本：只讀，不覆寫；備份也不碰
+    local keep = files[BAKH]
+    files[PATHH] = "MMCLRHOMES\t9\t1\nH\tfuture\t."
+    s = reload()
+    p0.def = nil
+    ticks(33)
+    p0.def = homeAt(11300, 11000, 8, 8, 2)
+    ticks(33)
+    CL.saveDue(s)
+    check(s.homes.readOnly and files[PATHH] == "MMCLRHOMES\t9\t1\nH\tfuture\t." and files[BAKH] == keep,
+        "H25 較新版本的檔：只讀，主檔與備份都不動")
+    -- 打不開：畫面用備份，但不寫
+    files[PATHH] = full
+    unreadable[PATHH] = true
+    s = reload()
+    check(s.homes.count == 3 and s.homes.readOnly, "H26 主檔打不開：用備份顯示、不寫")
+    unreadable[PATHH] = nil
+    s = reload()
+    -- 磁碟滿：接寫沒有真的寫進去，下次整份重寫
+    p0.def = nil
+    ticks(33)
+    p0.def = homeAt(11400, 11000, 8, 8, 2)
+    ticks(33)
+    diskFull = true
+    check(CL.saveHomes(s.homes) == false and s.homes.tidy and s.homes.dirtyAt ~= nil, "H27 磁碟寫不進去：留著重寫")
+    diskFull = false
+    local count = s.homes.count
+    nowMs = nowMs + CL.RETRY_MS
+    ticks(30)
+    s = reload()
+    eq(s.homes.count, count, "H27b 之後補寫成功，一棟不少")
+    -- 改了很多次：讀檔時整理掉重複的行
+    local m = s.homes.marks[1]
+    for k = 1, 510 + 2 * count do
+        m.i = k
+        CL.dirty(s, m)
+        CL.saveHomes(s.homes)
+    end
+    check(countLines(files[PATHH]) > 500, "H28 前提：接了 500 多行")
+    s = reload()
+    check(s.homes.count == count and countLines(files[PATHH]) == count + 1, "H28b 讀檔時整理成一棟一行")
+end
+do -- 多人：民宅不上傳、重置靠走進去看
+    local s = fresh()
+    client = true
+    local a, ac = homeAt(12000, 12000, 10, 10, 4)
+    p0.def = a
+    ticks(33)
+    local m = s.cur
+    open({ ac[1] })
+    CL.searched(s, m, { "0,0,0,x" }, 1, true)
+    Core.clearedSet(0, m, true)
+    Core.clearedSet(0, m, false)
+    check(m.u == nil and not s.upload and not next(s.drops), "H30 翻、拿、清空、取消：都不上傳")
+    Core.clearedForget(0, m)
+    check(not next(s.drops) and not s.upload, "H30b 忘記民宅：不送伺服器")
+    -- 拿過東西、之後走進去一個被拿過的都不剩、東西變多＝補過貨（多人的被拿過數偏低，只看變少會漏）
+    p0.def = nil
+    ticks(33)
+    p0.def = a
+    ticks(33)
+    m = s.cur
+    opts.ClearedAuto = false
+    local function enter(t, s0, l0, i0, l1, i1)
+        m.rh, m.ch, m.cs, m.n, m.s, m.t, m.l, m.i, m.keys, m.kn = 0, 0, "-", 4, s0, t, l0, i0, nil, nil
+        CL.finish({ mark = m, slot = s, pn = 0, phase = "enter", full = true, n = 4, l = l1, i = i1, t = t, seen = {} })
+        return m.rh > 0
+    end
+    check(enter(1, 2, 0, 5, 0, 30), "H31 拿過、沒有半個被拿過的、東西變多：已刷新")
+    check(not enter(1, 2, 0, 5, 1, 30), "H31b 還有被拿過的：不是重置")
+    check(not enter(1, 2, 0, 5, 0, 5), "H31c 東西沒變多：不是")
+    check(not enter(0, 2, 0, 5, 0, 30) and m.s == 0, "H31d 沒拿過：不標已刷新，只把翻過進度歸零")
+    check(enter(0, 2, 3, 5, 1, 30), "H31e 被拿過的變少、東西變多：照原規則已刷新")
+    opts.ClearedAuto = true
+    client = false
+end
+do -- 單機重置、上限、同一處的資源點與民宅、格子索引
+    local s = fresh()
+    p0.def = homeAt(13000, 13000, 10, 10, 4)
+    ticks(33)
+    local m = s.cur
+    m.s = 2
+    fire("LoadChunk", chunkAt(13000, 13000, true))
+    check(m.rh > 0 and m.s == 0 and CL.code(0, m) == 4, "H40 單機：重新生成的 chunk 碰到民宅＝已刷新")
+    -- 地下酒吧（資源點）和上面的民宅外框不同：兩筆；外框完全一樣（之後改分類）：當同一棟
+    local bar = building(13100, 13100, 12, 12)
+    poiDefs[bar.id] = true
+    local up = building(13101, 13101, 11, 10)
+    p0.def = bar
+    ticks(33)
+    p0.def = up
+    ticks(33)
+    check(s.store.count == 1 and s.homes.count == 2, "H41 上下疊著的資源點和民宅各記一筆")
+    local out, codes = {}, {}
+    local n = CL.inRect(0, 13090, 13090, 13120, 13120, out, codes, nil)
+    check(n == 1 and out[1] == s.store.marks[1], "H41b 上色時同一處只畫資源點那筆")
+    -- 分類後來改過：原本記在會上傳的那本、現在是民宅。走進去就整筆搬過去，伺服器上的副本也刪掉
+    client = true
+    local stale = CL.add(s, { x = 13200, y = 13100, w = 12, h = 12 })
+    stale.vh, stale.s, stale.t, stale.n = 7, 3, 1, 9
+    local moved = { x = 13200, y = 13100, w = 12, h = 12, home = true }
+    check(CL.find(s, moved) == stale and CL.at(0, 13205, 13105, nil) == stale, "H41c 前提：還沒走進去時照樣顯示原來那筆")
+    p0.def = building(13200, 13100, 12, 12)
+    ticks(33)
+    check(s.cur ~= stale and s.cur.home and s.cur.t == 1 and s.store.count == 1 and s.homes.count == 3
+        and s.cur.u == nil and s.drops["13200,13100,12,12"] == true, "H41c 進度留著、搬到不上傳的那本、撤掉伺服器副本")
+    s.drops, s.upload = {}, nil
+    CL.searched(s, s.cur, { "0,0,0,x" }, 1, true)
+    check(not s.upload and s.cur.u == nil, "H41d 搬過去之後翻、拿：都不上傳")
+    -- 反過來：民宅變成資源點
+    local shop = building(13300, 13100, 12, 12)
+    local was = CL.add(s, { x = 13300, y = 13100, w = 12, h = 12, home = true })
+    was.vh, was.ch, was.cs = 7, 8, "m"
+    poiDefs[shop.id] = true
+    check(Core.clearedSet(0, CL.defBox(shop), true) and s.store.count == 2 and s.homes.count == 3, "H41e 標記時也搬")
+    check(CL.findIn(s.store, was, true).ch == 8 and CL.findIn(s.store, was, true).home == nil, "H41e2 原本的已清空留著")
+    -- 資源點在地下、圖標的外框是整棟，和上面的民宅一樣：從圖標標的那筆是資源點的，走進民宅不搬走、不收回分享
+    local icon = { x = 13400, y = 13100, w = 12, h = 12 }
+    icons[1], icons[2] = { x = 13395, y = 13095, w = 30, h = 30 }, icon
+    s.drops = {}
+    Core.clearedSet(0, icon, true)
+    local byIcon = CL.findIn(s.store, icon, true)
+    p0.def = building(13400, 13100, 12, 12)
+    ticks(33)
+    local house = s.cur
+    check(house.home and house.ch == 0 and house.vh > 0 and CL.findIn(s.store, icon, true) == byIcon and byIcon.ch > 0
+        and s.drops["13400,13100,12,12"] == nil, "H41f 圖標標的留在會分享的那本，民宅另記一筆")
+    n = CL.inRect(0, 13390, 13090, 13425, 13125, out, codes, nil)
+    check(n == 1 and out[1] == byIcon and codes[1] == 2 and CL.at(0, 13405, 13105, nil) == byIcon,
+        "H41f2 上色與提示都只算資源點那筆")
+    Core.clearedForget(0, icon)
+    check(CL.code(0, icon) == nil and CL.at(0, 13405, 13105, nil) == house, "H41g 民宅的狀態不會顯示在地下酒吧的圖標上")
+    check(not Core.clearedForget(0, icon) and CL.findIn(s.homes, house, true) == house, "H41g2 對圖標忘記：不動民宅那筆")
+    CL.remove(s, house)
+    client = false
+    s.drops, s.upload = {}, nil
+    CL.remove(s, CL.findIn(s.store, was, true))
+    CL.remove(s, CL.findIn(s.homes, moved, true))
+    -- 上限 10,000：滿了先刪最舊的「只有去過」
+    local h = s.homes
+    p0.def = nil
+    ticks(33)
+    local t0 = os.clock()
+    while h.count < C.MAX_HOMES do
+        local k = h.count
+        local x = CL.add(s, { x = 20000 + k % 100 * 30, y = 20000 + math.floor(k / 100) * 30, w = 12, h = 9, home = true })
+        x.vh = 1000 + k
+        CL.dirty(s, x)
+    end
+    m.vh = 1
+    m.s = 1 -- 有進度的不刪
+    local oldest = nil
+    for i = 1, h.count do
+        local x = h.marks[i]
+        if not C.progress(x) and (not oldest or x.vh < oldest.vh) then oldest = x end
+    end
+    local added = CL.add(s, { x = 90000, y = 90000, w = 5, h = 5, home = true })
+    CL.dirty(s, added)
+    check(added and h.count == C.MAX_HOMES and oldest.dead and not m.dead, "H42 滿 10,000 棟：刪最舊的只有去過")
+    CL.saveDue(s)
+    s = reload()
+    check(s.homes.count == C.MAX_HOMES and CL.findIn(s.homes, added) and not CL.findIn(s.homes, oldest),
+        "H42b 10,000 棟存檔再讀回一致（" .. string.format("%.2f", os.clock() - t0) .. " 秒）")
+    -- 索引：增刪之後查到的和逐筆掃一樣
+    h = s.homes
+    CL.cells(h)
+    local seed = 7
+    local function rnd(n2)
+        seed = (seed * 1103515245 + 12345) % 2147483648
+        return seed % n2
+    end
+    for _ = 1, 300 do CL.remove(s, h.marks[1 + rnd(h.count)]) end
+    for k = 1, 300 do CL.add(s, { x = 20000 + rnd(3000), y = 20000 + rnd(3000), w = 5 + rnd(200), h = 5 + rnd(90), home = true }) end
+    local bad = 0
+    for _ = 1, 400 do
+        local x, y = 20000 + rnd(3200), 20000 + rnd(3200)
+        local want = nil
+        for i = 1, h.count do
+            local e = h.marks[i]
+            if x >= e.x and x < e.x + e.w and y >= e.y and y < e.y + e.h and (not want or e.w * e.h < want.w * want.h) then
+                want = e
+            end
+        end
+        local got = CL.at(0, x, y, nil)
+        if (got and got.w * got.h) ~= (want and want.w * want.h) then bad = bad + 1 end
+    end
+    eq(bad, 0, "H43 增刪 600 次之後，依座標查到的和逐筆掃一致")
+end
+do -- 識別碼到 Lua 失去精度：隔壁的資源點和民宅數字一樣，照樣分得出來（兩種先後都走一遍）
+    local s = fresh()
+    defId = defId + defId % 2 -- 下兩棟＝(偶, 奇)，getID() 同一個數字
+    defId = defId + 1
+    local shop, home = building(13500, 13000, 9, 9), building(13520, 13000, 9, 9)
+    poiDefs[shop.id] = true
+    check(shop:getID() == home:getID(), "H50 前提：兩棟的 getID() 一樣")
+    for _, order in ipairs({ { shop, home }, { home, shop } }) do
+        s = fresh()
+        CL.poiCache = {}
+        for _, d in ipairs(order) do
+            p0.def = d
+            ticks(33)
+        end
+        check(s.store.count == 1 and s.store.marks[1].x == 13500 and s.homes.count == 1 and s.homes.marks[1].x == 13520,
+            "H50 換到隔壁那棟認得出來，各記各的")
+    end
+end
+do -- 同一格上下疊兩個一樣的箱子：分開算；翻過之後搬走的不再算
+    local s = fresh()
+    opts.ClearedAuto = false
+    local d = building(13600, 13000, 8, 8)
+    local a, b, c = container("crate", 1, false), container("crate", 1, false), container("crate", 1, false)
+    local sq1, sq2 = square(13601, 13001, 0, d), square(13603, 13001, 0, d)
+    object(sq1, "IsoObject", { a })
+    object(sq1, "IsoObject", { b })
+    object(sq2, "IsoObject", { c })
+    room(d, { sq1, sq2 })
+    loadChunks(13600, 13000, 8, 8, true)
+    p0.def = d
+    ticks(33)
+    local m = s.cur
+    eq(m.n, 3, "D1 同一格兩個同類型的箱子算兩個")
+    open({ a })
+    eq(m.s, 1, "D2 只開一個：1")
+    check(m.keys["1,1,0,crate"] and not m.keys["1,1,0,crate-2"], "D2b 第一個的鍵和舊版一樣")
+    open({ b, c })
+    eq(m.s, 3, "D3 三個都開過")
+    CL.save(s)
+    CL.saveHomes(s.homes)
+    s = reload()
+    m = s.homes.marks[1]
+    check(m.s == 3 and m.kn == 3 and m.keys["1,1,0,crate-2"], "D4 存檔讀回一致")
+    p0.def = nil
+    ticks(33)
+    -- 搬走兩個翻過的、剩一個：另外新放的還沒翻
+    table.remove(sq1.objs, 2)
+    table.remove(sq2.objs, 1)
+    object(sq2, "IsoObject", { container("shelf", 1, false) })
+    p0.def = d
+    ticks(33)
+    check(s.cur == m and m.n == 2 and m.s == 1 and m.kn == 1, "D5 翻過的搬走就不算：2 個裡翻過 1 個（得 " .. m.s .. "/" .. m.n .. "）")
+    table.remove(sq1.objs, 1)
+    p0.def = nil
+    ticks(33)
+    check(m.s == 0 and m.keys == nil and CL.code(0, m) == 1, "D6 翻過的全搬走：變回去過")
+    opts.ClearedAuto = true
+end
+do -- 狀態改變只補那一棟；累積太多才整份重建
+    local s = fresh()
+    Core.clearedPatches()
+    local icon0 = Core.clearedIconRevision(false)
+    local one = CL.add(s, { x = 14000, y = 14000, w = 9, h = 9 })
+    CL.bump(one)
+    local list, n = Core.clearedPatches()
+    check(n == 1 and list[1] == one and Core.clearedIconRevision(false) == icon0, "P1 一棟變了：只給那一棟，整份不重建")
+    check(select(2, Core.clearedPatches()) == 0, "P1b 取走就清空")
+    for _ = 1, CL.PATCH_MAX + 1 do CL.bump(one) end
+    check(Core.clearedIconRevision(false) ~= icon0, "P2 一次累積超過 " .. CL.PATCH_MAX .. " 棟：整份重建")
+    Core.clearedPatches()
+    local poi0 = Core.clearedIconRevision(true)
+    local rev = Core.clearedRevision()
+    for _ = 1, CL.PATCH_MAX + 1 do CL.bump(CL.add(s, { x = 14100, y = 14100, w = 9, h = 9, home = true })) end
+    check(Core.clearedIconRevision(true) == poi0, "P3 「只顯示去過的資源點」：民宅變了不必重建")
+    check(select(2, Core.clearedPatches()) == 0 and Core.clearedIconRevision(false) ~= CL.rev
+        and Core.clearedRevision() == rev + CL.PATCH_MAX + 1, "P3a 民宅沒有圖標：只重畫顏色，不佔補圖標的名額")
+    CL.bump(one)
+    check(Core.clearedIconRevision(true) ~= poi0, "P3b 資源點變了要重建")
+end
+do -- 含座標、範圍查詢：自己、隊友
+    local s = fresh()
+    local big, small = CL.add(s, { x = 15000, y = 15000, w = 40, h = 40 }), CL.add(s, { x = 15010, y = 15010, w = 6, h = 6, home = true })
+    big.vh, small.vh = 5, 5
+    check(CL.at(0, 15012, 15012, nil) == small and CL.at(0, 15001, 15001, nil) == big and CL.at(0, 15040, 15040, nil) == nil,
+        "Q1 指到的那棟：最小的優先，外框半開")
+    local function mark(x, y, ch)
+        local t = C.newMark(x, y, 10, 10)
+        t.ch, t.cs, t.s, t.t = ch, ch > 0 and "m" or "-", 1, 1
+        return t
+    end
+    local shared, part, mine = mark(15100, 15000, 9), mark(15120, 15000, 0), mark(15000, 15000, 9)
+    mine.w, mine.h = 40, 40
+    CL.team[0] = { n = 4, list = { { a = "bob", m = part }, { a = "bob", m = shared }, { a = "amy", m = mark(15100, 15000, 8) },
+        { a = "bob", m = mine } } }
+    local slack
+    local function inside(fr)
+        local out, codes, got, n = {}, {}, {}, nil
+        n, slack = CL.inRect(0, 14990, 14990, 15200, 15100, out, codes, fr)
+        for i = 1, n do got[#got + 1] = string.format("%d:%d", out[i].x, codes[i]) end
+        return table.concat(got, " ")
+    end
+    eq(inside(nil), "15000:3 15010:1 15100:3", "Q2 範圍內：自己去過而隊友清空＝3、民宅 1、隊友清空的一棟只算一次、隊友翻一部分的不畫")
+    check(CL.at(0, 15105, 15005, nil) == shared and CL.at(0, 15125, 15005, nil) == nil, "Q3 隊友：只認已清空的")
+    -- 伺服器限制資源點顯示距離：太遠的隊友資料當作沒有，自己的狀態照樣有
+    local far, near = { pdist2 = 50 * 50, ppx = 14900, ppy = 15000 }, { pdist2 = 50 * 50, ppx = 15060, ppy = 15000 }
+    eq(inside(far), "15000:1 15010:1", "Q4 隊友清空的那兩棟太遠：自己去過的照自己的狀態、另一棟不出現")
+    eq(slack, 50, "Q4b 再走 50 格就會換一批")
+    eq(inside(near), "15000:3 15010:1 15100:3", "Q4c 走近了：和沒有限制時一樣")
+    check(CL.at(0, 15105, 15005, far) == nil and CL.at(0, 15105, 15005, near) == shared, "Q4d 指到的那棟也照距離")
+    -- 自己去過的民宅、隊友清空了它的地下酒吧（圖標外框和民宅一樣）
+    local above = CL.add(s, { x = 15100, y = 15000, w = 10, h = 10, home = true })
+    above.vh = 5
+    eq(inside(nil), "15000:3 15010:1 15100:3", "Q4f 疊著隊友清空的資源點：只畫隊友那筆，不重疊兩塊")
+    check(CL.at(0, 15105, 15005, nil) == shared, "Q4f2 提示也說隊友那筆")
+    eq(inside(far), "15000:1 15010:1 15100:1", "Q4f3 隊友那筆太遠看不到：照自己去過的畫")
+    check(CL.at(0, 15105, 15005, far) == above, "Q4f4 提示一樣")
+    CL.remove(s, above)
+    local oldWorld = getWorld
+    function getWorld() return { getMetaGrid = function() return { getBuildingAt = function() return nil end } end } end
+    local tip = CL.UI.markText(0, big, 15001, 15001, far)
+    check(tip and not tip:find("bob", 1, true) and CL.UI.markText(0, big, 15001, 15001, near):find("bob", 1, true),
+        "Q4e 提示：太遠時只說自己的，不說隊友是誰")
+    check(CL.UI.markText(0, shared, 15105, 15005, far) == nil, "Q4f 只有隊友的資料、又太遠：沒有提示")
+    getWorld = oldWorld
+    CL.team[0] = nil
+end
+do -- 範圍查詢：查索引和從頭看一遍，結果都和逐筆比一樣（一筆一次）
+    local s = fresh()
+    local seed = 5
+    local function rnd(n)
+        seed = (seed * 1103515245 + 12345) % 2147483648
+        return seed % n
+    end
+    for _ = 1, 600 do
+        CL.add(s, { x = 30000 + rnd(2000), y = 30000 + rnd(2000), w = 4 + rnd(150), h = 4 + rnd(90), home = true })
+    end
+    local bad, grid, h = 0, 0, s.homes
+    for _ = 1, 300 do
+        local x1, y1, size = 29900 + rnd(2100), 29900 + rnd(2100), 20 + rnd(1800)
+        local x2, y2, got, want = x1 + size, y1 + size * 0.6, {}, 0
+        if (size / CL.GRID) ^ 2 < h.count then grid = grid + 1 end
+        CL.each(h, x1, y1, x2, y2, function(m) got[m] = (got[m] or 0) + 1 end)
+        for i = 1, h.count do
+            local m = h.marks[i]
+            local hit = m.x < x2 and m.x + m.w > x1 and m.y < y2 and m.y + m.h > y1
+            if got[m] ~= (hit and 1 or nil) then bad = bad + 1 end
+            if hit then want = want + 1 end
+        end
+    end
+    check(bad == 0 and grid > 50 and grid < 300, "Q5 300 個亂數範圍、600 棟：不漏、不重複（" .. grid .. " 個走索引）")
+end
+do -- 地圖右鍵、沒點在圖標上：這張地圖有替房子上色才回那一棟與稱呼
+    local s, inner, shown = fresh(), {}, true
+    local home, shop, own = building(16000, 16000, 12, 12), building(16020, 16000, 12, 12), building(16040, 16000, 12, 12)
+    poiDefs[shop.id], own.user = true, true
+    local oldWorld = getWorld
+    function getWorld() -- 外框最後兩排沒有房間（院子）
+        return { getMetaGrid = function() return { getBuildingAt = function(_, x, y)
+            for _, d in ipairs({ home, shop, own }) do
+                if x >= d.x and x < d.x + d.w and y >= d.y and y < d.y + d.h - 2 then return d end
+            end
+        end } end }
+    end
+    local frame = {}
+    Core.tintShown = function(el) return el == inner and shown end
+    Core.zoneFrame = function() return frame end
+    local box, called = Core.clearedBuildingAt(0, inner, 16005.5, 16005.5)
+    check(box and box.x == 16000 and box.home == true and called == "UI_MinidoracatMiniMap_ClearedMenuHere", "R1 一般房子")
+    box, called = Core.clearedBuildingAt(0, inner, 16025.5, 16005.5)
+    check(box and box.x == 16020 and box.home == nil and called == "UI_MinidoracatMiniMap_ClearedMenuOf(Cat_pharmacy)",
+        "R2 資源點寫類別名")
+    check(Core.clearedBuildingAt(0, inner, 16045.5, 16005.5) == nil, "R3 玩家自己蓋的不列")
+    check(Core.clearedBuildingAt(0, inner, 16005.5, 16011.5) == nil, "R4 院子、那棟沒有標記：不列")
+    local m = CL.add(s, { x = 16000, y = 16000, w = 12, h = 12, home = true })
+    box, called = Core.clearedBuildingAt(0, inner, 16005.5, 16011.5)
+    check(box == m and called == "UI_MinidoracatMiniMap_ClearedMenuHere", "R5 院子、那棟有標記：認標記")
+    shown = false
+    check(Core.clearedBuildingAt(0, inner, 16005.5, 16005.5) == nil, "R6 這張地圖沒上色就不列")
+    shown = true
+    frame = { pdist2 = 100 * 100, ppx = 15000, ppy = 16000 }
+    box, called = Core.clearedBuildingAt(0, inner, 16025.5, 16005.5)
+    check(box and called == "UI_MinidoracatMiniMap_ClearedMenuHere", "R7 伺服器限制顯示距離、太遠又沒去過：不說是哪種資源點")
+    CL.add(s, { x = 16020, y = 16000, w = 12, h = 12 }).vh = 5
+    box, called = Core.clearedBuildingAt(0, inner, 16025.5, 16005.5)
+    check(called == "UI_MinidoracatMiniMap_ClearedMenuOf(Cat_pharmacy)", "R7b 自己去過的照樣說")
+    icons[1], icons[2] = { x = 16000, y = 16000, w = 12, h = 12 }, nil
+    local byIcon = CL.add(s, icons[1])
+    byIcon.ch, byIcon.cs = 9, "m"
+    check(Core.clearedBuildingAt(0, inner, 16005.5, 16005.5) == byIcon,
+        "R8 房子上畫的是圖標標的那筆：選單對著它做，不是另一本的")
+    getWorld, Core.tintShown, Core.zoneFrame = oldWorld, nil, nil
 end
 
 print("cleared assertions " .. assertions .. ", failures " .. failures)

@@ -6,12 +6,14 @@
 -- PZ API：cacheFileExists／getFileReader／getFileWriter（LuaManager.java:5544-5550、5936-5964、
 -- 6727-6763）；getWorld():getGameMode()／getWorld()（IsoWorld.java:541、3208）；舊版搬移用
 -- getModData／transmitModData（同 _Itinerary.lua）；ISTextBox（ISAnimalUI.lua:459-469 改名用例，
--- maxChars 由 ISTextBox.lua:178 擋 OK）；ISToolTip＋notAvailable（原版右鍵慣例）。
+-- maxChars 由 ISTextBox.lua:178 擋 OK）；ISToolTip＋notAvailable（原版右鍵慣例）；地圖符號的貼圖路徑
+-- MapSymbolDefinitions.getSymbolById／getTexturePath（zombie/worldMap/symbols/MapSymbolDefinitions.java:62、85）。
+-- 每筆可自選圖標、顏色、大小（2026-12-24 核准）；新增／編輯視窗在 _PlaceEditor.lua。
 local Core = MinidoracatMiniMapCore
 if not (Core and Core.ready) or Core.placesState then return end
 local API = MinidoracatMiniMapAPI
 local DATA_KEY = "MinidoracatMiniMapPlaces" -- 舊版存在角色 modData 的鍵：只剩搬移用（loadState）
-local SCHEMA, MAX_LABEL = 1, 128
+local SCHEMA, MAX_LABEL = 2, 128
 local MAX_COORD, MAX_INTEGER = 1e9, 9007199254740991
 local HOME_RADIUS2 = 25 -- 與行程到站判定同為 5 格
 local slots, warned = {}, {}
@@ -35,6 +37,15 @@ local function cleanLabel(label)
     if label == "" then return nil, true end
     return label, #label <= MAX_LABEL
 end
+-- 每筆選用的樣式三欄（沒有＝預設）。icon 只驗前綴與長度，不驗圖在不在：提供符號的 MOD 移除時 id 要留著，
+-- 裝回來就恢復
+local function validStyle(style)
+    local icon, color, size = style.icon, style.color, style.size
+    return (icon == nil or type(icon) == "string" and #icon <= 128
+            and (icon:find("^ui:.") or icon:find("^poi:.") or icon:find("^sym:.")) ~= nil)
+        and (color == nil or type(color) == "string" and color:find("^%x%x%x%x%x%x$") ~= nil)
+        and (size == nil or type(size) == "number" and size >= 50 and size <= 300 and size % 1 == 0)
+end
 local function warn(pn, kind, err)
     local key = kind .. tostring(pn) .. tostring(err)
     if warned[key] then return end
@@ -53,7 +64,8 @@ local function copyState(state)
         homeId = state.homeId, places = {} }
     for i = 1, state.count do
         local p = state.places[i]
-        out.places[i] = { id = p.id, x = p.x, y = p.y, label = p.label }
+        out.places[i] = { id = p.id, x = p.x, y = p.y, label = p.label,
+            icon = p.icon, color = p.color, size = p.size }
     end
     return out
 end
@@ -68,7 +80,7 @@ local function validate(value)
     if type(value) ~= "table" then return nil, "invalid" end
     local schema = rawget(value, "schemaVersion")
     if type(schema) == "number" and schema > SCHEMA then return nil, "unsupported" end
-    if schema ~= SCHEMA then return nil, "invalid" end
+    if schema ~= 1 and schema ~= SCHEMA then return nil, "invalid" end
     local rows, nextId, homeId = rawget(value, "places"), rawget(value, "nextId"), rawget(value, "homeId")
     if type(rows) ~= "table" or not integer(nextId) then return nil, "invalid" end
     local count = 0
@@ -83,10 +95,12 @@ local function validate(value)
         if type(row) ~= "table" then return nil, "invalid" end
         local id, x, y = rawget(row, "id"), rawget(row, "x"), rawget(row, "y")
         local label, ok = cleanLabel(rawget(row, "label"))
+        local place = { id = id, x = x, y = y, label = label,
+            icon = rawget(row, "icon"), color = rawget(row, "color"), size = rawget(row, "size") }
         if not integer(id) or seen[id] or id >= nextId or not coordinate(x) or not coordinate(y)
-            or not ok then return nil, "invalid" end
+            or not ok or not validStyle(place) then return nil, "invalid" end
         seen[id] = true
-        state.places[i] = { id = id, x = x, y = y, label = label }
+        state.places[i] = place
     end
     if homeId ~= nil and not seen[homeId] then return nil, "invalid" end
     state.homeId = homeId
@@ -112,18 +126,38 @@ end
 -- 檔案格式（UTF-8，tab 分欄）：第一行 MMPLACES、版本、nextId、家的 id（無家留空）；每筆一行
 -- id、x、y、名稱（名稱的 % tab CR LF 寫成 %25 %09 %0d %0a）；最後一行 END 與筆數。讀回交給
 -- validate()：缺 END 或筆數不符（寫到一半）＝壞資料；版本較新只看第一行＝unsupported。
+-- 版本 2 每筆多三欄：圖標（轉義同名稱）、顏色、大小，空字串＝預設。沒有任何一筆自訂就照舊寫版本 1，
+-- 舊版 MOD 才讀得懂。
 -- gsub 查表用整段比對、不用 capture：Kahlua 查不到時換成 capture 而不是原字串（StringLib.java:1434-1451）。
 -- table.concat 一律給範圍（Kahlua # 不可信）。
 local FILE_TAG = "MMPLACES"
 local LABEL_ESC = { ["%"] = "%25", ["\t"] = "%09", ["\r"] = "%0d", ["\n"] = "%0a" }
 local LABEL_UNESC = { ["%25"] = "%", ["%09"] = "\t", ["%0d"] = "\r", ["%0a"] = "\n" }
+local ROW_V1 = "^([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)$"
+local ROW_V2 = "^([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)$"
+local function escapeText(text)
+    return text and text:gsub("[%%\t\r\n]", LABEL_ESC) or ""
+end
+local function unescapeText(text)
+    return text and text ~= "" and text:gsub("%%%x%x", LABEL_UNESC) or nil
+end
+local function schemaOf(state)
+    for i = 1, state.count do
+        local p = state.places[i]
+        if p.icon or p.color or p.size then return SCHEMA end
+    end
+    return 1
+end
 local function encodeState(state)
-    local n = state.count
-    local lines = { FILE_TAG .. "\t" .. SCHEMA .. "\t" .. state.nextId .. "\t" .. (state.homeId or "") }
+    local n, schema = state.count, schemaOf(state)
+    local lines = { FILE_TAG .. "\t" .. schema .. "\t" .. state.nextId .. "\t" .. (state.homeId or "") }
     for i = 1, n do
         local p = state.places[i]
-        lines[i + 1] = p.id .. "\t" .. tostring(p.x) .. "\t" .. tostring(p.y) .. "\t"
-            .. (p.label and p.label:gsub("[%%\t\r\n]", LABEL_ESC) or "")
+        local line = p.id .. "\t" .. tostring(p.x) .. "\t" .. tostring(p.y) .. "\t" .. escapeText(p.label)
+        if schema > 1 then
+            line = line .. "\t" .. escapeText(p.icon) .. "\t" .. (p.color or "") .. "\t" .. (p.size or "")
+        end
+        lines[i + 1] = line
     end
     lines[n + 2] = "END\t" .. n
     return table.concat(lines, "\n", 1, n + 2)
@@ -137,11 +171,12 @@ local function decodeLines(lines, n)
     if not nextId or n < 2 or lines[n] ~= "END\t" .. (n - 2) then return nil end
     local rows = {}
     for i = 2, n - 1 do
-        local id, x, y, label = lines[i]:match("^([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)$")
+        local id, x, y, label, icon, color, size = lines[i]:match(schema == 1 and ROW_V1 or ROW_V2)
         if not id then return nil end
         -- 數字欄壞了留原字串，交給 validate() 判 invalid
         rows[i - 1] = { id = tonumber(id) or id, x = tonumber(x) or x, y = tonumber(y) or y,
-            label = label ~= "" and label:gsub("%%%x%x", LABEL_UNESC) or nil }
+            label = unescapeText(label), icon = unescapeText(icon), color = color ~= "" and color or nil,
+            size = size ~= "" and (tonumber(size) or size) or nil }
     end
     return { schemaVersion = schema, nextId = tonumber(nextId) or nextId,
         homeId = homeId ~= "" and (tonumber(homeId) or homeId) or nil, places = rows }
@@ -231,13 +266,28 @@ local function writable(pn)
     if slot.error == "unsupported" or slot.error == "damaged" then return nil, slot.error end
     return slot
 end
+-- 寫之前先看磁碟上的主檔。內容和手上那份不同＝遊戲開著時被換掉（還原備份、同步軟體、較新版本的格式）：不蓋，
+-- 回 false 讓 commit 重讀。舊版 MOD 讀不懂版本 2：主檔還是版本 1 時先另存成 <原名>.v1.txt（每次升級都更新），
+-- 退回舊版還有得救，沒存好也回 false
+local function readyToWrite(slot, draft, path)
+    if cacheFileExists(path) == false then return true end
+    local lines, n = Codec.readLines(path)
+    if not lines then return false end
+    local state, reason = decodeState(lines, n)
+    if reason == "unsupported" or state and encodeState(state) ~= encodeState(slot.state) then return false end
+    if schemaOf(draft) == 1 or not (lines[1] or ""):find("^" .. FILE_TAG .. "\t1\t") then return true end
+    return Codec.copyVerified(path, (path:gsub("%.txt$", ".v1.txt")))
+end
 -- 寫檔並讀回成功才換上 draft；失敗就改以檔案裡讀得回來的為準。回有沒有存成
 local function commit(slot, draft)
     draft.revision = serial()
     local text = encodeState(draft)
-    local ok, saved = pcall(function() return Codec.writeSafe(placesPath(slot.pn), text) end)
+    local ok, saved = pcall(function()
+        local path = placesPath(slot.pn)
+        return readyToWrite(slot, draft, path) and Codec.writeSafe(path, text)
+    end)
     if not (ok and saved) then
-        warn(slot.pn, "save", ok and "read-back mismatch" or saved)
+        warn(slot.pn, "save", ok and "read-back mismatch or file changed on disk" or saved)
         -- 主檔寫壞時備份已經是新內容：馬上重讀（順便補好主檔），清單才和檔案一致。角色上的舊收藏由 reload 決定
         -- 清不清：搬移還沒寫成時它是唯一一份
         reload(slot)
@@ -293,10 +343,15 @@ local function startOver(pn)
     if slot.error == "unreadable" and slot.state.count == 0 then slot.error = "damaged" end
     return false, "failed"
 end
-local function append(state, x, y, label)
+-- style（選用）的欄是 nil＝用預設
+local function setStyle(place, style)
+    place.icon, place.color, place.size = style.icon, style.color, style.size
+end
+local function append(state, x, y, label, style)
     local id = state.nextId
     state.count, state.nextId = state.count + 1, id + 1
     state.places[state.count] = { id = id, x = x, y = y, label = label }
+    if style then setStyle(state.places[state.count], style) end
     return id
 end
 
@@ -313,19 +368,21 @@ local function labelOf(pn, place)
     return string.format("%d, %d", math.floor(place.x), math.floor(place.y))
 end
 
-local function addPlace(pn, x, y, label)
+local function addPlace(pn, x, y, label, style)
     if not coordinate(x) or not coordinate(y) then return nil, "badargs" end
     local clean, ok = cleanLabel(label)
-    if not ok then return nil, "badargs" end
-    return mutate(pn, function(state) return append(state, x, y, clean) end)
+    if not ok or style and not validStyle(style) then return nil, "badargs" end
+    return mutate(pn, function(state) return append(state, x, y, clean, style) end)
 end
-local function renamePlace(pn, id, label)
+-- 改名稱；給 style 就連樣式一起改（同一次寫檔）
+local function updatePlace(pn, id, label, style)
     local clean, ok = cleanLabel(label)
-    if not ok or not integer(id) then return false, "badargs" end
+    if not ok or not integer(id) or style and not validStyle(style) then return false, "badargs" end
     local done, why = mutate(pn, function(state)
         local index = indexOf(state, id)
-        if not index then return nil, "stale" end
+        if not index then return nil, "gone" end
         state.places[index].label = clean
+        if style then setStyle(state.places[index], style) end
         return true
     end)
     return done == true, why
@@ -334,7 +391,7 @@ local function removePlace(pn, id)
     if not integer(id) then return false, "badargs" end
     local done, why = mutate(pn, function(state)
         local index = indexOf(state, id)
-        if not index then return nil, "stale" end
+        if not index then return nil, "gone" end
         for i = index, state.count - 1 do state.places[i] = state.places[i + 1] end
         state.places[state.count], state.count = nil, state.count - 1
         if state.homeId == id then state.homeId = nil end
@@ -345,7 +402,7 @@ end
 local function setHome(pn, id)
     if not integer(id) then return false, "badargs" end
     local done, why = mutate(pn, function(state)
-        if not indexOf(state, id) then return nil, "stale" end
+        if not indexOf(state, id) then return nil, "gone" end
         state.homeId = id
         return true
     end)
@@ -356,7 +413,7 @@ end
 local function setHomeAt(pn, x, y)
     if not coordinate(x) or not coordinate(y) then return false, "badargs" end
     local done, why = mutate(pn, function(state)
-        local id, reason = append(state, x, y, nil)
+        local id, reason = append(state, x, y, nil, nil)
         if not id then return nil, reason end
         state.homeId = id
         return true
@@ -408,6 +465,7 @@ local ERROR_KEYS = {
     unsupported = "UI_MinidoracatMiniMap_PlaceError_unsupported",
     damaged = "UI_MinidoracatMiniMap_PlaceError_damaged",
     notsaved = "UI_MinidoracatMiniMap_PlaceError_notsaved",
+    gone = "UI_MinidoracatMiniMap_PlaceError_gone", -- 操作期間那筆收藏已被移除
 }
 local function errorText(reason, detailKey)
     local key = ERROR_KEYS[reason]
@@ -426,19 +484,58 @@ local function report(pn, ok, reason, okKey)
     if ok then
         if okKey then notify(pn, getText(okKey), true) end
     else
-        notify(pn, errorText(reason), false)
+        notify(pn, errorText(reason, nil), false)
     end
     return ok
 end
 
--- 命名對話框（原版 ISTextBox；手把依原版慣例接焦點）。按下時角色已換＝不寫入新角色
+--------------------------------------------------------------------------------
+-- 樣式：圖標（ui:<框架圖示>／poi:<資源點分類>／sym:<原版地圖符號 id>）、顏色 RRGGBB、大小 %。
+-- 存檔只留和預設不同的欄（cleanStyle）；編輯視窗拿到的一律是補滿的三欄（styleOf）
+--------------------------------------------------------------------------------
+local HOME_STYLE = { icon = "ui:house", color = "FFFFFF", size = 100 }
+local PIN_STYLE = { icon = "ui:pin", color = "FFE68C", size = 100 } -- 地圖上沒自訂時畫的 (1, 0.9, 0.55)
+local function styleOf(place, home)
+    local d = home and HOME_STYLE or PIN_STYLE
+    return { icon = place.icon or d.icon, color = place.color or d.color, size = place.size or d.size }
+end
+local function cleanStyle(style, home)
+    local d = home and HOME_STYLE or PIN_STYLE
+    return { icon = style.icon ~= d.icon and style.icon or nil, color = style.color ~= d.color and style.color or nil,
+        size = style.size ~= d.size and style.size or nil }
+end
+-- 「新收藏也用這個樣式」：ModOptions 文字欄 PlaceStyle＝"<大小>,<顏色>,<圖標>"（這台電腦一份，讀寫同
+-- _Markers.lua 的 MarkerLayers）。圖標放最後：其他 MOD 的符號 id 可能有逗號。空的或壞的＝沒有
+local function styleOption()
+    local mo = Core.modOptions
+    return mo and mo:getOption("PlaceStyle"), mo
+end
+local function styleText(style)
+    return style.size .. "," .. style.color .. "," .. style.icon
+end
+local function savedStyle()
+    local opt = styleOption()
+    local raw = opt and opt:getValue()
+    if type(raw) ~= "string" then return nil end
+    local size, color, icon = raw:match("^(%d+),(%x+),(.+)$")
+    if not size then return nil end
+    local style = { icon = icon, color = color, size = tonumber(size) }
+    return validStyle(style) and style or nil
+end
+local function saveStyle(style)
+    local opt, mo = styleOption()
+    local raw = style and styleText(style) or ""
+    if not opt or opt:getValue() == raw then return end
+    opt:setValue(raw)
+    if mo.apply then mo:apply() end
+    PZAPI.ModOptions:save()
+end
+
+-- 原版命名框（手把依原版慣例接焦點）：編輯視窗開不起來時用，只能改名稱
 local function promptName(pn, default, apply)
-    local player = getSpecificPlayer(pn)
-    if not player then return end
     local modal = ISTextBox:new(0, 0, 280, 180, getText("UI_MinidoracatMiniMap_PlaceNameTitle"),
         default or "", nil, function(_, button)
-            if button.internal ~= "OK" or getSpecificPlayer(pn) ~= player then return end
-            apply(button.parent.entry:getText())
+            if button.internal == "OK" then apply(button.parent.entry:getText()) end
         end, pn)
     modal:initialise()
     modal:addToUIManager()
@@ -448,6 +545,25 @@ local function promptName(pn, default, apply)
         modal.prevFocus = getJoypadFocus(pn)
         setJoypadFocus(pn, modal)
     end
+end
+-- 開新增／編輯視窗（_PlaceEditor.lua；框架缺席或太舊就退回 promptName）。write(name, style)＝真正寫檔，
+-- 回 ok, reason；style 已清掉等於預設的欄（家與否以開窗時為準：沒自訂的收藏期間改成家，仍是沒自訂）。
+-- asDefault：true＝記成新收藏的樣式、false＝清掉、nil＝不動
+local function openEditor(pn, spec, write)
+    local player = getSpecificPlayer(pn)
+    if not player then return end
+    local saved = savedStyle()
+    spec.asDefault = saved ~= nil and styleText(saved) == styleText(spec.style)
+    spec.defaults, spec.maxLabel = styleOf({}, spec.home), MAX_LABEL
+    spec.save = function(name, style, asDefault)
+        -- 開著的期間角色換人（死亡重生、換世界）＝不寫進新角色
+        if getSpecificPlayer(pn) ~= player then return report(pn, false, "noplayer", nil), "noplayer" end
+        local ok, reason = write(name, cleanStyle(style, spec.home))
+        if ok and asDefault ~= nil then saveStyle(asDefault and style or nil) end
+        return ok, reason
+    end
+    if Core.openPlaceEditor and Core.openPlaceEditor(pn, spec) then return end
+    promptName(pn, spec.label, function(name) spec.save(name, spec.style, nil) end)
 end
 
 local function menuGoHome(pn) Core.placesGoHome(pn) end
@@ -460,7 +576,7 @@ local function menuSetHomeId(pn, id)
     local ok, reason = setHome(pn, id)
     report(pn, ok, reason, "UI_MinidoracatMiniMap_HomeSet")
 end
-local function menuAddPlace(pn, x, y) Core.placesPromptAdd(pn, x, y, nil) end
+local function menuAddPlace(pn, x, y) Core.placesPromptAdd(pn, x, y, nil, nil) end
 
 --------------------------------------------------------------------------------
 -- 地圖標記：家＝house、其他收藏＝pin（框架 art/line 圖示，缺框架退原版地圖符號），
@@ -469,6 +585,44 @@ local function menuAddPlace(pn, x, y) Core.placesPromptAdd(pn, x, y, nil) end
 local HOUSE_SYM = "media/ui/LootableMaps/map_house.png"
 local PIN_SYM = "media/ui/LootableMaps/map_star.png"
 local labelCache = {}
+-- 自訂圖標或顏色的畫法（drawPlaceAt 的 look）；兩者都沒自訂回 nil＝照預設畫。只在 revision 變時建
+-- （labelCache），不每幀查符號定義。圖還沒載好或找不到時 look.tex 是 nil，畫的時候再試、先用預設圖標
+local function lookOf(place, home)
+    local icon, color = place.icon, place.color
+    if not icon and not color then return nil end
+    local look = { r = 1, g = home and 1 or 0.9, b = home and 1 or 0.55 }
+    if color then
+        look.r = tonumber(color:sub(1, 2), 16) / 255
+        look.g = tonumber(color:sub(3, 4), 16) / 255
+        look.b = tonumber(color:sub(5, 6), 16) / 255
+    end
+    local kind, name = (icon or ""):match("^(%a+):(.+)$")
+    if kind == "ui" then
+        look.key = name
+    elseif kind == "poi" then
+        look.path = "media/ui/poi_icons/poi_" .. name .. ".png"
+    elseif kind == "sym" then
+        local def = MapSymbolDefinitions.getInstance():getSymbolById(name)
+        look.path = def and def:getTexturePath()
+    end
+    return look
+end
+Core.placeLook = lookOf
+Core.placeLookTexture = function(look)
+    if look.key then
+        local Skin = Core.Skin
+        look.tex = Skin and Skin.iconTexture and Skin.iconTexture(look.key)
+    elseif look.path then
+        look.tex = Core.adotsTexture and Core.adotsTexture(look.path) or getTexture(look.path)
+    end
+    return look.tex
+end
+-- 圖標邊長：「標記大小」滑條乘上這一筆的大小 %
+local function iconPx(base, place)
+    local size = place.size
+    return size and math.floor(base * size / 100 + 0.5) or base
+end
+Core.placeIconPx = iconPx
 local function iconTexture(key, fallback)
     local Skin = Core.Skin
     local tex = Skin and Skin.iconTexture and Skin.iconTexture(key)
@@ -483,17 +637,21 @@ local function labelBox(inner, ux, uy, half, lw, lblH)
     return lx, ly
 end
 -- 一個家／收藏標記（圖示＋下方名稱；地圖與設定視窗預覽共用）：(ux, uy)＝UI 中心，
--- text／textW＝名稱與未縮放字寬（text 為 nil＝只畫圖示，清爽模式只藏名稱），lblH＝已乘倍率的字高
-local function drawPlaceAt(inner, home, ux, uy, iconSize, text, textW, tz, lblH)
+-- text／textW＝名稱與未縮放字寬（text 為 nil＝只畫圖示，清爽模式只藏名稱），lblH＝已乘倍率的字高；
+-- look（選用）＝{ tex, r, g, b } 自訂的圖標與顏色（Core.placeLook），tex 還沒有就先用預設圖標
+local function drawPlaceAt(inner, home, ux, uy, iconSize, text, textW, tz, lblH, look)
     local drawGlyph = Core.adotsDrawGlyph
     if not drawGlyph then return end
     local half = iconSize / 2
-    local tex = home and iconTexture("house", HOUSE_SYM) or iconTexture("pin", PIN_SYM)
+    local tex = look and (look.tex or Core.placeLookTexture(look))
+        or home and iconTexture("house", HOUSE_SYM) or iconTexture("pin", PIN_SYM)
     if tex then
-        if home then
-            drawGlyph(inner, tex, ux - half, uy - half, iconSize, 1, 1, 1)
+        if look then
+            drawGlyph(inner, tex, ux - half, uy - half, iconSize, look.r, look.g, look.b, 1)
+        elseif home then
+            drawGlyph(inner, tex, ux - half, uy - half, iconSize, 1, 1, 1, 1)
         else
-            drawGlyph(inner, tex, ux - half, uy - half, iconSize, 1, 0.9, 0.55)
+            drawGlyph(inner, tex, ux - half, uy - half, iconSize, 1, 0.9, 0.55, 1)
         end
     end
     if not text then return end
@@ -525,26 +683,29 @@ local function drawPlaces(inner)
     if not cache or cache.revision ~= state.revision or cache.fontH ~= fontH then
         cache = { revision = state.revision, fontH = fontH }
         for i = 1, state.count do
-            local text = labelOf(pn, state.places[i])
-            cache[i] = { text = text, w = tm:MeasureStringX(UIFont.Small, text) }
+            local p = state.places[i]
+            local text = labelOf(pn, p)
+            cache[i] = { text = text, w = tm:MeasureStringX(UIFont.Small, text), look = lookOf(p, p.id == state.homeId) }
         end
         labelCache[pn] = cache
     end
     local mapAPI = inner.mapAPI
     local w, h = inner.width, inner.height
-    -- 圖示邊長＝「標記大小」滑條（預設 16），名稱跟「地圖文字大小」；兩者每幀讀值
-    local iconSize = Core.markerIconSize()
-    local half = iconSize / 2
+    -- 圖示邊長＝「標記大小」滑條（預設 16）乘每筆的大小，名稱跟「地圖文字大小」；滑條每幀讀值
+    local base = Core.markerIconSize()
     local tz = Core.mapTextZoom()
     local lblH = fontH * tz
     for i = 1, state.count do
         local p = state.places[i]
+        local iconSize = iconPx(base, p)
+        local half = iconSize / 2
         local ux, uy = mapAPI:worldToUIX(p.x, p.y), mapAPI:worldToUIY(p.x, p.y)
         if ux >= half and uy >= half and ux <= w - half and uy <= h - half then
             local home = p.id == state.homeId
             if home or pins ~= 1 then
                 local lbl = cache[i]
-                drawPlaceAt(inner, home, ux, uy, iconSize, (home or pins == 3) and lbl.text or nil, lbl.w, tz, lblH)
+                drawPlaceAt(inner, home, ux, uy, iconSize, (home or pins == 3) and lbl.text or nil, lbl.w, tz, lblH,
+                    lbl.look)
             end
         end
     end
@@ -562,8 +723,7 @@ Core.placeAt = function(inner, wx, wy)
     local state, api = slot and slot.state, inner.mapAPI
     if not (state and api) then return nil end
     local cx, cy = api:worldToUIX(wx, wy), api:worldToUIY(wx, wy)
-    local size = Core.markerIconSize()
-    local half, hit = size / 2, math.max(size, HIT_MIN) / 2
+    local base = Core.markerIconSize()
     local fontH = getTextManager():getFontHeight(UIFont.Small)
     local tz = Core.mapTextZoom()
     local lblH = fontH * tz
@@ -573,6 +733,8 @@ Core.placeAt = function(inner, wx, wy)
     for i = state.count, 1, -1 do
         local p = state.places[i]
         local home = p.id == state.homeId
+        local size = iconPx(base, p)
+        local half, hit = size / 2, math.max(size, HIT_MIN) / 2
         local ux, uy = api:worldToUIX(p.x, p.y), api:worldToUIY(p.x, p.y)
         if (home or pins ~= 1)
             and ux >= half and uy >= half and ux <= inner.width - half and uy <= inner.height - half then
@@ -599,7 +761,7 @@ end
 Core.placesHome = homeOf
 Core.placeLabel = labelOf
 Core.placesAdd = addPlace
-Core.placesRename = renamePlace
+Core.placesUpdate = updatePlace
 Core.placesRemove = removePlace
 Core.placesSetHome = setHome
 Core.placesSetHomeAt = setHomeAt
@@ -617,22 +779,29 @@ Core.placesStartOver = function(pn)
     if not ok and not reason then return false end
     return report(pn, ok, reason == "failed" and "notsaved" or reason, "UI_MinidoracatMiniMap_PlacesStartedOver")
 end
-Core.placesPromptAdd = function(pn, x, y, defaultLabel)
-    promptName(pn, defaultLabel, function(text)
-        local id, reason = addPlace(pn, x, y, text)
-        report(pn, id ~= nil, reason, "UI_MinidoracatMiniMap_PlaceAdded")
+-- 新增視窗。icon（選用）＝呼叫端指定的圖標，蓋過「新收藏也用這個樣式」；顏色與大小仍照它
+Core.placesPromptAdd = function(pn, x, y, defaultLabel, icon)
+    local style = savedStyle() or styleOf({}, false)
+    style.icon = icon or style.icon
+    openEditor(pn, { adding = true, home = false, label = defaultLabel, style = style,
+        blank = labelOf(pn, { id = 0, x = x, y = y }) }, function(name, clean)
+        local id, reason = addPlace(pn, x, y, name, clean)
+        return report(pn, id ~= nil, reason, "UI_MinidoracatMiniMap_PlaceAdded"), reason
     end)
 end
-Core.placesPromptRename = function(pn, id)
+-- 編輯視窗：名稱、圖標、顏色、大小
+Core.placesEdit = function(pn, id)
     local slot = ensure(pn)
     local index = slot and indexOf(slot.state, id)
     if not index then
-        report(pn, false, "stale")
+        report(pn, false, "gone", nil)
         return
     end
-    promptName(pn, slot.state.places[index].label, function(text)
-        local ok, reason = renamePlace(pn, id, text)
-        report(pn, ok, reason)
+    local place, home = slot.state.places[index], slot.state.homeId == id
+    openEditor(pn, { home = home, label = place.label, style = styleOf(place, home),
+        blank = labelOf(pn, { id = id, x = place.x, y = place.y }) }, function(name, clean)
+        local ok, reason = updatePlace(pn, id, name, clean)
+        return report(pn, ok, reason, nil), reason
     end)
 end
 -- 「收藏：名稱」父項（Core.mapMenuFill；世界右鍵傳 key＝「地圖收藏：名稱」）：名稱太長就截短，完整名稱在
@@ -647,7 +816,7 @@ end
 -- notAvailable＋說明：未設家優先說明設定方法，否則 navBlocked＝Core.navMenuBlocked 的導航被擋原因）、
 -- 設為家、加入收藏，最後是「管理收藏...」：開搜尋視窗的收藏頁（2026-10-21 設計稿 minimap-places-entry-1021
 -- 作答：玩家找改家、改收藏的地方會先看這裡）。place＝游標下的收藏（Core.placeAt）時改成這一筆的設為家
--- （已是家不列）／改名／從收藏移除，不列加入收藏與管理收藏（同搜尋視窗收藏列；2026-10-18 設計稿
+-- （已是家不列）／編輯／從收藏移除，不列加入收藏與管理收藏（同搜尋視窗收藏列；2026-10-18 設計稿
 -- minimap-places-remove-1018 作答：這個子選單只管這一筆）
 Core.placesAddMenu = function(context, pn, worldX, worldY, navBlocked, place)
     local option = context:addOption(getText("UI_MinidoracatMiniMap_GoHome"), pn, menuGoHome)
@@ -657,7 +826,7 @@ Core.placesAddMenu = function(context, pn, worldX, worldY, navBlocked, place)
         if not home or home.id ~= place.id then
             context:addOption(getText("UI_MinidoracatMiniMap_SetHome"), pn, menuSetHomeId, place.id)
         end
-        context:addOption(getText("UI_MinidoracatMiniMap_PlaceRename"), pn, Core.placesPromptRename, place.id)
+        context:addOption(getText("UI_MinidoracatMiniMap_PlaceRename"), pn, Core.placesEdit, place.id)
         if Core.navPromptPlaceRemove then -- 確認框在 _Search.lua（同搜尋視窗）
             context:addOption(getText("UI_MinidoracatMiniMap_PlaceRemove"), pn, Core.navPromptPlaceRemove, place.id)
         end
@@ -694,7 +863,7 @@ end
 
 --------------------------------------------------------------------------------
 -- 遊戲世界與物品欄右鍵「加入地圖收藏...」（2026-11-02 設計稿 minimap-world-fav-1102 作答：先跳命名框、
--- 名稱預填；旁邊 2 格內有收藏時另列那一筆的改名／移除；物品欄右鍵別處的物品也列）。預填名稱依序取車、
+-- 名稱預填；旁邊 2 格內有收藏時另列那一筆的編輯／移除；物品欄右鍵別處的物品也列）。預填名稱依序取車、
 -- 地上物品、容器、家具；不在地面層的把樓層寫進名稱（收藏檔沒有樓層欄）。原版只在能互動的地方發世界
 -- 右鍵事件（別人的安全屋不發，ISWorldObjectContextMenu.lua:211-214）
 --------------------------------------------------------------------------------
@@ -792,7 +961,7 @@ local function onFillWorld(pn, context, worldobjects, test)
     if not place then return end
     local sub = Core.mapSubMenu(menu, nil, Core.placeMenuTitle(pn, place, "UI_MinidoracatMiniMap_PlaceMenuOfHere"))
         or menu
-    sub:addOption(getText("UI_MinidoracatMiniMap_PlaceRename"), pn, Core.placesPromptRename, place.id)
+    sub:addOption(getText("UI_MinidoracatMiniMap_PlaceRename"), pn, Core.placesEdit, place.id)
     if Core.navPromptPlaceRemove then -- 確認框在 _Search.lua（同搜尋視窗）
         sub:addOption(getText("UI_MinidoracatMiniMap_PlaceRemove"), pn, Core.navPromptPlaceRemove, place.id)
     end
@@ -809,7 +978,7 @@ local function onFillInventory(pn, context, items)
     if not sq then return end
     local menu = Core.mapSubMenu(context, "UI_MinidoracatMiniMap_DockLabel") or context
     menu:addOption(getText("UI_MinidoracatMiniMap_PlaceAddHere"), pn, Core.placesPromptAdd,
-        sq:getX() + 0.5, sq:getY() + 0.5, withFloor(item:getDisplayName(), sq:getZ()))
+        sq:getX() + 0.5, sq:getY() + 0.5, withFloor(item:getDisplayName(), sq:getZ(), nil, nil))
 end
 Events.OnFillWorldObjectContextMenu.Add(onFillWorld)
 Events.OnFillInventoryObjectContextMenu.Add(onFillInventory)

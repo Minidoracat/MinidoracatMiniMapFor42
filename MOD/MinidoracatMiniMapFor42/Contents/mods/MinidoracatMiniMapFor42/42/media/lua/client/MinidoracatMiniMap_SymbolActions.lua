@@ -359,7 +359,7 @@ function S.addIcon(e, wx, wy)
     end
     s:setRGBA(c:getR(), c:getG(), c:getB(), 1.0)
     s:setAnchor(0.5, 0.5)
-    s:setScale(ISMap.SCALE)
+    s:setScale(Core.newMarkScale("symbol"))
     e.character:playSoundLocal("MapAddSymbol")
     e:saved(false)
 end
@@ -382,7 +382,7 @@ function S.openNote(e, s, wx, wy)
     else
         m:selectColor(e.color:getR(), e.color:getG(), e.color:getB())
     end
-    local scale = s and s:getScale() or ISMap.SCALE
+    local scale = s and s:getScale() or Core.newMarkScale("note")
     if scale < 0 then scale = 1.0 end
     m:showScaleSlider(scale)
     m:showRotationSlider(s and s:getRotation() or 0.0)
@@ -419,7 +419,7 @@ function S.noteDone(_, button, e)
         end
         n:setRGBA(c:getR(), c:getG(), c:getB(), 1.0)
         n:setAnchor(0.5, 0.5)
-        n:setScale(m.scale or ISMap.SCALE)
+        n:setScale(m.scale)
         n:setRotation(m.rotation or 0.0)
         n:setMatchPerspective(false)
         n:setMinZoom(0.0)

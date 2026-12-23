@@ -1137,7 +1137,8 @@ end
 -- 資源點圖標上時換成「資源點：名稱」，_ClearedUI.lua clearedMapMenu）→
 -- 複製此處座標→行程（有行程或壞資料才是子選單：行程規劃／停止導航／分享目標／清空行程，會刪資料的
 -- 清空排最後；沒有行程時第一層直接放「行程規劃...」，子選單不只放一項）→搜尋、收藏、行程與道路。第一層
--- 兩種情況都是 6 項。set 閘門擋住時會設導航的項變紅＋原因（建選單只問一次）。
+-- 兩種情況都是 6 項；這張地圖有替房子上色、又點在房子上時，收藏那一項改叫「這棟房子 / 收藏」，標記接在收藏後面。
+-- set 閘門擋住時會設導航的項變紅＋原因（建選單只問一次）。
 -- target＝地圖元件：回呼是它的 onMinidoracat* 方法，複製座標的回饋畫在該張地圖上
 Core.mapMenuFill = function(context, target, pn, wx, wy, playerObj)
     local blocked, lock = Core.navMenuBlocked(pn), Core.navMenuLock
@@ -1162,8 +1163,14 @@ Core.mapMenuFill = function(context, target, pn, wx, wy, playerObj)
             or context, pn, road)
     elseif Core.placesAddMenu then
         local title = place and Core.placeMenuTitle(pn, place)
-        Core.placesAddMenu(Core.mapSubMenu(context, "UI_MinidoracatMiniMap_PlaceMenu", title) or context,
-            pn, wx, wy, blocked, place)
+        -- 游標下的房子（_ClearedUI.lua）：標為已清空／取消、忘記這裡，標錯了在地圖上就能改。第一層維持 6 項
+        -- （2026-10-25 使用者裁定不加第 7 項），所以和收藏同一個子選單、父項兩個名稱都寫
+        local house, called = nil, nil
+        if not place and Core.clearedBuildingAt then house, called = Core.clearedBuildingAt(pn, target, wx, wy) end
+        if house then title = called .. " / " .. getText("UI_MinidoracatMiniMap_PlaceMenu") end
+        local sub = Core.mapSubMenu(context, "UI_MinidoracatMiniMap_PlaceMenu", title) or context
+        Core.placesAddMenu(sub, pn, wx, wy, blocked, place)
+        if house then Core.clearedMenuFill(sub, pn, house) end
     end
     -- 複製此處座標：選項文字即時帶座標（先看到再決定點不點）
     local cx, cy = math.floor(wx), math.floor(wy)
