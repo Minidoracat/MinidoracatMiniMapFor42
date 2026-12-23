@@ -697,10 +697,24 @@ do
     for during, back in pairs({ [main1] = BAK, [bak1] = PATH }) do
         t, fs = open({ [PATH] = BAD, [BAK] = BADBAK })
         fs.onOutput = { [during] = function() fs.files[back] = GOOD end }
-        eq(t.core.placesStartOver(0), false, back .. "：另存期間換上好檔就不清")
-        eq(fs.files[back], GOOD, back .. "：換上的好檔不動"); eq(t.core.placesError(0), nil, back .. "：解鎖")
+        eq(t.core.placesStartOver(0), false, back .. "：另存期間換上好檔就不清"); eq(fs.files[back], GOOD, back .. "：換上的好檔不動")
+        eq(t.core.placesStartOver(0), false, back .. "：再按時讀得懂"); eq(t.core.placesError(0), nil, back .. "：解鎖")
         eq(t.core.placesState(0).count, 2, back .. "：換上的收藏直接能用")
     end
+    -- 換上的是另一份壞檔：副本不是那一份，也不清；換上較新版本的備份：說明要更新
+    t, fs = open({ [PATH] = BAD, [BAK] = BADBAK })
+    fs.onOutput = { [bak1] = function() fs.files[PATH] = BAD .. "\255" end }
+    eq(t.core.placesStartOver(0), false, "另存期間壞檔內容變了就不清"); eq(fs.files[PATH], BAD .. "\255", "變了的壞檔不動")
+    t, fs = open({ [PATH] = BAD, [BAK] = BADBAK })
+    fs.onOutput = { [main1] = function() fs.files[BAK] = "MMPLACES\t2\tnew-format" end }
+    eq(t.core.placesStartOver(0), false, "另存期間換上較新版本就不清"); eq(t.core.placesError(0), "unsupported", "照實說版本較新")
+    eq(lastMessage(t), "UI_MinidoracatMiniMap_PlaceError_unsupported", "訊息也說要更新")
+    -- 另存完備份突然打不開：不知道裡面是什麼，不清；打得開後再按就成功
+    t, fs = open({ [PATH] = BAD, [BAK] = BADBAK })
+    fs.onOutput = { [bak1] = function() fs.broken[BAK] = true end }
+    eq(t.core.placesStartOver(0), false, "另存期間備份變成打不開就不清"); eq(fs.files[PATH], BAD, "這時主檔不動")
+    fs.broken[BAK] = nil
+    eq(t.core.placesStartOver(0), true, "備份打得開後再按就成功")
     -- 放回好的備份、主檔卻打不開：看得到收藏，不說成沒有可用的備份
     t, fs = open({ [PATH] = BAD, [BAK] = BADBAK })
     fs.files[BAK] = GOOD; fs.broken[PATH] = true; fs.lossy = PATH
