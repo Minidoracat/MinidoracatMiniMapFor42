@@ -99,10 +99,6 @@ local function readBytes(path)
     pcall(function() input:close() end)
     return ok and table.concat(parts) or nil
 end
-function Codec.sameBytes(a, b)
-    local bytes = readBytes(a)
-    return bytes ~= nil and bytes == readBytes(b)
-end
 -- 逐位元組複製、讀回全等才算成功（另存壞檔用：readLines 會丟掉換行種類和解不開的位元組）
 function Codec.copyVerified(from, to)
     local bytes = readBytes(from)
@@ -110,7 +106,7 @@ function Codec.copyVerified(from, to)
     if not out then return false end
     pcall(function() out:writeBytes(bytes) end) -- 每個字元寫低 8 位元
     pcall(function() out:close() end)
-    return Codec.sameBytes(from, to)
+    return readBytes(to) == bytes
 end
 
 -- 名稱清理同收藏 cleanLabel：去頭尾空白；空白回 nil, true；長度以 Kahlua String.len 計

@@ -693,11 +693,19 @@ do
     eq(t.core.placesError(0), "damaged", "備份打不開時按鈕還在")
     fs.broken[BAK] = nil
     eq(t.core.placesStartOver(0), true, "打得開後直接再按就成功"); eq(fs.files[bak1], BADBAK, "這次有另存備份")
-    -- 另存到一半時玩家把好的檔放回來：不清空，下一次按或編輯就讀到它
+    -- 另存到一半時玩家把好的檔放回來（主檔或備份）：不清空，那份收藏直接能用
+    for during, back in pairs({ [main1] = BAK, [bak1] = PATH }) do
+        t, fs = open({ [PATH] = BAD, [BAK] = BADBAK })
+        fs.onOutput = { [during] = function() fs.files[back] = GOOD end }
+        eq(t.core.placesStartOver(0), false, back .. "：另存期間換上好檔就不清")
+        eq(fs.files[back], GOOD, back .. "：換上的好檔不動"); eq(t.core.placesError(0), nil, back .. "：解鎖")
+        eq(t.core.placesState(0).count, 2, back .. "：換上的收藏直接能用")
+    end
+    -- 放回好的備份、主檔卻打不開：看得到收藏，不說成沒有可用的備份
     t, fs = open({ [PATH] = BAD, [BAK] = BADBAK })
-    fs.onOutput = { [bak1] = function() fs.files[PATH] = GOOD end }
-    eq(t.core.placesStartOver(0), false, "另存期間換上好檔就不清"); eq(fs.files[PATH], GOOD, "換上的好檔不動")
-    eq(t.core.placesStartOver(0), false, "再按時已經讀得懂"); eq(t.core.placesState(0).count, 2, "換上的收藏直接能用")
+    fs.files[BAK] = GOOD; fs.broken[PATH] = true; fs.lossy = PATH
+    eq(t.core.placesStartOver(0), false, "主檔打不開不清"); eq(fs.files[BAK], GOOD, "好的備份不動")
+    eq(t.core.placesState(0).count, 2, "備份的收藏看得到"); eq(t.core.placesError(0), "unreadable", "只讀但不出現按鈕")
     t, fs = open({ [PATH] = BAD, [BAK] = BADBAK })
     t.players[0].dead = true
     eq(t.core.placesStartOver(0), false, "死亡時不做"); eq(fs.files[PATH], BAD, "死亡時檔案不動")

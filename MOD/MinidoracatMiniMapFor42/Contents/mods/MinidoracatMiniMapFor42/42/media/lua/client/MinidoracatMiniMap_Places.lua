@@ -258,7 +258,7 @@ local function mutate(pn, change)
     return result
 end
 -- 壞掉的主檔與備份（還在的）另存成 <原名>.damaged<編號>.txt 與 .damaged<編號>.bak.txt，編號取第一個都沒用過的。
--- 全部存好、主檔這段期間也沒被換過才回主檔的新路徑，否則回 nil。遊戲沒給 Lua 改名或搬檔（ModStorage.java），只能複製
+-- 全部存好才回主檔的新路徑，否則回 nil。遊戲沒給 Lua 改名或搬檔（ModStorage.java），只能複製
 local function keepDamaged(path)
     local stem, backup = path:gsub("%.txt$", ""), Codec.backupPath(path)
     for i = 1, 999 do
@@ -266,7 +266,6 @@ local function keepDamaged(path)
         if cacheFileExists(to) == false and cacheFileExists(Codec.backupPath(to)) == false then
             local saved = Codec.copyVerified(path, to)
                 and (cacheFileExists(backup) == false or Codec.copyVerified(backup, Codec.backupPath(to)))
-                and Codec.sameBytes(path, to)
             return saved and to or nil
         end
     end
@@ -282,12 +281,15 @@ local function startOver(pn)
         if ok and saved then
             warn(pn, "start over", "damaged file kept as " .. saved .. ", its backup (if any) as "
                 .. Codec.backupPath(saved) .. ROOTS)
-            if commit(slot, emptyState()) then return true end
+            _, reason = writable(pn) -- 另存期間玩家可能放回好的檔：再重讀一次，還是壞的才清空
+            if not reason then return false end
+            if reason == "damaged" and commit(slot, emptyState()) then return true end
         else
             warn(pn, "start over", ok and "could not copy the damaged files" or saved)
         end
     end
-    slot.error = "damaged" -- 重讀可能改成「讀不到」：說明和按鈕留著，玩家處理好直接再按，下次照樣先重讀
+    -- 重讀可能改成「讀不到」：沒有收藏可看時說明和按鈕留著，玩家處理好直接再按，下次照樣先重讀
+    if slot.state.count == 0 then slot.error = "damaged" end
     return false, "failed"
 end
 local function append(state, x, y, label)
