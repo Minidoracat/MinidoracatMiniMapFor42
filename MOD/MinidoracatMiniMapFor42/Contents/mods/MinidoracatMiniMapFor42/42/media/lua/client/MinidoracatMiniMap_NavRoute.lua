@@ -314,7 +314,7 @@ local function cloneStreet(street)
         src = street.src, width = street.width, pts = pts,
         canonicalSrc = street.canonicalSrc,
         repairIndex = street.repairIndex, noJunction = street.noJunction,
-        searchable = street.searchable,
+        searchable = street.searchable, twins = street.twins, kin = street.kin,
         segRemoved = {}, segWidth = {}, segSurface = {},
     }
     local segRemoved, segWidth, segSurface =
@@ -542,8 +542,227 @@ function NavCore.streetSearchable(street)
     return false
 end
 
+-- street 在街道格 (cx,cy) 有沒有路。一般街道：自己沒佔這格（nil）或這格就是自己的。
+-- twins＝同一條路的各個版本（在 streets 的序號，第一個是原版、其餘是地圖 MOD 帶的副本，見 NavCore.settle），每格只由
+-- 一個畫：這格的主人有自己的版本就用它的，否則用原版；原版被第三張圖蓋住時，照舊讓沒佔這格的副本通過（只取第一個）。
+-- 選定的版本在這裡被切掉（navCut／RoadPatch remove）就是沒路，別的版本不補。
+function NavCore.drawsCell(street, winnerOf, cx, cy, streets)
+    if street.twins then
+        local owner, free = winnerOf(cx, cy, nil), nil
+        for k = 1, #street.twins do
+            local other = streets[street.twins[k]]
+            local src = other.canonicalSrc or other.src
+            if src == owner then return other == street end
+            if not free and winnerOf(cx, cy, src) == nil then free = other end
+        end
+        return free == street
+    end
+    local source = street.canonicalSrc or street.src
+    local winner = winnerOf(cx, cy, source)
+    return winner == nil or source == nil or winner == source
+end
 
-function NavCore.streetIndexAnchor(street, winnerOf, tsBuf)
+-- 離 (x,y) 最近的那段：距離平方、段號、最近點；closedOnly＝只看封掉的段。
+function NavCore.nearestSeg(street, x, y, closedOnly)
+    local pts, removed = street.pts, street.segRemoved
+    local best, seg, atX, atY = math.huge, nil, nil, nil
+    for i = 1, #pts / 2 - 1 do
+        if not closedOnly or removed[i] == true then
+            local d2, _, qx, qy = projPointSeg(x, y, pts[i * 2 - 1], pts[i * 2], pts[i * 2 + 1], pts[i * 2 + 2])
+            if d2 < best then best, seg, atX, atY = d2, i, qx, qy end
+        end
+    end
+    return best, seg, atX, atY
+end
+
+-- street 上離 (x,y) 最近的點：距離平方、從路頭量的路長、座標。
+function NavCore.pathAt(street, x, y)
+    local pts = street.pts
+    local d2, seg, qx, qy = NavCore.nearestSeg(street, x, y, false)
+    local s = sqrt(dist2(pts[seg * 2 - 1], pts[seg * 2], qx, qy))
+    for i = 1, seg - 1 do s = s + sqrt(dist2(pts[i * 2 - 1], pts[i * 2], pts[i * 2 + 1], pts[i * 2 + 2])) end
+    return d2, s, qx, qy
+end
+
+-- street 封掉、而且在自己地上的每一截（相連的算同一截）：頭尾座標、長度與起點的路長。legs＝裡面每一段直的（4 格以上）再各算一截
+-- （leg）：封路中間有彎時，原版那條走完其中一段再直走，也是把地圖封掉的那一段接回來。只對原版那條這樣看：地圖的路直走過
+-- 原版刪掉的彎，是作者改的路，修正前就在畫。
+function NavCore.barriers(street, winnerOf, legs)
+    local pts, src, ts, out, chain, leg, walked = street.pts, street.canonicalSrc or street.src, {}, {}, nil, nil, 0
+    for i = 1, #pts / 2 - 1 do
+        local x1, y1, dx, dy = pts[i * 2 - 1], pts[i * 2], pts[i * 2 + 1] - pts[i * 2 - 1], pts[i * 2 + 2] - pts[i * 2]
+        local long = sqrt(dx * dx + dy * dy)
+        for k = 1, cellBoundaryTs(x1, y1, x1 + dx, y1 + dy, ts) - 1 do
+            local t0, t1 = ts[k], ts[k + 1]
+            local tm = (t0 + t1) * 0.5
+            if (t1 - t0) * long <= 1e-9 then -- 重複的點、起點在格線上：零長度，不算
+            elseif street.segRemoved[i] ~= true or winnerOf(floor((x1 + dx * tm) / STREET_CELL), floor((y1 + dy * tm) / STREET_CELL), nil) ~= src then
+                chain, leg = nil, nil
+            else
+                if not chain then
+                    chain = { x1 = x1 + dx * t0, y1 = y1 + dy * t0, long = 0, s0 = walked + long * t0 }
+                    out[#out + 1] = chain
+                end
+                -- 零碎的小段（不到 4 格）差 10 度內就併，夠長的只接同一直線上的
+                if not leg or dx * leg.dx + dy * leg.dy < (leg.long < 4 and long < 4 and 0.985 or 0.999) * long * leg.dLong then
+                    leg = { x1 = x1 + dx * t0, y1 = y1 + dy * t0, long = 0, dx = dx, dy = dy, dLong = long, leg = true }
+                end
+                if legs and leg.long < 4 and leg.long + long * (t1 - t0) >= 4 then out[#out + 1] = leg end
+                chain.x2, chain.y2, chain.long = x1 + dx * t1, y1 + dy * t1, chain.long + long * (t1 - t0)
+                leg.x2, leg.y2, leg.long = chain.x2, chain.y2, leg.long + long * (t1 - t0)
+            end
+        end
+        walked = walked + long
+    end
+    return out
+end
+
+-- street 從路長 s0 到 s1 是不是一直走在 other 旁邊。沒有那麼長的路就不算。
+function NavCore.follows(street, other, tol, s0, s1)
+    local pts, walked = street.pts, 0
+    for i = 1, #pts / 2 - 1 do
+        local x1, y1, dx, dy = pts[i * 2 - 1], pts[i * 2], pts[i * 2 + 1] - pts[i * 2 - 1], pts[i * 2 + 2] - pts[i * 2]
+        local long = sqrt(dx * dx + dy * dy)
+        for s = math.max(s0, walked), math.min(s1, walked + long) do
+            local t = long > 0 and (s - walked) / long or 0
+            if NavCore.nearestSeg(other, x1 + dx * t, y1 + dy * t, false) > tol * tol then return false end
+        end
+        walked = walked + long
+    end
+    return s0 >= 0 and s1 <= walked
+end
+
+-- near＝street 離 other 封段夠近的小段。標出 hide＝會把封掉的路接回來的部分：
+-- 1. 走完一截封路（barriers）：兩頭都在路邊、中間沒離開，而且順著它的方向走過四分之三，或前後兩倍吸附距離都還和 other
+--    走在一起（路障短又斜、有彎時，方向看不準）。leg 要順著走，而且至少一側走在一起，才不是橫越。靠的是折返
+--    回來的那一線（髮夾彎、雙線道）不算：順著封段走，在 other 上卻多半倒著走。原版封掉的路繞出去再回來（環路、大彎），地圖的
+--    路只是經過頭尾旁邊，也不算（vanilla＝street 是原版那條）。
+-- 2. 連續平行（差 10 度內）跟著封掉的路走兩倍吸附距離以上。
+-- 其餘照畫：在封段起點附近就轉走（圓角、轉角畫偏幾格）、橫越、從封掉的彎角斜切過去，都是另一條開放的路。
+function NavCore.markReopened(street, other, tol, near, ends, vanilla)
+    for e = 1, #ends do
+        local bar = ends[e]
+        local da, a, ax, ay = NavCore.pathAt(street, bar.x1, bar.y1)
+        local db, b, bx, by = NavCore.pathAt(street, bar.x2, bar.y2)
+        local chord = dist2(bar.x1, bar.y1, bar.x2, bar.y2)
+        local ahead = chord > 1e-6 and (bar.x2 - bar.x1) * (bx - ax) + (bar.y2 - bar.y1) * (by - ay) >= 0.75 * chord
+        local way, passes, bend, firm = a > b and -1 or 1, false, false, false
+        if a > b then a, b = b, a end
+        if da <= tol * tol and db <= tol * tol then
+            local before, after = NavCore.follows(street, other, tol, a - tol * 2, a), NavCore.follows(street, other, tol, b, b + tol * 2)
+            if bar.leg then passes = ahead and (before or after) else passes = ahead or before and after end
+            if not vanilla then passes = passes and NavCore.follows(other, street, tol, bar.s0, bar.s0 + bar.long - 1e-6) end
+            firm = before and after
+            -- 封段是彎角、前後又都沒走在一起：只看頭尾會把斜切過彎角的也當成走完，要再看走向
+            bend = chord < 0.8 * bar.long * bar.long and not before and not after
+        end
+        if passes then
+            local long, covered, back, same = b - a, 0, 0, 0
+            if long < 1 then a, b = a - 0.5, b + 0.5 end -- 路障和路垂直：兩頭對到同一點，也要切開
+            for k = 1, #near do
+                local piece, last = near[k], near[k - 1]
+                local part = math.max(math.min(piece.s1, b) - math.max(piece.s0, a), 0)
+                covered, same = covered + part, same + part * piece.cos
+                if last and (piece.at - last.at) * way < -0.5 * (piece.s1 - piece.s0) then back = back + part end
+            end
+            local all = covered >= long - 0.01 and (not ahead or back * 2 <= covered) and (not bend or same >= 0.8 * covered)
+            for k = 1, all and #near or 0 do
+                local mid = (near[k].s0 + near[k].s1) * 0.5
+                if mid >= a and mid <= b then near[k].hide, near[k].own = true, near[k].own or firm end
+            end
+        end
+    end
+    local first = nil
+    for k = 1, #near + 1 do
+        local piece = near[k]
+        if first and not (piece and piece.along and piece.s0 <= near[k - 1].s1 + 1e-6) then -- 不平行了，或離開過
+            for q = first, near[k - 1].s1 - near[first].s0 >= tol * 2 and k - 1 or 0 do near[q].hide = true end
+            first = nil
+        end
+        if piece and piece.along then first = first or k end
+    end
+end
+
+-- 各畫各的版本（kin 相同、不是 twins）：有一版在自己的地上封了一段（地圖的 navCut、原版的 RoadPatch remove），別的版本
+-- 不能把它接回來（markReopened）。shut＝有封掉路段的版本；vanilla＝street 是原版那條。回傳要拿掉的部分 { 起段, 起 t, 訖段, 訖 t, ... }。
+-- 離封段在這兩條路的吸附距離內才看，每 1 格以內一小段；看封的那一點在誰的地上（路貼著格線走時，兩版會差一格落在線的兩側）；
+-- 前後都走在一起的不用再看：路障斜跨格線時，對到的點可能落在線的另一側。
+function NavCore.shutParts(street, shut, winnerOf, vanilla)
+    local pts, parts = street.pts, {}
+    for k = 1, #shut do
+        local other = shut[k]
+        local src, tol = other.canonicalSrc or other.src, (street.width + other.width) * 0.5 + ATTACH_SLACK
+        local near, walked, opts = {}, 0, other.pts
+        for i = 1, other ~= street and #pts / 2 - 1 or 0 do
+            local x1, y1, dx, dy = pts[i * 2 - 1], pts[i * 2], pts[i * 2 + 1] - pts[i * 2 - 1], pts[i * 2 + 2] - pts[i * 2]
+            local long = sqrt(dx * dx + dy * dy)
+            local far = NavCore.nearestSeg(other, x1 + dx * 0.5, y1 + dy * 0.5, true)
+            local steps = sqrt(math.max(far, 0)) - long * 0.5 <= tol and math.max(math.ceil(long), 1) or 0 -- 整段都離封段遠的不用細看
+            for q = 1, steps do
+                local t0, t1, tm = (q - 1) / steps, q / steps, (q - 0.5) / steps
+                local d2, seg, qx, qy = NavCore.nearestSeg(other, x1 + dx * tm, y1 + dy * tm, true)
+                if d2 <= tol * tol then
+                    -- 最近的那段沒封（髮夾彎隔壁那趟）不算跟著封段走；已經走過封段的頭尾不算平行
+                    local anyD2, at = NavCore.pathAt(other, x1 + dx * tm, y1 + dy * tm)
+                    local own = winnerOf(floor(qx / STREET_CELL), floor(qy / STREET_CELL), nil) == src
+                    local ax, ay, bx, by = opts[seg * 2 - 1], opts[seg * 2], opts[seg * 2 + 1], opts[seg * 2 + 2]
+                    local _, t = projPointSeg(x1 + dx * tm, y1 + dy * tm, ax, ay, bx, by)
+                    local cos = math.abs(dx * (bx - ax) + dy * (by - ay)) / math.max(1e-9, long * sqrt(dist2(ax, ay, bx, by)))
+                    near[#near + 1] = { i = i, t0 = t0, t1 = t1, s0 = walked + t0 * long, s1 = walked + t1 * long, own = own, at = at, cos = cos,
+                        along = own and d2 <= anyD2 + 1e-6 and t > 0 and t < 1 and cos >= 0.985 }
+                end
+            end
+            walked = walked + long
+        end
+        if near[1] then NavCore.markReopened(street, other, tol, near, NavCore.barriers(other, winnerOf, vanilla), vanilla) end
+        for q = 1, #near do
+            local piece, p = near[q], #parts
+            if piece.hide and piece.own and parts[p - 1] == piece.i and parts[p] == piece.t0 then
+                parts[p] = piece.t1
+            elseif piece.hide and piece.own then
+                parts[p + 1], parts[p + 2], parts[p + 3], parts[p + 4] = piece.i, piece.t0, piece.i, piece.t1
+            end
+        end
+    end
+    return parts
+end
+
+-- 把 shutParts 的部分標成封掉：回傳換了點列的副本（原表留給之後重建），沒有要拿掉的就回原本那條。
+function NavCore.hideParts(street, parts)
+    if not parts[1] then return street end
+    local copy, pts, n = {}, {}, 0
+    for key, value in pairs(street) do copy[key] = value end
+    copy.pts, copy.segRemoved = pts, {}
+    copy.segWidth, copy.segSurface = street.segWidth and {}, street.segSurface and {}
+    for i = 1, #street.pts / 2 - 1 do
+        local x1, y1, x2, y2 = street.pts[i * 2 - 1], street.pts[i * 2], street.pts[i * 2 + 1], street.pts[i * 2 + 2]
+        local t = 0
+        while t < 1 do
+            local stop, hide = 1, street.segRemoved ~= nil and street.segRemoved[i] == true
+            for p = 1, #parts, 4 do
+                local from = parts[p] < i and 0 or parts[p] == i and parts[p + 1] or 2
+                local to = parts[p + 2] > i and 1 or parts[p + 2] == i and parts[p + 3] or -1
+                if from <= t and t < to then
+                    hide = true
+                    if to < stop then stop = to end
+                elseif from > t and from < stop and from < to then
+                    stop = from
+                end
+            end
+            n = n + 1
+            pts[n * 2 - 1], pts[n * 2] = x1 + (x2 - x1) * t, y1 + (y2 - y1) * t
+            copy.segRemoved[n] = hide or nil
+            if copy.segWidth then copy.segWidth[n] = street.segWidth[i] end
+            if copy.segSurface then copy.segSurface[n] = street.segSurface[i] end
+            t = stop
+        end
+    end
+    pts[n * 2 + 1], pts[n * 2 + 2] = street.pts[#street.pts - 1], street.pts[#street.pts]
+    return copy
+end
+
+-- 第一個實際有路的子段起點；整條都沒路回 nil。streets＝整份街道表，有 twins 的街才用得到。
+function NavCore.streetIndexAnchor(street, winnerOf, tsBuf, streets)
     if not NavCore.streetSearchable(street) then return nil end
     local pts, removed = street.pts, street.segRemoved
     local source = street.canonicalSrc or street.src
@@ -558,8 +777,7 @@ function NavCore.streetIndexAnchor(street, winnerOf, tsBuf)
                 if t1 - t0 > 1e-9 then
                     local tm = (t0 + t1) * 0.5
                     local mx, my = x1 + (x2 - x1) * tm, y1 + (y2 - y1) * tm
-                    local winner = winnerOf(floor(mx / STREET_CELL), floor(my / STREET_CELL), source)
-                    if winner == nil or winner == source then
+                    if NavCore.drawsCell(street, winnerOf, floor(mx / STREET_CELL), floor(my / STREET_CELL), streets) then
                         return x1 + (x2 - x1) * t0, y1 + (y2 - y1) * t0
                     end
                 end
@@ -572,7 +790,8 @@ end
 -- NavCore.step(builder, budget) 推進，回傳 true＝完成（builder.graph 就緒）。
 -- streets[i] = { name=街名, src=來源地圖目錄, pts={x1,y1,x2,y2,...} 扁平 }
 -- 選用：repairIndex＝這條街套了 addon streetRepairs 第幾號修正（同圖 0-based 序號），
--- noJunction＝{ 同圖序號, ... }（那筆修正的 noJunction）——兩條街不切交點、不互相吸附。
+-- noJunction＝{ 同圖序號, ... }（那筆修正的 noJunction）——兩條街不切交點、不互相吸附；
+-- twins＝同一條路的各個版本（見 NavCore.drawsCell）；kin＝這條路的原版那條，原版和它的副本相同（見 NavCore.joinCopies），兩者都是 streets 的序號。
 -- winnerOf(cx,cy)→dir|nil：cell 勝出地圖目錄；整個參數為 nil＝fail-open 不裁段。
 function NavCore.newBuild(streets, winnerOf)
     -- （斷口橋接已撤回 2026-08-20：曾以「端點對齊＋距離」合成短街修雙線公路
@@ -606,10 +825,20 @@ function NavCore.newBuild(streets, winnerOf)
             end
         end
     end
-    local maxHalf = DEFAULT_HALFW
+    local maxHalf, hasKin, shut = DEFAULT_HALFW, false, {}
     for i = 1, #streets do
         local street = streets[i]
         local segRemoved, segWidth = street.segRemoved, street.segWidth
+        if street.kin then
+            hasKin = true
+            for si = 1, segRemoved and #street.pts / 2 - 1 or 0 do
+                if segRemoved[si] == true then -- 有封掉路段的版本，見 NavCore.shutParts
+                    shut[street.kin] = shut[street.kin] or {}
+                    table.insert(shut[street.kin], street)
+                    break
+                end
+            end
+        end
         for si = 1, #street.pts / 2 - 1 do
             if not segRemoved or segRemoved[si] ~= true then
                 local wd = segWidth and segWidth[si] or street.width
@@ -649,8 +878,23 @@ function NavCore.newBuild(streets, winnerOf)
             end
         end
     end
+    local drawn = streets
+    for i = 1, winnerOf and hasKin and #streets or 0 do
+        local street = streets[i]
+        if street.kin and not street.twins and shut[street.kin] then
+            local hidden = NavCore.hideParts(street, NavCore.shutParts(street, shut[street.kin], winnerOf, street.kin == i))
+            if hidden ~= street then
+                if drawn == streets then
+                    drawn = {}
+                    for k = 1, #streets do drawn[k] = streets[k] end
+                end
+                drawn[i] = hidden
+            end
+        end
+    end
     return {
-        streets = streets, winnerOf = winnerOf, noJunction = noJunction, noJunctionMissing = noJunctionMissing,
+        streets = drawn, winnerOf = winnerOf, noJunction = noJunction, noJunctionMissing = noJunctionMissing,
+        hasKin = hasKin, twinEnds = {}, shut = shut,
         padTol = maxHalf * 2 + ATTACH_SLACK,
         phase = "gate", si = 1, pi = 1,
         gx1 = {}, gy1 = {}, gx2 = {}, gy2 = {}, gsid = {},
@@ -774,7 +1018,6 @@ local function stepGate(b, budget)
                 if gateEmit(b, x1, y1, x2, y2, b.si, width, surface) and mask then b.gmask[b.gn] = mask end
                 ops = ops + 2
             else
-                local source = street.canonicalSrc or street.src
                 local nts = cellBoundaryTs(x1, y1, x2, y2, b.tsBuf)
                 -- 兩側子段都保留的切點只是資料分格，街道在此連續；前一子段被
                 -- 裁掉時切點才是真的斷口（MOD 地圖接縫），仍須能吸附。
@@ -785,14 +1028,20 @@ local function stepGate(b, budget)
                         local tm = (t0 + t1) * 0.5
                         local mx = x1 + (x2 - x1) * tm
                         local my = y1 + (y2 - y1) * tm
-                        local w = b.winnerOf(floor(mx / STREET_CELL), floor(my / STREET_CELL), source)
-                        local kept = w == nil or source == nil or w == source
+                        local cx, cy = floor(mx / STREET_CELL), floor(my / STREET_CELL)
                         local emitted = false
-                        if kept then
+                        if NavCore.drawsCell(street, b.winnerOf, cx, cy, b.streets) then
                             emitted = gateEmit(b, x1 + (x2 - x1) * t0, y1 + (y2 - y1) * t0,
                                 x1 + (x2 - x1) * t1, y1 + (y2 - y1) * t1,
                                 b.si, width, surface, prevKept)
                             if emitted and mask then b.gmask[b.gn] = mask end
+                        end
+                        -- 換版本的切點，兩個版本都畫到這裡＝街道在此連續，同 pinStart 釘住；另一邊封掉就是一般的路尾
+                        if street.twins and t0 > 1e-9 and emitted ~= prevKept then
+                            local node = quantKey(x1 + (x2 - x1) * t0, y1 + (y2 - y1) * t0)
+                            local key = street.twins[1] .. ":" .. node
+                            if b.twinEnds[key] then b.pinned[node] = true end
+                            b.twinEnds[key] = true
                         end
                         prevKept = emitted
                         ops = ops + 3
@@ -857,14 +1106,27 @@ local function mapTo(b, fx, fy, tx2, ty2, d2)
     end
 end
 
-local function tryAttach(b, ex, ey, ax, ay, bx2, by2, cutSeg, tol)
+-- (x,y) 是不是就在封掉的路段旁邊（shut＝同一條路裡有封掉路段的版本）。
+function NavCore.nearShut(shut, x, y, tol)
+    for k = 1, #shut do
+        local pts, removed = shut[k].pts, shut[k].segRemoved
+        for i = 1, #pts / 2 - 1 do
+            if removed[i] == true and projPointSeg(x, y, pts[i * 2 - 1], pts[i * 2], pts[i * 2 + 1], pts[i * 2 + 2]) <= tol * tol then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+local function tryAttach(b, ex, ey, ax, ay, bx2, by2, cutSeg, tol, shut)
     local pinned = b.pinned
     -- 連續切點不是懸空端點，不得被拖走（AutoDrive 0915 Elder Road：Main St 在
     -- y=11400 的覆蓋切點被拖到 9 格外的 Echo Creek 端點，Elder 西端順著吸附鏈跟過去，
     -- 整段路成了斜穿草地、最遠離路 9.5 格的斜線）。
     if pinned[quantKey(ex, ey)] then return end
     local d2, t, qx, qy = projPointSeg(ex, ey, ax, ay, bx2, by2)
-    if d2 > tol * tol then return end
+    if d2 > tol * tol or shut and NavCore.nearShut(shut, ex, ey, tol) then return end
     -- 端點 vs 段內判定用世界距離（比例 t 對長段失真，codex review）：投影點落
     -- 彼段端點 1 格內＝端點對端點合流；否則＝真 T 字，切段＋端點吸往投影點
     local da2 = dist2(qx, qy, ax, ay)
@@ -909,7 +1171,7 @@ local function tryAttach(b, ex, ey, ax, ay, bx2, by2, cutSeg, tol)
     end
 end
 
-local function processPair(b, i, j)
+local function processPair(b, i, j, shut)
     local x1, y1, x2, y2 = b.gx1[i], b.gy1[i], b.gx2[i], b.gy2[i]
     local x3, y3, x4, y4 = b.gx1[j], b.gy1[j], b.gx2[j], b.gy2[j]
     local t, u = segCross(x1, y1, x2, y2, x3, y3, x4, y4)
@@ -932,10 +1194,10 @@ local function processPair(b, i, j)
     -- 路緣、雙線公路停在近側線）；有一邊是自訂道路時間隙只給 CUSTOM_SLACK
     local slack = (b.gmask[i] or b.gmask[j]) and CUSTOM_SLACK or ATTACH_SLACK
     local tol = b.gwidth[i] * 0.5 + b.gwidth[j] * 0.5 + slack
-    tryAttach(b, x1, y1, x3, y3, x4, y4, j, tol)
-    tryAttach(b, x2, y2, x3, y3, x4, y4, j, tol)
-    tryAttach(b, x3, y3, x1, y1, x2, y2, i, tol)
-    tryAttach(b, x4, y4, x1, y1, x2, y2, i, tol)
+    tryAttach(b, x1, y1, x3, y3, x4, y4, j, tol, shut)
+    tryAttach(b, x2, y2, x3, y3, x4, y4, j, tol, shut)
+    tryAttach(b, x3, y3, x1, y1, x2, y2, i, tol, shut)
+    tryAttach(b, x4, y4, x1, y1, x2, y2, i, tol, shut)
 end
 
 -- 階段 2.5：先把吸附鏈解析到共同代表，再建圖；不能按固定跳數截斷成不同節點。
@@ -1028,6 +1290,7 @@ end
 local function stepPairs(b, budget)
     local ops = 0
     local gsid, gw, gm, noJunction = b.gsid, b.gwidth, b.gmask, b.noJunction
+    local kinOf = b.hasKin and b.streets or nil
     local minx, maxx, miny, maxy = b.gminx, b.gmaxx, b.gminy, b.gmaxy
     while ops < budget do
         local key = b.bkeys[b.bi]
@@ -1054,8 +1317,13 @@ local function stepPairs(b, budget)
                 local cost = 0.125
                 local si, sj = gsid[i], gsid[j]
                 local nj = noJunction and noJunction[si]
+                -- kin 相同＝同一條原版路和地圖帶的副本。逐格拼成一條的（twins）等於同一條街，跳過；
+                -- 各畫各的照常相交，只在封掉的路段旁邊不吸附，免得把缺口接回來
+                local kin = kinOf and kinOf[si].kin
+                if kin and kin ~= kinOf[sj].kin then kin = nil end
+                local same = kin and kinOf[si].twins ~= nil
                 -- 同街段對跳過（含自交，vanilla 無自交街）；addon noJunction 列的兩街也跳過
-                if si ~= sj and not (nj and nj[sj]) then
+                if si ~= sj and not (nj and nj[sj]) and not same then
                     local tol = (gw[i] + gw[j]) * 0.5 + ((gm[i] or gm[j]) and CUSTOM_SLACK or ATTACH_SLACK)
                     if minx[j] - tol <= maxx[i] and minx[i] - tol <= maxx[j]
                         and miny[j] - tol <= maxy[i] and miny[i] - tol <= maxy[j] then
@@ -1069,7 +1337,7 @@ local function stepPairs(b, budget)
                                 error("pair work limit exceeded")
                             end
                             b.seenPair[pk] = true
-                            processPair(b, a, c)
+                            processPair(b, a, c, kin and b.shut[kin])
                         end
                     end
                 end
@@ -1271,7 +1539,7 @@ local function stepCut(b, budget)
             -- 建圖完成即釋放中間產物（bucket/切點/去重表佔記憶體大頭）
             b.buck, b.bkeys, b.cuts, b.seenPair = nil, nil, nil, nil
             b.epMove, b.epStreet, b.junction, b.epKeys = nil, nil, nil, nil
-            b.epOrd, b.epLink, b.pinned, b.keepKey = nil, nil, nil, nil
+            b.epOrd, b.epLink, b.pinned, b.keepKey, b.twinEnds, b.shut = nil, nil, nil, nil, nil, nil
             b.gx1, b.gy1, b.gx2, b.gy2, b.gsid = nil, nil, nil, nil, nil
             b.gwidth, b.gsurface, b.gmask = nil, nil, nil
             return ops
@@ -2809,6 +3077,8 @@ local function beginExtract(mapAPI)
     end
     return {
         list = list, li = 1, si = 0, seenSig = {}, out = {}, outN = 0,
+        rawPts = {}, groups = {}, groupOf = {}, gi = 1, twins = {}, hasKin = false,
+        copies = {}, whole = {}, officials = {}, oi = 1,
         processedStreetCount = 0, totalSegments = 0, searchNameChars = 0,
         omittedSearchNames = 0,
         patch = patch, officialDir = officialDir, tsBuf = {}, pointReads = 0, dropped = 0,
@@ -2826,7 +3096,8 @@ local function sourceOwnsRoadCells(ex, source, pts)
         local n = cellBoundaryTs(x1, y1, x2, y2, ex.tsBuf)
         for j = 1, n - 1 do
             local t = (ex.tsBuf[j] + ex.tsBuf[j + 1]) * 0.5
-            if ex.wof(floor((x1 + (x2 - x1) * t) / STREET_CELL),
+            -- 端點剛好在格界上會切出零長度的一段（或原始點重複），那不算進到隔壁格
+            if ex.tsBuf[j + 1] - ex.tsBuf[j] > 1e-9 and (x1 ~= x2 or y1 ~= y2) and ex.wof(floor((x1 + (x2 - x1) * t) / STREET_CELL),
                 floor((y1 + (y2 - y1) * t) / STREET_CELL), source) ~= nil then
                 return true
             end
@@ -2853,23 +3124,249 @@ local function sigOf(pts)
         .. ":" .. floor(pts[n - 1] * 2 + 0.5) .. ":" .. floor(pts[n] * 2 + 0.5)
 end
 
+-- 收進抽取結果：上限檢查、超量街名改成不可搜尋。
+function NavCore.pushStreet(ex, street)
+    local segments = #street.pts / 2 - 1
+    if ex.totalSegments + segments > MAX_RAW_SEGMENTS then error("raw segment limit exceeded") end
+    if ex.outN - ex.dropped >= MAX_STREETS then error("street count limit exceeded") end
+    local name, originalName = street.name, street.originalName
+    local nameChars = #name + (originalName and #originalName or 0)
+    if #name > MAX_STREET_NAME_LENGTH
+        or (originalName and #originalName > MAX_STREET_NAME_LENGTH)
+        or ex.searchNameChars + nameChars > MAX_SEARCH_NAME_CHARS then
+        street.name, street.originalName, street.searchable = "", nil, false
+        ex.omittedSearchNames = ex.omittedSearchNames + 1
+    else
+        ex.searchNameChars = ex.searchNameChars + nameChars
+    end
+    ex.totalSegments = ex.totalSegments + segments
+    ex.outN = ex.outN + 1
+    ex.out[ex.outN] = street
+    street.pushed = true
+end
+
+-- 標記丟棄並退回占用的額度；真正移除在抽取結束時壓縮。
+function NavCore.dropStreet(ex, street)
+    if not street.pushed then return end -- 還沒收下，沒占額度
+    street.dropped = true
+    ex.dropped = ex.dropped + 1
+    ex.totalSegments = ex.totalSegments - (#street.pts / 2 - 1)
+    if street.searchable then
+        ex.searchNameChars = ex.searchNameChars - #street.name - (street.originalName and #street.originalName or 0)
+    else
+        ex.omittedSearchNames = ex.omittedSearchNames - 1
+    end
+end
+
+-- 地圖 MOD 帶了一條和原版同簽名的路（補充道路照抄原版點列、作者把原版 streets.xml 抄進自己的地圖）：
+-- 原版那條一定留下，否則指紋不齊、RoadPatch 整包不套；MOD 那條只在它自己佔用的格子算數（那裡的地是它的，
+-- 其他地方的地是原版的）。撞到的先分組，全部容器讀完、知道誰是原版之後才結算，結果與載入順序無關；
+-- 兩條都留的配成 twins，交給 NavCore.drawsCell 逐格決定畫誰。沒有原版（含認證過的載體）就照舊先到先贏。
+function NavCore.isOfficialRow(ex, street)
+    return ex.officialDir ~= nil and (street.canonicalSrc or street.src) == ex.officialDir
+end
+
+-- 撞到已收下的 holder 還要不要讀：原版（或認證中的載體）撞到非原版的、另一張地圖的副本。其餘照舊丟棄。
+function NavCore.contends(ex, entry, holder)
+    if not ex.officialDir or entry.repeated then return false end
+    if entry.official or entry.cert then return not NavCore.isOfficialRow(ex, holder) end
+    return entry.src ~= nil and entry.src ~= holder.src
+end
+
+-- 原版那條進了組就接手簽名：之後的載體直接當重複丟掉，地圖的副本仍進同一組。
+function NavCore.clash(ex, holder, street)
+    local group = ex.groupOf[holder]
+    if not group then
+        group = { holder }
+        ex.groupOf[holder] = group
+        ex.groups[#ex.groups + 1] = group
+    end
+    for i = 1, NavCore.isOfficialRow(ex, street) and 0 or #group do -- 同一張圖重複的列只留第一條，不重複吃額度
+        if group[i].src == street.src and sigOf(group[i].pts) == sigOf(street.pts) then return end
+    end
+    group[#group + 1] = street
+    ex.groupOf[street] = group
+    if NavCore.isOfficialRow(ex, street) then ex.seenSig[sigOf(street.pts)] = street end
+end
+
+-- 官方列（原版容器、整包認證過的載體）已經有同簽名的列在 holder。
+function NavCore.officialArrived(ex, holder, street)
+    if not NavCore.isOfficialRow(ex, holder) then
+        NavCore.clash(ex, holder, street)
+    elseif street.pushed then
+        NavCore.dropStreet(ex, street)
+        ex.seenSig[sigOf(street.pts)] = holder
+    end
+end
+
+-- row 是哪一條原版路的副本：先找整條點列逐點相同的（修正後真正要畫的優先，再比修正前）回 true；都沒有才退到只有
+-- 簽名相同的，回 false（兩條路，不能互相代替：逐格拼起來，格界兩側可能差很遠、或沿格線走時兩邊都不畫）。
+-- 這時全部容器已讀完，seenSig 指到的就是原版列（有的話）。簽名都對不上＝和原版無關，回 nil。
+function NavCore.officialFor(ex, row)
+    for pass = 1, 4 do
+        local pts = pass % 2 == 1 and row.pts or ex.rawPts[row]
+        local hit = pts and ex.seenSig[sigOf(pts)]
+        if hit and NavCore.isOfficialRow(ex, hit) then
+            local same = #pts == #hit.pts
+            for i = 1, same and #pts or 0 do same = same and pts[i] == hit.pts[i] end
+            if same or pass > 2 then return hit, same end
+        end
+    end
+    return nil, false
+end
+
+-- 兩個版本能不能逐格拼成一條路：從頭走到尾，每次換到另一張圖的地都在同一個節點、換到同一張圖，拼起來才不會斷。
+-- 兩端在地圖自己的地上可以不同（那裡只畫地圖那條），在別人的地上也要相同。對不上（地圖的修正讓路多穿過一張圖的地、
+-- 在格界偏開）就不拼：兩條都留，地圖那條照舊整條畫。
+function NavCore.sameHandovers(ex, official, row)
+    local walks = {}
+    for side = 1, 2 do
+        local pts, runs, n, last = side == 1 and official.pts or row.pts, {}, 0, nil
+        for i = 1, #pts - 2, 2 do
+            local x1, y1, x2, y2 = pts[i], pts[i + 1], pts[i + 2], pts[i + 3]
+            for j = 1, cellBoundaryTs(x1, y1, x2, y2, ex.tsBuf) - 1 do
+                local t0, t1 = ex.tsBuf[j], ex.tsBuf[j + 1]
+                if t1 - t0 > 1e-9 then
+                    local t = (t0 + t1) * 0.5
+                    local owner = ex.wof(floor((x1 + (x2 - x1) * t) / STREET_CELL), floor((y1 + (y2 - y1) * t) / STREET_CELL), nil)
+                    if n == 0 or owner ~= last then
+                        n, last = n + 1, owner
+                        runs[n] = n == 1 and owner == row.src and ""
+                            or quantKey(x1 + (x2 - x1) * t0, y1 + (y2 - y1) * t0) .. "@" .. tostring(owner)
+                    end
+                end
+            end
+        end
+        runs[n + 1] = last == row.src and "" or quantKey(pts[#pts - 1], pts[#pts])
+        walks[side] = table.concat(runs, "|")
+    end
+    return walks[1] == walks[2]
+end
+
+-- 一組撞在一起的路：原版那條收下，地圖的副本歸到它那條原版路（ex.copies，可能散在好幾組），全部歸完才 joinCopies。
+-- 和原版無關的照舊先到先贏，但只和留下來的比：先到的那份沒佔地而丟掉時，後到的要補回來。
+function NavCore.settle(ex, group)
+    local held = {} -- 留下來的地圖路的簽名 → 那條是不是和原版無關
+    for i = 1, #group do
+        local row = group[i]
+        if NavCore.isOfficialRow(ex, row) then
+            if not row.pushed then NavCore.pushStreet(ex, row) end
+        else
+            local official, same = NavCore.officialFor(ex, row)
+            local sig, raw = NavCore.rowSigs(ex, row)
+            -- 沒經過自己的地就用不到這份副本；修正讓路避開自己的地時，原版那條仍會在那裡被裁掉，副本要留著
+            local moved = not same or ex.rawPts[row] ~= nil
+            if official and not (row.src and (sourceOwnsRoadCells(ex, row.src, row.pts)
+                or moved and sourceOwnsRoadCells(ex, row.src, official.pts))) then
+                NavCore.dropStreet(ex, row)
+                -- 認證沒過的翻譯載體：原版沒有譯名時沿用它的，玩家照地圖上看到的名字仍搜得到
+                if (same or sig == sigOf(official.pts)) and official.src == ex.officialDir
+                    and not official.originalName and row.name ~= "" and row.name ~= official.name then
+                    official.name, official.originalName = row.name, official.name
+                end
+            elseif not official then
+                if row.pushed or held[sig] == nil and held[raw] == nil then
+                    held[sig], held[raw] = true, true
+                    if not row.pushed then NavCore.pushStreet(ex, row) end
+                end
+            elseif row.pushed or not held[sig] then
+                held[sig], held[raw] = held[sig] or false, held[raw] or false
+                local copies = ex.copies[official]
+                if not copies then
+                    copies = {}
+                    ex.copies[official] = copies
+                    ex.officials[#ex.officials + 1] = official
+                end
+                local at = #copies
+                while at > 0 and copies[at].at > row.at do copies[at + 1], at = copies[at], at - 1 end -- 照讀到的先後
+                copies[at + 1] = row
+                if not (same and NavCore.sameHandovers(ex, official, row)) then ex.whole[official] = true end
+            end
+        end
+    end
+end
+
+-- 畫的簽名、修正前的簽名（沒修正就相同）。
+function NavCore.rowSigs(ex, row)
+    local sig, raw = sigOf(row.pts), ex.rawPts[row]
+    return sig, raw and sigOf(raw) or sig
+end
+
+-- 一條原版路和它全部的副本。每一份都對得上才逐格拼；有一份對不上就各畫各的，副本照舊先到先贏
+-- （簽名相同只留一份；封了路的一定留，它自己的地上封不封由它決定）。
+function NavCore.joinCopies(ex, official)
+    local copies, twins, kept = ex.copies[official], { official }, {}
+    for i = 1, #copies do
+        local row = copies[i]
+        local sig, raw = NavCore.rowSigs(ex, row)
+        if ex.whole[official] and not row.segRemoved and (kept[sig] or kept[raw]) then
+            NavCore.dropStreet(ex, row)
+        else
+            kept[sig], kept[raw] = true, true
+            official.kin, row.kin, ex.hasKin = official, official, true
+            twins[#twins + 1] = row
+            if not row.pushed then NavCore.pushStreet(ex, row) end
+        end
+    end
+    if not ex.whole[official] then ex.twins[official] = twins end
+end
+
+-- 整包認證通過的載體，把認證期間撞到非原版列而先擱著的街道補進來，一次一條。
+function NavCore.settleHeld(ex, row, legacy)
+    row.canonicalSrc = ex.officialDir
+    local oldSig = sigOf(row.pts)
+    local old = legacy and ex.seenSig[oldSig]
+    if legacy then row.pts, row.width = NavCore.copyPoints(legacy.pts), legacy.width end
+    local sig = sigOf(row.pts)
+    local holder = ex.seenSig[sig]
+    if holder then
+        NavCore.officialArrived(ex, holder, row)
+    else
+        NavCore.pushStreet(ex, row)
+        ex.seenSig[sig] = row
+    end
+    if old and not NavCore.isOfficialRow(ex, old) then -- 地圖帶的舊版那條，現行簽名不同也要一起結算
+        local official = holder and NavCore.isOfficialRow(ex, holder) and holder or row
+        NavCore.clash(ex, old, official)
+        ex.seenSig[oldSig] = official
+    end
+end
+
+function NavCore.copyPoints(points)
+    local pts = {}
+    for i = 1, #points do pts[i] = points[i] end
+    return pts
+end
+
+-- 壓縮後、套 RoadPatch 前把配對換成序號（applyRoadPatches 換掉表但保留 1..#streets 的序號）。
+function NavCore.linkTwins(ex)
+    local at = {}
+    for i = 1, ex.outN do at[ex.out[i]] = i end
+    for _, group in pairs(ex.twins) do
+        local twins = {}
+        for k = 1, #group do twins[k] = at[group[k]] end
+        for k = 1, #group do group[k].twins = twins end
+    end
+    for i = 1, ex.outN do
+        local row = ex.out[i]
+        if row.kin then row.kin = at[row.kin] end
+    end
+end
+
 -- 容器整包認證通過後才把舊版點列換成現行官方幾何（未通過＝保留原始資料）。換算後若同一條
 -- 現行街道已由別的容器抽出（官方與載體同時載入），丟棄這份，免得 applyRoadPatches 見到
--- 同指紋兩次而整包判不符；丟棄的列在抽取結束時壓縮。
+-- 同指紋兩次而整包判不符；丟棄的列在抽取結束時壓縮。撞到的是地圖 MOD 的副本就配對。
 local function applyLegacyUpgrades(ex, entry)
     local ups = entry.ups
     for k = 1, entry.upN, 2 do
         local street, legacy = ex.out[ups[k]], ups[k + 1]
         local sig = sigOf(legacy.pts)
-        if sig ~= sigOf(street.pts) and ex.seenSig[sig] then
-            street.dropped = true
-            ex.dropped = ex.dropped + 1
-        else
-            local pts = {}
-            for i = 1, #legacy.pts do pts[i] = legacy.pts[i] end
-            street.pts, street.width = pts, legacy.width
-            ex.seenSig[sig] = true
+        local holder = sig ~= sigOf(street.pts) and ex.seenSig[sig] or nil
+        if not (holder and NavCore.isOfficialRow(ex, holder)) then
+            street.pts, street.width = NavCore.copyPoints(legacy.pts), legacy.width
+            ex.seenSig[sig] = holder or street
         end
+        if holder then NavCore.officialArrived(ex, holder, street) end
     end
     logf("legacy", string.format(
         "street carrier %s certified after upgrading %d previous-official street geometries",
@@ -2894,24 +3391,47 @@ local function stepExtract(ex)
     while done < EXTRACT_STREETS_PER_TICK do
         local entry = ex.list[ex.li]
         if not entry then
+            while ex.groups[ex.gi] do
+                if done >= EXTRACT_STREETS_PER_TICK then return false end
+                local group = ex.groups[ex.gi]
+                NavCore.settle(ex, group)
+                ex.gi, done = ex.gi + 1, done + #group
+            end
+            while ex.officials[ex.oi] do
+                if done >= EXTRACT_STREETS_PER_TICK then return false end
+                local official = ex.officials[ex.oi]
+                NavCore.joinCopies(ex, official)
+                ex.oi, done = ex.oi + 1, done + #ex.copies[official]
+            end
             if ex.dropped > 0 then compactDropped(ex) end
+            if ex.hasKin then NavCore.linkTwins(ex) end
             return true
         end
         local streets = entry.streets
         if not streets then
             streets = getStreets(entry.data)
             entry.streets, entry.n, entry.outStart = streets, streets:size(), ex.outN
+            entry.official = entry.src ~= nil and entry.src == ex.officialDir and not entry.supplement
             entry.cert = ex.patch and ex.officialDir and not entry.repeated and not entry.supplement
                 and entry.src ~= ex.officialDir
             entry.hits, entry.hitSet = 0, entry.cert and {} or nil
         end
         if ex.si >= entry.n then
-            if entry.cert and entry.hits == ex.patch.geometryCount then
-                if entry.upN then applyLegacyUpgrades(ex, entry) end
+            if entry.cert and entry.hits == ex.patch.geometryCount and not entry.certified then
                 for i = entry.outStart + 1, ex.outN do ex.out[i].canonicalSrc = ex.officialDir end
+                if entry.upN then applyLegacyUpgrades(ex, entry) end
+                entry.certified = true
             end
-            entry.streets, entry.data, entry.hitSet, entry.ups = nil, nil, nil, nil
-            ex.li, ex.si = ex.li + 1, 0
+            local at = entry.heldAt or 1
+            local held = entry.certified and entry.held and entry.held[at]
+            if held then
+                NavCore.settleHeld(ex, held, entry.heldLegacy[at])
+                entry.heldAt, done = at + 1, done + 1
+            else
+                entry.streets, entry.data, entry.hitSet, entry.ups = nil, nil, nil, nil
+                entry.held, entry.heldLegacy = nil, nil
+                ex.li, ex.si = ex.li + 1, 0
+            end
         else
             local st = streets:get(ex.si)
             ex.si, done = ex.si + 1, done + 1
@@ -2944,9 +3464,10 @@ local function stepExtract(ex)
                 local yl = replacement and replacement[#replacement] or rawYL
                 local sig = pointCount .. ":" .. floor(x0 * 2 + 0.5) .. ":" .. floor(y0 * 2 + 0.5)
                     .. ":" .. floor(xl * 2 + 0.5) .. ":" .. floor(yl * 2 + 0.5)
-                if replacement and ex.seenSig[sig] then ex.seenSig[rawSig] = true end
-                local duplicate = ex.seenSig[rawSig] or ex.seenSig[sig]
-                if not NavCore.isRailroadStreet(originalName, rawX0, rawY0) and (entry.cert or not duplicate) then
+                local holder = ex.seenSig[sig] or ex.seenSig[rawSig]
+                if holder and not ex.seenSig[rawSig] then ex.seenSig[rawSig] = holder end
+                if not NavCore.isRailroadStreet(originalName, rawX0, rawY0)
+                    and (entry.cert or not holder or NavCore.contends(ex, entry, holder)) then
                     ex.pointReads = ex.pointReads + pointCount
                     if ex.pointReads > MAX_EXTRACT_POINTS then error("street extraction point limit exceeded") end
                     local pts = {}
@@ -2970,43 +3491,40 @@ local function stepExtract(ex)
                             entry.hits = entry.hits + 1
                         end
                     end
-                    if not duplicate then
-                        if not fingerprint and (not validStreetPoints(pts) or not validWidth(width)) then
-                            error("street geometry/width invalid")
-                        end
-                        if ex.totalSegments + pointCount - 1 > MAX_RAW_SEGMENTS then
-                            error("raw segment limit exceeded")
-                        end
-                        if ex.outN >= MAX_STREETS then error("street count limit exceeded") end
-                        local searchable = true
+                    local usable = fingerprint ~= nil or (validStreetPoints(pts) and validWidth(width))
+                    if not usable and not holder then error("street geometry/width invalid") end
+                    if usable and (not holder or NavCore.contends(ex, entry, holder)) then -- 上面可能剛把 cert 判掉
                         if originalName == name then originalName = nil end
-                        local nameChars = #name + (originalName and #originalName or 0)
-                        if #name > MAX_STREET_NAME_LENGTH
-                            or (originalName and #originalName > MAX_STREET_NAME_LENGTH)
-                            or ex.searchNameChars + nameChars > MAX_SEARCH_NAME_CHARS then
-                            name, originalName, searchable = "", nil, false
-                            ex.omittedSearchNames = ex.omittedSearchNames + 1
-                        else
-                            ex.searchNameChars = ex.searchNameChars + nameChars
-                        end
-                        ex.totalSegments = ex.totalSegments + pointCount - 1
-                        ex.seenSig[sig], ex.seenSig[rawSig] = true, true
-                        ex.outN = ex.outN + 1
-                        ex.out[ex.outN] = {
+                        local street = {
                             name = name, src = entry.src, width = width, pts = pts,
-                            originalName = originalName, searchable = searchable,
+                            originalName = originalName, searchable = true, at = ex.processedStreetCount,
                             repairIndex = repair and ex.si - 1 or nil, noJunction = repair and repair.noJunction or nil,
                         }
+                        if replacement then ex.rawPts[street] = repair.expectedPoints end
                         local navCut = repair and repair.navCut
                         if navCut then -- 只從導航拿掉這幾段（0-based 段序；顯示照畫），NavCore 與 RoadPatch 共用 segRemoved
                             local removed = {}
                             for k = 1, #navCut do removed[navCut[k] + 1] = true end
-                            ex.out[ex.outN].segRemoved = removed
+                            street.segRemoved = removed
                         end
-                        if upgrade and entry.cert then
-                            local ups, upN = entry.ups or {}, entry.upN or 0
-                            ups[upN + 1], ups[upN + 2] = ex.outN, upgrade
-                            entry.ups, entry.upN = ups, upN + 2
+                        if not holder then
+                            NavCore.pushStreet(ex, street)
+                            ex.seenSig[sig], ex.seenSig[rawSig] = street, street
+                            if upgrade and entry.cert then
+                                local ups, upN = entry.ups or {}, entry.upN or 0
+                                ups[upN + 1], ups[upN + 2] = ex.outN, upgrade
+                                entry.ups, entry.upN = ups, upN + 2
+                            end
+                        elseif entry.official then
+                            NavCore.officialArrived(ex, holder, street)
+                        elseif entry.cert then -- 還沒整包通過，先擱著（settleHeld）
+                            local held = entry.held or {}
+                            held[#held + 1] = street
+                            entry.held, entry.heldLegacy = held, entry.heldLegacy or {}
+                            entry.heldLegacy[#held] = upgrade
+                        elseif not NavCore.isOfficialRow(ex, holder) or sourceOwnsRoadCells(ex, entry.src, pts)
+                            or sourceOwnsRoadCells(ex, entry.src, holder.pts) then
+                            NavCore.clash(ex, holder, street) -- 原版已經收下，又沒佔地的（過時的翻譯載體）沒有用處
                         end
                     end
                 end
@@ -3255,7 +3773,19 @@ Events.OnTickEvenPaused.Add(function()
                 local sn = 0
                 for i = 1, ex.outN do
                     local st = ex.out[i]
-                    local ax, ay = NavCore.streetIndexAnchor(st, wof, indexTs)
+                    local ax, ay = NavCore.streetIndexAnchor(st, wof, indexTs, ex.out)
+                    -- 同一條路只列一筆：前面那個版本（原版優先）有路，而且這筆的名字用它都查得到，就不列
+                    local twins = st.twins or st.kin and { st.kin, i }
+                    for k = 1, ax and twins and #twins or 0 do
+                        local twin = ex.out[twins[k]]
+                        if twin == st then break end
+                        if (st.name == twin.name or st.name == twin.originalName)
+                            and (not st.originalName or st.originalName == twin.name or st.originalName == twin.originalName)
+                            and NavCore.streetIndexAnchor(twin, wof, indexTs, ex.out) then
+                            ax = nil
+                            break
+                        end
+                    end
                     if ax then
                         sn = sn + 1
                         sidx[sn] = {
