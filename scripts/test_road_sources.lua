@@ -579,6 +579,9 @@ do
         local route, state, graph, _, _, core = world(sources, dirs, phys(at.lots or eastCell), { patch = own, px = at.fromX or vanillaPts[1], py = at.fromY or vanillaPts[2], qx = at.toX or vanillaPts[#vanillaPts - 1],
             qy = at.toY or vanillaPts[#vanillaPts], repairs = repair and { [town] = { [0] = repair } } or nil })
         assert(state == "applied", "road patch " .. state)
+        for _, row in ipairs(core.navStreetIndex()) do -- 搜尋結果的位置要在實際有路的地方，不能落在封掉的那段（格界上兩個版本接起來會偏幾格）
+            assert(dist2To(graph, row.x, row.y) < 25, "search result off the road: " .. row.name .. " " .. row.x .. "," .. row.y)
+        end
         return route, graph, core
     end
     local function linked(graph, x1, y1, x2, y2) -- 圖上兩個節點之間有沒有路

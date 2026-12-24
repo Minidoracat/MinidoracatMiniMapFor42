@@ -272,6 +272,10 @@ do
     check(C.chunkCost({ x = 15325, y = 2842, w = 273, h = 156 }) == ekn and ekn == 700, "C12 chunk 數 O(1)（香草最大 700）")
     -- B2：合併的另一個外框在左上方＝負的相對座標；寫得出去就要讀得回來
     local neg = C.newMark(100, 100, 10, 10)
+    -- 類型 37–40 字元的 MOD 容器：第 1 個和 0.66.0 同一個鍵，不然升級後重掃會把翻過的扣掉
+    local long = ("c"):rep(40)
+    check(C.containerKey(neg, 97, 95, 0, long, 1) == "-3,-5,0," .. long and C.containerKey(neg, 97, 95, 0, long, 2) == "-3,-5,0,?",
+        "C12b 很長的容器類型沿用舊版的鍵，第 2 個起放不下序號才記成 ?")
     neg.vh, neg.s = 5, 1
     neg.keys, neg.kn = { [C.containerKey(neg, 97, 95, -1, "crate", 1)] = true }, 1
     local st2 = C.emptyStore()
@@ -1661,17 +1665,81 @@ do -- 範圍查詢：查索引和從頭看一遍，結果都和逐筆比一樣�
     end
     check(bad == 0 and grid > 50 and grid < 300, "Q5 300 個亂數範圍、600 棟：不漏、不重複（" .. grid .. " 個走索引）")
 end
+do -- 救主檔時第二次讀不到：不能拿只有備份的內容蓋掉主檔（後來才接的那幾棟只在主檔裡）
+    local s = fresh()
+    for k = 1, 3 do
+        p0.def = homeAt(11000 + k * 20, 11000, 8, 8, 2)
+        ticks(33)
+    end
+    CL.tidyHomes(s.homes)
+    p0.def = homeAt(11100, 11000, 8, 8, 2)
+    ticks(33)
+    CL.saveDue(s)
+    p0.def = nil
+    files[PATHH] = "junk" .. files[PATHH]:sub(5)
+    files[PATHH] = "MMCLRHOMES\t1\t9\n" .. files[PATHH]:match("\n(.*)")
+    local main, bak, Codec, reads = files[PATHH], files[BAKH], MinidoracatMiniMapRoadCodec, 0
+    local readLines = Codec.readLines
+    Codec.readLines = function(p)
+        if p == PATHH then reads = reads + 1 end
+        if reads == 2 and p == PATHH then return nil end
+        return readLines(p)
+    end
+    s = reload()
+    Codec.readLines = readLines
+    check(reads == 2 and s.homes.readOnly and files[PATHH] == main and files[BAKH] == bak, "H24f 第二次讀不到：這次只讀，兩份檔都不動")
+    s = reload()
+    check(s.homes.count == 4 and not s.homes.readOnly, "H24g 下次讀得到就四棟都在")
+end
+do -- 分類改過、整筆搬到另一本（CL.own）：新的那本寫進檔案了才拿掉舊的，隨時當掉都不會兩本都沒有
+    local s = fresh()
+    local function at(book, x) return CL.findIn(book, { x = x, y = 13100, w = 12, h = 12 }, true) end
+    local function stale(x) -- 0.66.0 誤記成資源點、已清空的民宅，已經在檔案裡
+        local m = CL.add(s, { x = x, y = 13100, w = 12, h = 12 })
+        m.vh, m.ch, m.cs = 7, 8, "m"
+        CL.save(s)
+        p0.def = building(x, 13100, 12, 12)
+        ticks(12)
+    end
+    stale(14000)
+    nowMs = nowMs + CL.SAVE_DELAY_MS + 100
+    ticks(10)
+    s = reload()
+    check(at(s.homes, 14000) and at(s.homes, 14000).ch == 8 and not at(s.store, 14000), "H42 資源點檔重寫過、民宅檔還沒到期就當掉：進度在")
+    p0.def = nil
+    ticks(33)
+    stale(14100)
+    s = reload()
+    check(at(s.homes, 14100) and at(s.store, 14100), "H42b 前提：剛搬完就當掉，兩本都有")
+    p0.def = nil
+    ticks(33)
+    p0.def = building(14100, 13100, 12, 12)
+    ticks(33)
+    check(at(s.homes, 14100).ch == 8 and not at(s.store, 14100), "H42c 再走進去就清掉舊的那筆")
+    p0.def = nil
+    ticks(33)
+    s.homes.readOnly = true
+    stale(14200)
+    CL.flush()
+    s = reload()
+    check(at(s.store, 14200) and at(s.store, 14200).ch == 8, "H42d 民宅檔只讀：原本那筆留著")
+    p0.def = nil
+    ticks(33)
+end
 do -- 地圖右鍵、沒點在圖標上：這張地圖有替房子上色才回那一棟與稱呼
     local s, inner, shown = fresh(), {}, true
     local home, shop, own = building(16000, 16000, 12, 12), building(16020, 16000, 12, 12), building(16040, 16000, 12, 12)
+    local wrong = building(16060, 16000, 12, 12)
     poiDefs[shop.id], own.user = true, true
     local oldWorld = getWorld
     function getWorld() -- 外框最後兩排沒有房間（院子）
-        return { getMetaGrid = function() return { getBuildingAt = function(_, x, y)
-            for _, d in ipairs({ home, shop, own }) do
+        local w = oldWorld()
+        w.getMetaGrid = function() return { getBuildingAt = function(_, x, y)
+            for _, d in ipairs({ home, shop, own, wrong }) do
                 if x >= d.x and x < d.x + d.w and y >= d.y and y < d.y + d.h - 2 then return d end
             end
-        end } end }
+        end } end
+        return w
     end
     local frame = {}
     Core.tintShown = function(el) return el == inner and shown end
@@ -1700,6 +1768,14 @@ do -- 地圖右鍵、沒點在圖標上：這張地圖有替房子上色才回�
     byIcon.ch, byIcon.cs = 9, "m"
     check(Core.clearedBuildingAt(0, inner, 16005.5, 16005.5) == byIcon,
         "R8 房子上畫的是圖標標的那筆：選單對著它做，不是另一本的")
+    -- 0.66.0 誤記成資源點的民宅（那裡沒有圖標）：還沒走進去就從地圖標已清空，也要搬到不上傳的那本
+    client = true
+    CL.add(s, { x = 16060, y = 16000, w = 12, h = 12 }).vh = 5
+    box = Core.clearedBuildingAt(0, inner, 16065.5, 16005.5)
+    Core.clearedSet(0, box, true)
+    check(CL.code(0, box) == 2 and CL.findIn(s.homes, box, true) and not CL.findIn(s.store, box, true) and not s.upload,
+        "R9 誤記的民宅照現在的分類標記，不傳給伺服器")
+    client = false
     getWorld, Core.tintShown, Core.zoneFrame = oldWorld, nil, nil
 end
 

@@ -159,7 +159,7 @@ function CL.loadHomes(path)
     if broken and err ~= "unsupported" then
         byKey = {}
         backup, backupErr = read(Codec.backupPath(path), byKey)
-        if info then info = read(path, byKey) end
+        if info then info, err = read(path, byKey) end -- 這次讀不到＝只讀，不能只拿備份的內容回寫
     end
     local h = { path = path, count = 0, marks = {}, pend = {}, size = CL.fileSize(path),
         readOnly = locked(err) or locked(backupErr) }
@@ -402,17 +402,22 @@ end
 function CL.find(s, box)
     return CL.findIn(box.home and s.homes or s.store, box, false) or CL.moved(s, box)
 end
--- 寫入用：只認現在該放的那本；在另一本的（CL.moved）整筆搬過來，伺服器上的副本一起刪
+-- 寫入用：只認現在該放的那本；在另一本的（CL.moved）整筆搬過來，伺服器上的副本一起刪。
+-- 新的那本馬上寫檔，寫成了才拿掉舊的：兩個檔各自到期才存，中間當掉或這本只讀，進度就兩邊都沒有。
+-- 寫不成或沒拿掉就當掉，兩本都有：下次到這裡再清
 function CL.own(s, box)
-    local m = CL.findIn(box.home and s.homes or s.store, box, false)
-    if m then return m end
-    local old = CL.moved(s, box)
-    m = old and CL.add(s, box)
-    if not m then return nil end
-    for k, v in pairs(old) do m[k] = v end
-    m.home, m.u, m.rs = box.home, nil, 0
-    CL.drop(s, old, CL.codec().relevant(old))
-    CL.touch(s, m, false)
+    local m, old = CL.findIn(box.home and s.homes or s.store, box, false), CL.moved(s, box)
+    if not old then return m end
+    if not m then
+        m = CL.add(s, box)
+        if not m then return nil end
+        for k, v in pairs(old) do m[k] = v end
+        m.home, m.u, m.rs = box.home, nil, 0
+        CL.touch(s, m, false)
+    end
+    local saved
+    if box.home then saved = CL.saveHomes(s.homes) else saved = CL.save(s) end
+    if saved then CL.drop(s, old, CL.codec().relevant(old)) end
     CL.bump(m)
     return m
 end

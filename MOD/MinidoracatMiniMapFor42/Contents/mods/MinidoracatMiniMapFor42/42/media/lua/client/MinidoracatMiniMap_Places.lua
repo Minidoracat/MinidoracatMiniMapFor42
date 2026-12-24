@@ -517,7 +517,8 @@ local function savedStyle()
     local opt = styleOption()
     local raw = opt and opt:getValue()
     if type(raw) ~= "string" then return nil end
-    local size, color, icon = raw:match("^(%d+),(%x+),(.+)$")
+    -- 不用 %d：遊戲的 %d 連全形數字都算，tonumber 卻轉不出來（StringLib.java matchClass）
+    local size, color, icon = raw:match("^([0-9]+),(%x+),(.+)$")
     if not size then return nil end
     local style = { icon = icon, color = color, size = tonumber(size) }
     return validStyle(style) and style or nil

@@ -219,12 +219,13 @@ end
 
 -- 地圖右鍵、沒點在圖標上（_Nav.lua Core.mapMenuFill）：游標下那棟的外框與稱呼，只在這張地圖有替房子上色時回。
 -- 點在外框裡沒有房間的地方（院子、只有地下室）改找蓋到這一點的標記；外框一樣時也認標記：上了色的可能是另一本的那筆
--- （從地下酒吧的圖標標的），選單要對著看得到的那筆做。伺服器限制資源點顯示距離時，太遠又沒去過的資源點只叫「這棟房子」
+-- （從地下酒吧的圖標標的），選單要對著看得到的那筆做；分類改過還沒搬的（CL.moved）照現在的分類，不然民宅會當資源點
+-- 傳給伺服器。伺服器限制資源點顯示距離時，太遠又沒去過的資源點只叫「這棟房子」
 Core.clearedBuildingAt = function(pn, inner, wx, wy)
     if not (Core.tintShown and Core.tintShown(inner)) then return nil, nil end
     local def, fr = UI.defAt(wx, wy), Core.zoneFrame(inner)
     local box, m, C = def and CL.defBox(def), CL.at(pn, wx, wy, fr), CL.codec()
-    if m and (not box or C.key(m) == C.key(box)) then box = m end
+    if m and (not box or C.key(m) == C.key(box) and CL.moved(CL.slots[pn], box) ~= m) then box = m end
     if not box then return nil, nil end
     local _, mine = CL.code(pn, box)
     return box, UI.houseTitle((mine or not CL.beyond(fr, box)) and def or nil)

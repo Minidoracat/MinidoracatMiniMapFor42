@@ -3762,26 +3762,32 @@ Events.OnTickEvenPaused.Add(function()
                     engine.patchState = "applied"
                     ex.outN = #ex.out
                 end
+            end
+            -- 官方街道表留著（零官方街道時是空表）：自訂道路變動時拿它重建
+            setBase(ex.out, ex.wof)
+            startGraphBuild()
+            if ex.outN > 0 then
                 -- 街名索引（_Search.lua 搜尋用）：每街 {name, low, x, y}（首點）——
                 -- graph 只存 snap 段街名、沒有搜尋錨點，這裡留輕量索引。
                 -- low＝建索引時一次性小寫（review：搜尋端每鍵對 1100 條 lower()
                 -- 是每鍵 1100 次字串配置，移到這裡攤平為一次）。
                 -- index 與 builder 共用同一 wof；索引逐 nonremoved segment 套與
                 -- stepGate 相同的 cell winner，錨點取第一個實際保留子段起點。
-                local wof = ex.wof
+                -- 街道也用 builder 那份（官方的排最前面、順序相同）：別的版本封掉的那截已經拿掉（NavCore.hideParts）
+                local wof, rows = ex.wof, engine.builder and engine.builder.streets or ex.out
                 local sidx, indexTs = {}, {}
                 local sn = 0
                 for i = 1, ex.outN do
-                    local st = ex.out[i]
-                    local ax, ay = NavCore.streetIndexAnchor(st, wof, indexTs, ex.out)
+                    local st = rows[i]
+                    local ax, ay = NavCore.streetIndexAnchor(st, wof, indexTs, rows)
                     -- 同一條路只列一筆：前面那個版本（原版優先）有路，而且這筆的名字用它都查得到，就不列
                     local twins = st.twins or st.kin and { st.kin, i }
                     for k = 1, ax and twins and #twins or 0 do
-                        local twin = ex.out[twins[k]]
+                        local twin = rows[twins[k]]
                         if twin == st then break end
                         if (st.name == twin.name or st.name == twin.originalName)
                             and (not st.originalName or st.originalName == twin.name or st.originalName == twin.originalName)
-                            and NavCore.streetIndexAnchor(twin, wof, indexTs, ex.out) then
+                            and NavCore.streetIndexAnchor(twin, wof, indexTs, rows) then
                             ax = nil
                             break
                         end
@@ -3797,9 +3803,6 @@ Events.OnTickEvenPaused.Add(function()
                 end
                 engine.streetIndex = sidx
             end
-            -- 官方街道表留著（零官方街道時是空表）：自訂道路變動時拿它重建
-            setBase(ex.out, ex.wof)
-            startGraphBuild()
         end
         return
     end

@@ -199,9 +199,10 @@ function C.fromWire(s)
 end
 
 -- 翻過的容器鍵："dx,dy,z,類型"（類型只收 %w _ -，其他字元的 MOD 容器記成 ?）。dx、dy 相對標記外框左上，可以是負的。
--- nth＝同一格同類型的第幾個（上下疊的箱子），第 2 個起類型後面加 -2、-3；第 1 個和舊版同一個鍵
+-- nth＝同一格同類型的第幾個（上下疊的箱子），第 2 個起類型後面加 -2、-3（類型最多 40 字元，留 4 個給序號）；
+-- 第 1 個和舊版同一個鍵
 function C.containerKey(m, sx, sy, z, ctype, nth)
-    if type(ctype) ~= "string" or not ctype:match("^[%w_%-]+$") or #ctype > 36 then
+    if type(ctype) ~= "string" or not ctype:match("^[%w_%-]+$") or #ctype > (nth > 1 and 36 or 40) then
         ctype = "?"
     elseif nth > 1 then
         ctype = ctype .. "-" .. fmtI(nth)
