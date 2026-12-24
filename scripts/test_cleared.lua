@@ -1731,6 +1731,13 @@ do -- 分類改過、整筆搬到另一本（CL.own）：新的那本寫進檔�
         "H42f 兩本都有、這本的只有去過：接手舊的進度才刪")
     p0.def = nil
     ticks(33)
+    local part = CL.add(s, { x = 14500, y = 13100, w = 12, h = 12, home = true })
+    part.vh, part.s = 5, 1
+    stale(14500)
+    check(at(s.homes, 14500).ch == 8 and at(s.homes, 14500).cs == "m" and not at(s.store, 14500),
+        "H42g 兩本都有、這本翻過一部分：已清空也留著")
+    p0.def = nil
+    ticks(33)
     s.homes.readOnly = true
     stale(14200)
     CL.flush()
@@ -1784,10 +1791,11 @@ do -- 地圖右鍵、沒點在圖標上：這張地圖有替房子上色才回�
     check(Core.clearedBuildingAt(0, inner, 16005.5, 16005.5) == byIcon,
         "R8 房子上畫的是圖標標的那筆：選單對著它做，不是另一本的")
     -- 0.66.0 誤記成資源點的民宅（那裡沒有圖標）：還沒走進去就從地圖標已清空，也要記在不上傳的那本
-    client = true
-    for k, how in ipairs({ "點在房間", "點在院子", "隊友分享來的" }) do
+    frame, client = {}, true
+    for k, how in ipairs({ "點在房間", "點在院子", "隊友分享來的", "查不到是哪一棟" }) do
         local was = { x = 16040 + 20 * k, y = 16000, w = 12, h = 12 }
-        if k < 3 then
+        s.upload = nil
+        if k ~= 3 then
             CL.add(s, was).vh = 5
         else
             local theirs = C.newMark(was.x, was.y, 12, 12)

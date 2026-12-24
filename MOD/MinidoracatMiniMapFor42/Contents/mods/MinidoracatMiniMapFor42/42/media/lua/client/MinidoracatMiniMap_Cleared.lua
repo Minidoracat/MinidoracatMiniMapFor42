@@ -418,6 +418,9 @@ function CL.own(s, box)
         for k, v in pairs(old) do m[k] = v end
         m.home, m.u, m.rs, m.vh = box.home, nil, 0, vh
         CL.touch(s, m, false)
+    elseif old.ch > math.max(m.ch, m.rh) then
+        m.ch, m.cs, m.rh = old.ch, old.cs, 0
+        CL.touch(s, m, false)
     end
     local saved
     if box.home then saved = CL.saveHomes(s.homes) else saved = CL.save(s) end
