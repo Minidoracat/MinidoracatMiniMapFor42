@@ -2347,23 +2347,47 @@ do
         "上色的房子：指標沒壓在圖標上時出房子的提示")
     tinted = false
     assert(tipText(10, 70) == nil, "沒上色：不問房子的提示")
-    -- 有狀態的資源點讓出類別色：只限資源點圖層、只看這位玩家的狀態、這張地圖有上色時
-    local function polys(mark, layer, pn)
+    -- 替房子上色的地圖（_minidoracatTint）：資源點改畫 2 px 外框、不填色也不墊底襯，中間留給「搜過沒」的顏色；
+    -- 世界地圖每格不到 3 像素時連名稱都不畫，小地圖照畫；沒上色與其他圖層照舊填色
+    local function blocks(tint, scale, world, layer, landmark)
+        local rc = { x1 = 100, y1 = 100, x2 = 104, y2 = 106 }
         zone.clearProviders()
-        zone.addProvider("a15tint", function()
-            return { hasFill = true, { fill = { r = 1, g = 1, b = 1 }, fillAlpha = 0.3, mark = mark,
-                rects = { { x1 = 100, y1 = 100, x2 = 104, y2 = 104 } } } }
-        end, true, layer)
-        local fi, flog = recorder(10)
-        fi.playerNum = pn
-        zone.fill(fi)
-        return #flog -- stencil、poly、clear
+        zone.addProvider("a15ring", function()
+            return { hasFill = true, hasLine = true, { fill = { r = 1, g = 0, b = 0.5 }, fillAlpha = 0.25, haloAlpha = 0.5,
+                name = "Shop", rects = { rc }, lodRect = not landmark and rc or nil } }
+        end, true, layer or "poi")
+        local bi, blog2 = recorder(scale)
+        bi._minidoracatTint = tint and {} or nil
+        ISWorldMap_instance = world and bi or nil
+        zone.fill(bi)
+        zone.lines(bi)
+        ISWorldMap_instance = nil
+        local out = {}
+        for _, e in ipairs(blog2) do
+            local kind = e:match("^%a+")
+            if kind == "poly" or kind == "line" or kind == "text" then out[#out + 1] = e end
+        end
+        return out
     end
-    assert(polys({ [0] = 1 }, "poi", 0) == 3, "沒上色：有狀態的資源點照畫類別色")
-    tinted = true
-    assert(polys({ [0] = 1 }, "poi", 0) == 0, "上色：有狀態的資源點不再蓋類別色")
-    assert(polys({ [0] = 1 }, "poi", 1) == 3 and polys(nil, "poi", 0) == 3, "上色：沒有狀態（或是別位玩家的）照畫")
-    assert(polys({ [0] = 1 }, "parking", 0) == 3, "上色：其他圖層不受影響")
+    local function kinds(list)
+        local out = {}
+        for i, e in ipairs(list) do out[i] = e:match("^%a+") end
+        return table.concat(out, " ")
+    end
+    local ringed = blocks(true, 5, true)
+    same(ringed, { "line 100 100 104 100 2 0.94999999999999996 1 0 0.5", "line 104 100 104 106 2 0.94999999999999996 1 0 0.5",
+        "line 104 106 100 106 2 0.94999999999999996 1 0 0.5", "line 100 106 100 100 2 0.94999999999999996 1 0 0.5" },
+        "上色的世界地圖：一棟四條外框、不填色")
+    assert(kinds(blocks(true, 10, true)) == "line line line line text", "拉近：外框加名稱，不墊底襯")
+    assert(kinds(blocks(true, 3, true)) == "line line line line", "每格剛好 3 像素就畫")
+    assert(#blocks(true, 2.99, true) == 0 and #blocks(true, 2.99, true, nil, true) == 0,
+        "世界地圖拉遠：外框、大型地標與它的名稱都不畫")
+    assert(kinds(blocks(true, 1.5, false)) == "line line line line" and #blocks(true, 1.49, false) == 0,
+        "小地圖照原來的縮放門檻畫外框")
+    assert(kinds(blocks(true, 1, false, nil, true)) == "line line line line text", "小地圖的大型地標任何縮放都畫")
+    assert(kinds(blocks(false, 5, true)) == "poly" and kinds(blocks(false, 1, true, nil, true)) == "poly poly text",
+        "沒上色：照舊填色，大型地標拉遠也在")
+    assert(kinds(blocks(true, 5, true, "parking")) == "poly", "上色：其他圖層照舊填色")
     zone.setCoreField("tintShown", nil)
     zone.setCoreField("tintTip", nil)
     zone.setCoreField("clearedBadge", nil)

@@ -520,14 +520,21 @@ local function stencilOn(inner, w, h)
     inner._minidoracatZoneStencilOn = true
 end
 
+-- 資源點區塊在這張地圖怎麼畫（2026-12-24 使用者裁定）：沒替房子上色（_Tint.lua）＝nil，照舊填類別色；
+-- 有上色＝true，改畫外框，中間留給「搜過沒」的顏色（兩種填色疊在同一棟會看不懂）；世界地圖拉遠＝false，
+-- 框會擠成一團，連名稱都不畫、只留圖標。小地圖照畫
+local POI_RING_WORLD = 3 -- 世界地圖每格幾像素以上才畫
+local function poiRing(inner, scale)
+    if not inner._minidoracatTint then return nil end
+    return inner ~= ISWorldMap_instance or scale >= POI_RING_WORLD
+end
+
 local function drawZoneFillBody(inner)
     local w, h = inner.width, inner.height
     local jo = inner.javaObject
-    -- 這張地圖有替房子上色（_Tint.lua）：有狀態的資源點不再蓋類別色，兩種顏色疊在同一棟會看不懂
-    local tinted = Core.tintShown and Core.tintShown(inner)
-    local pn = inner.playerNum or 0
     local fr = zoneFrame(inner)
     local scale = fr.scale
+    local ring = poiRing(inner, scale)
     local vMinX, vMaxX, vMinY, vMaxY = fr.vMinX, fr.vMaxX, fr.vMinY, fr.vMaxY
     local acx, acy = fr.acx, fr.acy
     local p0x, p0y, sxx, sxy, syx, syy = fr.p0x, fr.p0y, fr.sxx, fr.sxy, fr.syx, fr.syy
@@ -545,7 +552,8 @@ local function drawZoneFillBody(inner)
         if provider.internal then gd2, gBlocked = pdist2, poiBlocked
         else gd2, gBlocked = zdist2, zoneBlocked end
         local pok, zones
-        if not gBlocked and providerShown(fr, provider) then
+        local poi = provider.layer == "poi"
+        if not gBlocked and not (poi and ring == false) and providerShown(fr, provider) then
             -- A2：每個 provider 個別 pcall，壞的跳過續跑下一個（附 owner，log-once）
             pok, zones = pcall(provider.fn)
         end
@@ -561,7 +569,7 @@ local function drawZoneFillBody(inner)
                 vMinX, vMaxX, vMinY, vMaxY, ppx, ppy, gd2)
             -- 拉遠檔 lodRect zone 整區不畫（下方條件），內部 provider 只掃地標（見 zcCandidates）
             if provider.internal and scale < ZONE_LOD_HIDE then cand = ce.noLod end
-            local marked = tinted and provider.layer == "poi"
+            local outline = poi and ring
             for ci = 1, #cand do
                 local z = rawget(zones, cand[ci]) or ZC_EMPTY -- rawget: stale slot 不得觸發第三方 __index（codex review）
                 local fill, rects = z.fill, z.rects
@@ -570,7 +578,6 @@ local function drawZoneFillBody(inner)
                 -- zone 另過該 provider 的顯示距離閘（not gd2 先行短路：閘未啟用
                 -- ——絕大多數玩家的預設——不付逐 zone 函式呼叫）
                 if fill and rects and z.fillAlpha ~= 0
-                    and not (marked and z.mark and z.mark[pn])
                     and not (disCats and z.category and disCats[z.category])
                     and not (lod and scale < ZONE_LOD_HIDE)
                     and (not gd2 or zoneWithinDist(z, ppx, ppy, gd2, provider.internal)) then
@@ -591,7 +598,7 @@ local function drawZoneFillBody(inner)
                     -- 同框時沒有暗邊＝「有染色卻看不出區域」；拉近後框大於視窗、邊
                     -- 又在螢幕外。此類 zone 全圖僅 20 筆地標＋少數伺服器大區域，
                     -- 每 rect 多 1 次 DrawPolygon 可忽略
-                    local halo = z.haloAlpha
+                    local halo = not outline and z.haloAlpha -- 外框不墊底襯，中間才看得到上色
                     local wpad = halo and halo > 0 and (lod == nil or scale >= ZONE_LOD_DETAIL)
                         and ZONE_HALO_PX / scale
                     for pass = wpad and 1 or 2, 2 do
@@ -606,8 +613,17 @@ local function drawZoneFillBody(inner)
                                 local ax, ay, bx, by = dw * sxx, dw * sxy, dh * syx, dh * syy
                                 if not iso or quadOnScreen(ux, uy, ax, ay, bx, by, w, h) then
                                     stencilOn(inner, w, h)
-                                    jo:DrawPolygon(nil, ux, uy, ux + ax, uy + ay, ux + ax + bx, uy + ay + by,
-                                        ux + bx, uy + by, cr, cg, cb, ca)
+                                    if outline then
+                                        local ux2, uy2, ux4, uy4 = ux + ax, uy + ay, ux + bx, uy + by
+                                        local ux3, uy3 = ux2 + bx, uy2 + by
+                                        jo:DrawLine(nil, ux, uy, ux2, uy2, 2, cr, cg, cb, 0.95)
+                                        jo:DrawLine(nil, ux2, uy2, ux3, uy3, 2, cr, cg, cb, 0.95)
+                                        jo:DrawLine(nil, ux3, uy3, ux4, uy4, 2, cr, cg, cb, 0.95)
+                                        jo:DrawLine(nil, ux4, uy4, ux, uy, 2, cr, cg, cb, 0.95)
+                                    else
+                                        jo:DrawPolygon(nil, ux, uy, ux + ax, uy + ay, ux + ax + bx, uy + ay + by,
+                                            ux + bx, uy + by, cr, cg, cb, ca)
+                                    end
                                 end
                             end
                         end
@@ -848,6 +864,7 @@ local function drawZoneLinesBody(inner)
     -- 視野預裁與共用量同 drawZoneFillBody（zoneFrame）
     local fr = zoneFrame(inner)
     local scale = fr.scale
+    local ring = poiRing(inner, scale) -- false＝資源點的框收起來，名稱（內部 provider 只有它）跟著不畫
     local vMinX, vMaxX, vMinY, vMaxY = fr.vMinX, fr.vMaxX, fr.vMinY, fr.vMaxY
     local acx, acy = fr.acx, fr.acy
     local p0x, p0y, sxx, sxy, syx, syy = fr.p0x, fr.p0y, fr.sxx, fr.sxy, fr.syx, fr.syy
@@ -863,7 +880,7 @@ local function drawZoneLinesBody(inner)
         if provider.internal then gd2, gBlocked = pdist2, poiBlocked
         else gd2, gBlocked = zdist2, zoneBlocked end
         local pok, zones
-        if not gBlocked and providerShown(fr, provider) then
+        if not gBlocked and not (ring == false and provider.layer == "poi") and providerShown(fr, provider) then
             -- A2：每個 provider 個別 pcall，壞的跳過續跑下一個（附 owner，log-once）
             pok, zones = pcall(provider.fn)
         end

@@ -45,6 +45,7 @@ local OPTIONS_NAMESPACE = "MinidoracatMiniMap" -- 主 MOD 的 ModOptions 命名�
 -- 1 次 drawPolygon（舊框線的 1/4 且零 Lua 裁線）；中距檔不畫（城市尺度熱點零新增）。
 -- 例外：無 lodRect 的地標豁免條目（見 POI_LOD_MAX_EDGE）底襯全檔位畫——中距整棟
 -- 同框時沒暗邊＝「有染色卻看不出區域」（地堡實測回饋）。
+-- 替房子上色的地圖不填色、改畫外框（2026-12-24 使用者裁定，_Zones.lua 的 poiRing）。
 local POI_FILL_ALPHA = 0.20
 local POI_HALO_ALPHA = 0.55
 
