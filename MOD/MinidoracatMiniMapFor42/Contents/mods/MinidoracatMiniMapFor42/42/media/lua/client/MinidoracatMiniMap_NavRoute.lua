@@ -2913,13 +2913,13 @@ function NavCore.distToRoute(route, x, y, fromIdx, window)
     local widths = route.segWidth
     local half = widths[bestI] * 0.5
     if (bestI < fromIdx - 1 or bestI > fromIdx + 1) and bestD2 > half * half then
-        local last
+        local near, last = huge, nil
         for i = math.max(i1, fromIdx - 1), math.min(i2, fromIdx + 1) do
             local d2, t, qx, qy = projPointSeg(x, y,
                 pts[i * 2 - 1], pts[i * 2], pts[i * 2 + 1], pts[i * 2 + 2])
             half = widths[i] * 0.5
-            if d2 <= half * half + 1e-9 and t < 1 and (t > 0 or i == 1 or last == 1) then
-                bestD2, bestI, bestX, bestY = d2, i, qx, qy
+            if d2 < near and d2 <= half * half + 1e-9 and t < 1 and (t > 0 or i == 1 or last == 1) then
+                near, bestD2, bestI, bestX, bestY = d2, d2, i, qx, qy
             end
             last = t
         end
