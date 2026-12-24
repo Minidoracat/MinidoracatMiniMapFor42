@@ -1,7 +1,7 @@
 <!-- 指南網址：https://steamcommunity.com/sharedfiles/filedetails/?id=3817841972 -->
 <!-- Steam guide source (English): the full reference for this mod; the Workshop description only summarizes. Format and sync: pz-family-docs/release.md「完整說明：Steam 指南」 -->
 <!-- 標題：📖 MiniMap Mod Guide: Features, Navigation & Road Data -->
-<!-- 摘要：Illustrated guide to the Minidoracat MiniMap mod: map imagery, resource points (with visited and cleared marks), parking lots, gas pumps, search and multi-target navigation, home and favorites, custom roads, world map sketches, mini-map controls, facing arrows and floors, icons and NPC dot colors, Map Display Settings and server sandbox options, and road data for mod maps. -->
+<!-- 摘要：Illustrated guide to the Minidoracat MiniMap mod: map imagery, resource points, colors for visited and cleared buildings, parking lots, gas pumps, search and multi-target navigation, home and favorites, custom roads, world map sketches, mini-map controls, facing arrows and floors, icons and NPC dot colors, Map Display Settings and server sandbox options, and road data for mod maps. -->
 === 🚀 Quick start
 [b]繁體中文版：[/b][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3817841920]小地圖 MOD 完整說明[/url]
 
@@ -34,7 +34,8 @@ https://steamcommunity.com/sharedfiles/filedetails/?id=3763913359
 {{img:01-settings-poi.jpg}}
 [list]
 [*] [b]Count[/b]: 1695 vanilla POIs in 20 color-coded categories, each with its own toggle.
-[*] [b]Styles[/b]: tinted silhouettes, full-color icons or translucent blocks.
+[*] [b]Icons[/b]: tinted silhouettes or full-color icons.
+[*] [b]Blocks[/b] (off by default): also mark the area and name of each POI. Maps that color visited buildings draw an outline, other maps a translucent block; on the world map the outline shows only when zoomed in.
 [*] [b]Basements[/b]: basement facilities show "↓" on the icon and "(basement)" in search and hover names; their use may differ from the building above.
 [/list]
 [h3]Two marking methods[/h3]
@@ -52,38 +53,56 @@ Both go by the room names inside buildings, which are also what decides the loot
 [/list]
 [h3]Legend & hover names[/h3]
 [list]
-[*] [b]Legend[/b]: a POI legend sits under the vanilla legend in the top left of the world map (M), listing what each POI icon means for the categories you have on (S hides both).
+[*] [b]Legend[/b]: a POI legend sits under the vanilla legend in the top left of the world map (M), listing what each POI icon means for the categories you have on, plus the building colors in view (S hides both).
 [*] [b]Hover names[/b]: hover a POI icon on the mini-map or world map to see the facility name above it; basement facilities add "(basement)".
 [*] [b]Custom zones[/b]: server custom zones show the zone name. With many zones, names that would overlap when zoomed out show only one; the others appear as you zoom in.
 [*] [b]Gamepad[/b]: on the world map, aim with the crosshair in the middle of the screen.
 [*] [b]Ghost mode[/b]: no hover names on the mini-map in ghost mode.
 [/list]
-=== 🧰 Visited & cleared resource points
+=== 🧰 Visited & cleared buildings
 {{img:poi-cleared-en.gif}}
-[i]Right-click a resource point, choose "Mark as cleared", and its icon fades and gets a white check.[/i]
+[i]Right-click a half-searched house, choose "Mark as cleared", and the whole building turns from orange to green.[/i]
+[h3]What the colors mean[/h3]
+{{img:19-building-colors.jpg}}
+[table]
+[tr][th]Color[/th][th]Meaning[/th][/tr]
+[tr][td]Pale yellow[/td][td]Visited: you walked in but haven't searched a container yet[/td][/tr]
+[tr][td]Orange[/td][td]Partly searched[/td][/tr]
+[tr][td]Green[/td][td]Cleared[/td][/tr]
+[tr][td]Green with stripes[/td][td]Cleared by a teammate (multiplayer, resource points only)[/td][/tr]
+[tr][td]Purple[/td][td]Restocked: refilled or reset after you cleared it[/td][/tr]
+[/table]
 [list]
-[*] [b]Visited[/b]: walk into a resource point building and its icon gets a small white dot at the top left; the hover text says "visited · <days ago>".
-[*] [b]Searched[/b]: a container counts as searched once it shows up in your loot window; the hover text shows "searched N/total".
-[*] [b]Cleared automatically[/b]: once you have searched enough of a building's containers (90% by default), it is marked as cleared: the icon fades and gets a white check. Big malls that aren't fully loaded can't be counted, so they only show how many you searched and are never marked automatically.
-[*] [b]By hand[/b]: right-click the resource point icon on the map → "Resource point: <name>" → "Mark as cleared"; the same menu has "Unmark cleared", and "Forget this place" to delete your record of the building (both ask first).
-[*] [b]Other ways in[/b]: right-click inside the building and open "Minimap", or press "Actions..." on a search result.
-[*] [b]Restocked[/b]: a cleared place turns into a green triangle, "Restocked", until you next walk in, when any of these happens:
+[*] [b]Homes count too[/b]: every building you walk into is remembered and colored, not only resource points. Player-built structures don't count.
+[*] [b]Details[/b]: hover a building to see how many days ago you were there and how many containers you searched.
+[*] [b]Zoomed out[/b]: each building becomes one block, and disappears once it is too small to make out.
+[*] [b]Resource point icons[/b]: cleared ones fade and get a white check, ones a teammate cleared get a cyan check, restocked ones a green triangle. With building colors off, visited ones get a small white dot at the top left.
+[*] [b]Turn it on or off[/b]: the "Building colors" category of Map Display Settings chooses the mini-map, the world map, both or neither. Visits are recorded either way and show up when you turn it back on.
+[*] [b]Red and green look alike?[/b] Set "Color for cleared buildings" to teal in the same category.
+[/list]
+[h3]What counts as searched or cleared[/h3]
+[list]
+[*] [b]Searched[/b]: you had the same container selected in the loot window for 1 second, or took something from it. Walking past doesn't count.
+[*] [b]Cleared automatically[/b]: once you have searched enough of a building's containers (90% by default). Big malls that aren't fully loaded can't be counted, so they only show how many you searched and are never marked automatically.
+[*] [b]By hand[/b]: right-click a building on the map → "This building / Favorites" → "Mark as cleared"; the same menu has "Unmark cleared", and "Forget this place" to delete your record of the building (both ask first). A map with building colors turned off doesn't list these for buildings.
+[*] [b]Other ways in[/b]: right-click a resource point icon → "Resource point: <name>"; right-click inside the building and open "Minimap"; for resource points, "Actions..." on a search result also works.
+[*] [b]Restocked[/b]: a cleared place turns into "Restocked", until you next walk in, when any of these happens:
 [list]
 [*] You walk back in and there are fewer looted containers and more items in total.
-[*] The server regenerates a part of the map you have been to.
-[*] The server uses a reset tool that leaves a reset list this mod can read.
+[*] The server regenerates a part of the map you have been to (resource points only; homes change when you walk back in).
+[*] The server uses a reset tool that leaves a reset list this mod can read (resource points only).
 [/list]
 [*] [b]Search[/b]: cleared places are hidden by default, with "N cleared places hidden" at the end of the list; "Actions..." can show them again or show only places you haven't visited.
 [*] [b]Only show visited resource points[/b] (off by default): both maps draw only the resource points you have walked into; useful on servers where the map is not fully known.
 [*] [b]Settings[/b]: the "Visited and cleared" section of the "Resource points" category in Map Display Settings (also under ESC → Options → Mods): "Mark visited resource points", "Mark as cleared automatically", "Auto-clear threshold" (50–100%) and "Share cleared places with teammates".
-[*] [b]Saved[/b]: kept on your PC per account (same rules as favorites), up to 3000 buildings per account; when full, the oldest visited-only places go first.
+[*] [b]Saved[/b]: kept on your PC per account (same rules as favorites), up to 3,000 resource points and 10,000 homes per account; when full, the oldest visited-only places go first.
 [*] [b]Moving to another PC[/b]: quit the game, then back up and copy cleared, places, roads and sketch. Look in Zomboid/Lua/MinidoracatMiniMap/ on 42.22.2 and Zomboid/mod_storage/minidoracatminimapfor42/MinidoracatMiniMap/ on 42.23. After upgrading, the game still reads individual files missing from the new folder from the old one. Keep both folders and do not overwrite newer files.
 [/list]
 [h3]Sharing with your faction and safehouse (MP)[/h3]
 [list]
-[*] [b]What is shared[/b]: cleared places (marked by hand or automatically) go to your faction and safehouse members; search progress is shared only for buildings you have taken something from.
-[*] [b]Not shared[/b]: places you only visited, or only searched without taking anything and haven't cleared. The loot window lists nearby containers by itself, so walking past counts as searching; a small building with one or two containers can reach the threshold just by walking past and be marked cleared, and that is shared.
-[*] [b]What teammates see[/b]: places a teammate cleared get a cyan check, and the hover text names the teammate.
+[*] [b]What is shared[/b]: cleared resource points (marked by hand or automatically) go to your faction and safehouse members; search progress is shared only for buildings you have taken something from.
+[*] [b]Not shared[/b]: homes, which are only recorded on your own PC, and resource points you only visited, or searched without taking anything and haven't cleared.
+[*] [b]What teammates see[/b]: resource points a teammate cleared are green with stripes and get a cyan check on the icon, and the hover text names the teammate.
 [*] [b]Kept on the server[/b]: in multiplayer the server also keeps each player's records. If you play one account on two PCs, the two records are kept apart and never overwrite each other.
 [*] [b]Server[/b]: the sandbox option "Allow sharing cleared places" turns it off (on by default); nothing is passed on to others, while your own marks and reset detection keep working.
 [/list]
@@ -136,7 +155,7 @@ Both go by the room names inside buildings, which are also what decides the loot
 [*] [b]Enter and double-click[/b]: Enter in the search box navigates to the selected result (if your trip still has stops to go, it asks before replacing it); double-click shows it on the world map.
 [*] [b]Gamepad[/b]: the D-pad picks a result; going past the end of the list moves to the buttons. B closes.
 [*] [b]"MOD map: name" tag[/b]: a street result with this tag only marks a confirmed data source — not an error, and not an AutoDrive certification.
-[*] [b]Dirkerdam[/b]: Update both MiniMap and MOD Maps. If the world doesn't load Dirkerdam Map Fix, search for numbered roads such as "Dirkerdam Rd 34". If it does, use the street names and roads from Map Fix. Both include Rd 01–33. MiniMap switches automatically when you change saves or servers. Near a median, check which side the route ends on.
+[*] [b]Dirkerdam[/b]: Update both MiniMap and MOD Maps. If the world doesn't load Dirkerdam Map Fix, search for numbered roads such as "Dirkerdam Rd 34". If it does, use the street names and roads from Map Fix. Both include Rd 01–33. MiniMap switches automatically when you change saves or servers.
 [/list]
 === 🧰 Multi-target navigation
 {{img:08-nav-route-worldmap.jpg}}
@@ -149,6 +168,7 @@ Both go by the room names inside buildings, which are also what decides the loot
 [*] [b]Trips from older versions[/b]: these still wait at each stop; switch "After arriving" to "Auto-continue" to run them straight through.
 [*] [b]Navigation bar[/b]: while navigating, a strip at the bottom of the mini-map shows the stop number, its name and the distance.
 [*] [b]In a vehicle[/b]: the trip only continues once you've stopped.
+[*] [b]Divided roads[/b]: in a vehicle, the route keeps to the lanes on your side and your target's side, and goes around through an opening in the median if needed. On foot it may still end on the opposite side.
 [*] [b]Arriving[/b]: for a target on the road, stopping in the lane beside it counts as arrived (no need to cross to the other side of the centre line); for an off-road target, reaching the roadside tells you to walk the rest.
 [*] [b]After the last stop[/b]: the numbered stop markers disappear from the maps (the trip page still lists the results); to keep them, turn on "Keep finished trip on map" in the "Players & navigation" category of Map Display Settings.
 [*] [b]New trip[/b]: adding a stop or setting a navigation target after a trip has finished starts a new trip numbered from 1, no clearing needed.
@@ -173,15 +193,24 @@ Both go by the room names inside buildings, which are also what decides the loot
 {{img:go-home-en.gif}}
 [i]Click the house on the mini-map and a blue route along the roads leads you home.[/i]
 [list]
-[*] [b]Set[/b]: right-click the map away from icons and custom roads → "Favorites": "Set as home" or "Add to favorites…" (named, unlimited).
+[*] [b]Set[/b]: right-click the map away from icons and custom roads → "Favorites": "Set as home" or "Add to favorites…" (unlimited). On a building, that item is called "This building / Favorites".
 [*] [b]From the game world[/b]: right-click in the game world, or right-click an item somewhere else in the loot window, → "Minimap" → "Add to map favorites…". The name is filled in for you, with the floor such as "(2F)", and can be edited; items you carry are not listed.
 [*] [b]Hide "Minimap" from right-click menus[/b]: turn off "Show Minimap in game right-click menus" in the "Players & navigation" category of Map Display Settings.
-[*] [b]Remove or rename[/b]: right-click a favorite's icon (or name) on the map → "Favorite: <name>": "Remove from favorites", "Rename…" or "Set as home"; removing asks first. When you right-click in the game world, favorites within 2 tiles show up under "Minimap" as "Map favorite: <name>" for renaming or removing.
+[*] [b]Remove or edit[/b]: right-click a favorite's icon (or name) on the map → "Favorite: <name>": "Remove from favorites", "Edit…" or "Set as home"; removing asks first. When you right-click in the game world, favorites within 2 tiles show up under "Minimap" as "Map favorite: <name>" for editing or removing.
 [*] [b]New home[/b]: setting a new home keeps the old one as a favorite.
 [*] [b]Go home[/b]: replaces the trip with a single stop home and starts navigating (the mini-map's house button, right-click → "Favorites", or the trip page).
-[*] [b]Favorites list[/b]: the search window's Favorites tab lists home and every favorite, and you can rename, remove or set home there too; right-click the map → "Favorites" → "Manage favorites…" opens it.
+[*] [b]Favorites list[/b]: the search window's Favorites tab lists home and every favorite, and you can edit, remove or set home there too; right-click the map → "Favorites" → "Manage favorites…" opens it.
 [*] [b]Saved[/b]: kept on your PC per account (one set per server account in multiplayer, one per save in single player), so a new character still has them after death. See “Moving to another PC” under visited and cleared places.
+[*] [b]Damaged file[/b]: favorites come back from the backup the next time you join. If the backup can't be read either, choose "Keep damaged files and start over" on the Favorites tab; the damaged files are kept under new names, nothing is deleted.
 [*] [b]Hide icons[/b]: turn off "Show home & favorites" in "Players & navigation"; Go Home, the Favorites tab and the right-click menu still work.
+[/list]
+[h3]Pick an icon, color and size[/h3]
+{{img:20-place-editor.jpg}}
+[list]
+[*] [b]Where[/b]: when you add a favorite, or later with "Edit…" in its right-click menu.
+[*] [b]Icon[/b]: three pages, "Common", "Resource points" and "Map symbols".
+[*] [b]Color and size[/b]: 8 colors or your own; 50–300% size, on top of "Marker size" in the settings.
+[*] [b]Same look every time[/b]: tick "Use this style for new favorites" and later favorites start with that look; existing ones don't change.
 [/list]
 === 🧰 Custom roads
 {{img:custom-road-en.gif}}
@@ -279,6 +308,7 @@ The mini-map shows your lines too.
 [*] [b]Add a symbol or note[/b]: carry a pen or pencil and click the pin to the right of Go home (on narrow maps, the first item in More). Pick a symbol or Add Note, then click a spot. The game keeps running.
 [*] [b]Change your own markings[/b]: choose edit, move, rotate or remove, then click the marking. To move it, click again at the new spot. Dragging just pans the map. Right-click or press Esc to cancel, then again to close the tools.
 [*] [b]Both maps use the same markings[/b]. To keep seeing notes after you close the tools, turn on "Symbols" and "Text annotations on mini-map".
+[*] [b]Set the size before you place them[/b]: "New symbol size" and "New note text size" (30–200%) in the "Players & navigation" category. They apply on the world map, paper maps and the mini-map; markings already placed don't change.
 [*] [b]Sharing in multiplayer[/b]: new mini-map markings start private, regardless of your world map sharing setting. Choose "Sharing", click your marking, choose who can see it and click "Apply". In split-screen, only the main player can manage sharing.
 [/list]
 [h3]Clean mode[/h3]
@@ -287,7 +317,7 @@ The mini-map shows your lines too.
 [list]
 [*] [b]Hide or restore markers[/b]: press the comma key ([b],[/b]) or click the eye on the mini-map. Press again to restore the normal view.
 [*] [b]Hotkey does nothing[/b]: hover over the eye; if it says “in use”, rebind "Toggle clean mode" under Options → Key Bindings → "Minidoracat MiniMap".
-[*] [b]Choose what to hide[/b]: click the gear → Map Display Settings → Clean mode. By default it hides favorite pins and names, resource points, parking lots and gas pumps. For favorites you can also pick “Hide names only” or “Show as usual”. Other options include sketches, custom zones, add-on markers, animals and vehicles, and zombie dots.
+[*] [b]Choose what to hide[/b]: click the gear → Map Display Settings → Clean mode. By default it hides favorite pins and names, resource points, parking lots and gas pumps. For favorites you can also pick “Hide names only” or “Show as usual”. Other options include building colors, sketches, custom zones, add-on markers, animals and vehicles, and zombie dots.
 [*] [b]What stays[/b]: home, your facing arrow and navigation stay visible. Clean mode only affects the mini-map. It leaves the world map and your layer settings alone and never deletes favorites or sketches. An empty list turns clean mode off.
 [*] [b]When you rejoin or respawn[/b], the mini-map returns to normal and remembers your list. In split-screen, each player toggles the mode separately. The hotkey controls player one.
 [/list]
@@ -488,6 +518,10 @@ MiniMap doesn't detect the real road surface to correct coordinates; it only has
 [*] The server option MapRemotePlayerVisibility is 1 by default, which hides other players. Ask the server owner to set it to 2 to show your faction and safehouse members; 3 adds players you can see and 4 shows everyone, which reveals more positions.
 [*] The sandbox option "Other players' facing" must not be Off (by default only teammates in your faction or safehouse are drawn), and your own "Show teammate markers on the mini-map" and "Show which way other players face" must be on.
 [*] They must be nearby: far-away players only have the vanilla red dot, with no facing. With Map Watch installed, you may need a Comms Module to see teammates.
+[/list]
+[h3]Homes I visited before the update have no color?[/h3]
+[list]
+[*] Earlier versions only recorded resource points, so walk into a home once more to record it. To save the trip, right-click it on the map → "This building / Favorites" → "Mark as cleared".
 [/list]
 [h3]The mini-map turns into black-and-white blocks when zoomed in?[/h3]
 [list]

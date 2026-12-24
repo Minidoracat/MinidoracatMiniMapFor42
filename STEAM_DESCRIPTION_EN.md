@@ -15,12 +15,12 @@ Both the world map and the mini-map switch to full-color imagery and mark resour
 Search by street, facility or coordinates, line up as many as 16 stops, and the route updates if you leave it. If the map is missing a road, draw it or drive it once to record it, and navigation will use it.
 
 [h3]No more guessing what you already looted[/h3]
-Places you have visited get a small white dot, and cleared ones fade and get a white check. Share cleared places with your faction and safehouse.
+Buildings you visit are colored in, homes included: orange while partly searched, green once cleared. Your faction and safehouse also see the resource points you cleared.
 
 [h2]🚀 Getting started[/h2]
 [olist]
 [*] [b]Open the maps:[/b] press [b]/[/b] for the mini-map and [b]M[/b] for the world map
-[*] [b]Set your home:[/b] right-click a spot on the map without an icon > "Favorites" > "Set as home"
+[*] [b]Set your home:[/b] right-click your house on the map > "This building / Favorites" > "Set as home"
 [*] [b]Find a place:[/b] press [b];[/b] and type a street, facility or coordinates, then pick a result and press Enter to navigate
 [*] [b]Make it yours:[/b] click the gear on the mini-map to choose which icons show, their size and color
 [/olist]
@@ -34,7 +34,7 @@ Places you have visited get a small white dot, and cleared ones fade and get a w
 [b]A map mod's town doesn't show, or has no navigation?[/b] Check whether MOD Maps (below) supports it. A map image doesn't always come with road data, but you can draw or record missing roads yourself.
 
 [h2]➕ Also included[/h2]
-Zombies, animals and vehicles on the map (off by default); arrows that show which way you and your teammates face; markers placed right on the mini-map, plus freehand drawing on the world map; the comma key hides mini-map icons until you press it again; ghost mode lets your clicks pass through the mini-map to the game; server owners can turn icons off.
+Zombies, animals and vehicles on the map (off by default); arrows that show which way you and your teammates face; markers placed right on the mini-map, freehand drawing on the world map, and favorites with your own icon and color; the comma key hides mini-map icons until you press it again; ghost mode lets your clicks pass through the mini-map to the game; server owners can turn icons off.
 📖 [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3817841972]Full guide: trips, custom roads, every setting, server options[/url]
 
 [h2]📦 Optional mods and languages[/h2]
