@@ -2226,7 +2226,9 @@ function NavCore.astarBegin(g, q)
         eqx[k], eqy[k], ewa[k] = ec.qx, ec.qy, w * sqrt(dist2(tx, ty, ec.qx, ec.qy)) + (ec.miss or 0)
     end
     q.eqx, q.eqy, q.ewa = eqx, eqy, ewa
-    local useAlt = g.altD ~= nil
+    -- 同一次查詢只決定一次：守車道會找好幾輪，地標剛好在兩輪之間掛上會讓分幀和同步挑到不同的等價路線
+    if q.useAlt == nil then q.useAlt = g.altD ~= nil end
+    local useAlt = q.useAlt
     if useAlt then
         NavCore.altPrep(g, q)
         NavCore.altLoad(g.altD, q.altLo, q.altHi, q.altOff)
@@ -2475,6 +2477,68 @@ function NavCore.vehicleSnaps(g, starts, ends, w)
     end
 end
 
+-- 開車時守住車道（2026-12-24 作者裁定，issue #2）：分隔道路的來回車道只隔約 10 格，越野接到對面（×12 也才約
+-- 130）比繞到開口便宜，路線會停在對向。起或訖有一個候選在路面上、另一個不在，就只留路面上的那個。
+-- 回剪過的 (starts, ends)；不必剪回 nil。候選有自訂道路時不管，照 officialExtras／vehicleSnaps 的規則。
+function NavCore.keepSide(g, starts, ends)
+    local function pick(list)
+        local a, b = list[1], list[2]
+        if not b then return nil end
+        local on = NavCore.onRoad(g, a)
+        if on == NavCore.onRoad(g, b) then return nil end
+        return { on and a or b }
+    end
+    for i = 1, #starts do if g.sCustom[starts[i].seg] then return nil end end
+    for i = 1, #ends do if g.sCustom[ends[i].seg] then return nil end end
+    local s, e = pick(starts), pick(ends)
+    if not s and not e then return nil end
+    return s or starts, e or ends
+end
+
+-- 守車道的查詢找完一輪後，決定要不要換候選再找（q.side 由 queryBegin 設）；回 true＝已換好，繼續跑 A*。
+-- 工作量各輪接著算、不重設上限。
+-- 合用＝每一端都接在 20 格內（自駕接線上限，超過就拒絕起步）或不比不守車道時遠，且沒有因此變成長度 0（自駕開不了）。
+-- 第一輪：剪過的候選，兩端都在 20 格內又有長度就收工。
+-- 第二輪：原本的候選，得到不守車道的路線來比。第一輪走不通（不同塊，或只靠別的玩家的自訂道路相連——g.comp
+--   不分玩家）就用它；第一輪合用就用第一輪。
+-- 第三輪：守住車道，路外那端只留最近、又不會落在守住的那個點的候選；不合用就用第二輪的。
+function NavCore.nextSide(q)
+    local side, best = q.side, q.best
+    if q.err or not side then return false end
+    local starts, ends = side.starts, side.ends
+    local function fits(r, old)
+        local s, e = 400, 400
+        if old then
+            s = math.max(s, dist2(q.sx, q.sy, old.sx, old.sy))
+            e = math.max(e, dist2(q.tx, q.ty, old.ex, old.ey))
+        end
+        return (r.len > 0.01 or old and old.len <= 0.01) and dist2(q.sx, q.sy, r.sx, r.sy) <= s
+            and dist2(q.tx, q.ty, r.ex, r.ey) <= e
+    end
+    local function lone(list, kept)
+        local a, b, c = list[1], list[2], kept[1]
+        return { b and dist2(a.qx, a.qy, c.qx, c.qy) < 1e-4 and b or a }
+    end
+    if side.old then
+        q.best = best and fits(best, side.old) and best or side.old
+        return false
+    elseif not side.wide then
+        if best and fits(best, nil) then return false end
+        side.kept, side.wide = best, true
+        starts, ends = side.allStarts, side.allEnds
+    else
+        if not side.kept or fits(side.kept, best) then
+            q.best = side.kept or best
+            return false
+        end
+        side.old = best
+        starts, ends = lone(starts, ends), lone(ends, starts)
+    end
+    q.best, q.reached = nil, nil
+    NavCore.beginSnaps(q, starts, ends)
+    return true
+end
+
 -- 對外：找路。起、終點各取 2 候選（不同節點對）——起點防「玩家在兩路之間先走
 -- 反方向」，終點防「最近段是斷連孤島、次近段可達卻回 nil」（codex review）。
 -- 總代價含兩端 approach 距離（×approachWeight，缺省 3＝徒步；車上由呼叫端給 12），
@@ -2517,6 +2581,13 @@ function NavCore.queryBegin(q, g, sx, sy, tx, ty, avoidX, avoidY, avoidR, approa
     local ends = snapCandidates(g, tx, ty, 2, query, pn, nil)
     if #ends == 0 then ends[1] = nearestSnap(g, tx, ty, query, pn, nil) end
     if not ends[1] then return end
+    if q.w == 12 and not av then
+        local ks, ke = NavCore.keepSide(g, starts, ends)
+        if ks then
+            q.side = { starts = ks, ends = ke, allStarts = starts, allEnds = ends }
+            return NavCore.beginSnaps(q, ks, ke)
+        end
+    end
     -- 補官方候選（2026-10-23 E2E：目標旁的自訂死路佔走 2 個終點候選，徒步只能沿它繞 506 格；存路前停在
     -- 官方路上越野 63 格）
     local xs = officialExtras(g, starts, sx, sy, query)
@@ -2526,6 +2597,13 @@ function NavCore.queryBegin(q, g, sx, sy, tx, ty, avoidX, avoidY, avoidR, approa
     local xe = officialExtras(g, ends, tx, ty, query)
     for i = 1, xe and #xe or 0 do ends[#ends + 1] = xe[i] end
     if pn ~= nil and q.w == 12 then NavCore.vehicleSnaps(g, starts, ends, q.w) end
+    NavCore.beginSnaps(q, starts, ends)
+end
+
+-- 用選定的起訖候選開始找路：同段直達當場比，其餘放 A* 種子。
+function NavCore.beginSnaps(q, starts, ends)
+    local g, tx, ty, av = q.g, q.tx, q.ty, q.av
+    q.phase = "done"
     q.starts, q.ends = starts, ends
     -- 起終 snap 同一路段：段內直達（A* 圖上無段中點間的邊，會繞經段端折返成 U 形——測試「gate 勝者段」
     -- 抓到的路徑膨脹）。直達吃到避讓懲罰時，繞行由下面的 A* 比出來（同段的兩端也是種子與終點）
@@ -2577,10 +2655,13 @@ function NavCore.queryClose(q)
 end
 
 function NavCore.queryAdvance(q, budget)
-    if q.phase == "astar" then
-        if not NavCore.astarStep(q, budget) then return end
-        if q.reached then NavCore.considerRoute(q, NavCore.astarRoute(q), q.ends[q.reached - q.nodeCount]) end
-    end
+    local stop = q.query and q.query.n + budget
+    repeat
+        if q.phase == "astar" then
+            if not NavCore.astarStep(q, stop - q.query.n) then return end
+            if q.reached then NavCore.considerRoute(q, NavCore.astarRoute(q), q.ends[q.reached - q.nodeCount]) end
+        end
+    until not NavCore.nextSide(q)
     -- snapDist（nav API v4 additive）＝查詢起點到路線首點（起點 snap 投影點）的
     -- 直線距離，即消費者必須越野走完的接線長度；路線品質的單一數字判準。
     -- 純新增欄位，不改任何既有欄位語意（len/cost 照舊不含兩端 approach）

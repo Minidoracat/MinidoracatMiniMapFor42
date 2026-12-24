@@ -190,6 +190,68 @@ do
     assert(start.snapDist == 90 and customCount(start) == 0, "起點不在私路上")
 end
 
+-- 甲七之一、開車守住車道（issue #2）遇到自訂道路：兩條官方車道只靠 pn1 的私路相通時，pn0 退回原本的走法、不得
+-- 變成無路（g.comp 不分玩家）；起點旁有自訂道路時不守
+do
+    local bridge = road({ 500, 0, 500, 10 }, { mask = 2, name = "Bridge" })
+    -- 後一組在 x=100 切成兩條街：不能靠同段直達，退回時要重跑 A*
+    for _, streets in ipairs({
+        { official({ 0, 0, 500, 0 }), official({ 0, 10, 500, 10 }) },
+        { official({ 0, 0, 100, 0 }), official({ 100, 0, 500, 0 }), official({ 0, 10, 100, 10 }), official({ 100, 10, 500, 10 }) },
+    }) do
+        local g = build(streets, { bridge })
+        local mine = assert(find(g, 50, 0, 150, 10, 1), "pn1 走自己的私路過去")
+        assert(mine.ey == 10 and math.abs(mine.len - 810) < 1e-6 and customCount(mine) == 1, "pn1 停在對的那一側")
+        local r = assert(find(g, 50, 0, 150, 10, 0), "pn0 不得變成無路")
+        assert(r.ey == 0 and math.abs(r.len - 100) < 1e-6 and customCount(r) == 0, "pn0 照舊停在自己這一側")
+        local off = assert(find(g, 50, -11, 120, 9, 0), "路外起點：pn0 不得變成無路")
+        assert(off.sy == 0 and off.ey == 0 and math.abs(off.len - 70) < 1e-6, "路外起點：守住要接 21 格外、身邊的路又過不去時照舊")
+        local function open() return mod.routeQuery(g, 50, 0, 150, 10, nil, nil, nil, 12, nil, nil, 0) end
+        local q, left = open(), 1000
+        while not mod.queryRun(q, 1) do
+            left = left - 1
+            assert(left > 0, "分幀退回要做得完")
+        end
+        assert(q.route and #q.route.pts == #r.pts and q.route.len == r.len, "分幀退回等於同步算")
+        for k = 1, #r.pts do assert(q.route.pts[k] == r.pts[k], "分幀退回逐點相同") end
+        -- 上限剛好等於兩輪合計＝成功，少 1＝在第二輪超量
+        local total = q.query.n
+        for limit = total - 1, total do
+            q = open()
+            q.query.limit = limit
+            assert(mod.queryRun(q, math.huge) and q.err == nil, "上限：正常收尾")
+            if limit == total then
+                assert(q.route and not q.exhausted, "上限：夠用就有路")
+            else
+                assert(q.exhausted and q.route == nil and q.side.wide, "退回時不重設工作量上限")
+            end
+        end
+    end
+    -- 起點在同一條路的另一側路肩外：最近的候選正好投影到終點那一點，不得回零長度（自駕開不了）
+    local cross = build({ official({ 100, 100, 200, 100 }, 12, "H"), official({ 104.5, 0, 204.5, 200 }, 2, "V") })
+    for _, it in ipairs({ { 106.5, 94.5 }, { 94.5, 106.5 } }) do
+        local r = assert(find(cross, 150, it[1], 150, it[2], 0))
+        assert(math.abs(r.len - 8.3013) < 1e-3, "零長度：改接路外那端的另一條路，實得 " .. r.len)
+    end
+    -- 背景地標在兩輪之間才掛上：兩條一樣便宜的路，分幀仍要和同步挑同一條
+    local tie = build({ official({ -200, 0, 0, 0 }), official({ 0, 0, 0, 100, 200, 100 }), official({ 0, 0, 200, 0, 200, 100 }),
+        official({ 200, 100, 300, 100, 300, 200, 200, 200 }), official({ 200, 210, 280, 210 }) },
+        { road({ 200, 200, 200, 210 }, { mask = 2 }) })
+    local sync = assert(find(tie, -100, 0, 250, 210, 0))
+    local job = mod.newAltJob(tie)
+    while not mod.stepAlt(job, 1000) do end
+    local q = mod.routeQuery(tie, -100, 0, 250, 210, nil, nil, nil, 12, nil, nil, 0)
+    assert(not mod.queryRun(q, 1), "還在第一輪")
+    tie.altD = job.D
+    assert(mod.queryRun(q, math.huge) and #q.route.pts == #sync.pts, "地標中途掛上：做完")
+    for k = 1, #sync.pts do assert(q.route.pts[k] == sync.pts[k], "地標中途掛上：逐點相同") end
+    local lanes = { official({ 0, 0, 500, 0 }), official({ 0, 10, 500, 10 }), official({ 500, 0, 500, 10 }) }
+    local far = assert(find(build(lanes, nil), 50, 0, 150, 10, 0))
+    assert(far.ey == 10 and math.abs(far.len - 810) < 1e-6, "沒有自訂道路：守住車道")
+    local near = assert(find(build(lanes, { road({ 5, -6, 80, -6 }, { ends = { "free", "free" } }) }), 50, 0, 150, 10, 0))
+    assert(near.ey == 0 and math.abs(near.len - 100) < 1e-6, "起點旁有自訂道路：照舊")
+end
+
 -- 甲八、segCustom：同段直達、官方＋自訂重疊＝官方、自訂＋自訂＝遮罩聯集
 do
     local g = build({ official({ 0, 0, 100, 0 }) }, {
