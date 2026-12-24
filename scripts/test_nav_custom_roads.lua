@@ -214,18 +214,14 @@ do
         end
         assert(q.route and #q.route.pts == #r.pts and q.route.len == r.len, "分幀退回等於同步算")
         for k = 1, #r.pts do assert(q.route.pts[k] == r.pts[k], "分幀退回逐點相同") end
-        -- 上限剛好等於兩輪合計＝成功，少 1＝在第二輪超量
-        local total = q.query.n
-        for limit = total - 1, total do
-            q = open()
-            q.query.limit = limit
-            assert(mod.queryRun(q, math.huge) and q.err == nil, "上限：正常收尾")
-            if limit == total then
-                assert(q.route and not q.exhausted, "上限：夠用就有路")
-            else
-                assert(q.exhausted and q.route == nil and q.side.wide, "退回時不重設工作量上限")
-            end
-        end
+        -- 退回那一輪有自己的上限：第一輪剛好用完也照樣有路
+        q = open()
+        while not q.side.wide do mod.queryRun(q, 1) end
+        local first = q.query.n
+        q = open()
+        q.query.limit = first
+        assert(mod.queryRun(q, math.huge) and q.route and not q.exhausted and q.query.n > first,
+            "退回時重新給一份工作量上限")
     end
     -- 起點在同一條路的另一側路肩外：最近的候選正好投影到終點那一點，不得回零長度（自駕開不了）
     local cross = build({ official({ 100, 100, 200, 100 }, 12, "H"), official({ 104.5, 0, 204.5, 200 }, 2, "V") })

@@ -2496,7 +2496,7 @@ function NavCore.keepSide(g, starts, ends)
 end
 
 -- 守車道的查詢找完一輪後，決定要不要換候選再找（q.side 由 queryBegin 設）；回 true＝已換好，繼續跑 A*。
--- 工作量各輪接著算、不重設上限。
+-- 每一輪各有完整的工作量上限（上限本來就照一輪走完整塊路網算）：共用一份的話，前一輪用掉太多會讓原本有路的變成無路。
 -- 合用＝每一端都接在 20 格內（自駕接線上限，超過就拒絕起步）或不比不守車道時遠，且沒有因此變成長度 0（自駕開不了）。
 -- 第一輪：剪過的候選，兩端都在 20 格內又有長度就收工。
 -- 第二輪：原本的候選，得到不守車道的路線來比。第一輪走不通（不同塊，或只靠別的玩家的自訂道路相連——g.comp
@@ -2535,6 +2535,7 @@ function NavCore.nextSide(q)
         starts, ends = lone(starts, ends), lone(ends, starts)
     end
     q.best, q.reached = nil, nil
+    q.query.limit = q.query.n + NavCore.newQuery(q.g).limit
     NavCore.beginSnaps(q, starts, ends)
     return true
 end
@@ -2647,13 +2648,9 @@ function NavCore.beginSnaps(q, starts, ends)
     q.phase = "astar"
 end
 
--- 結束查詢：交出路線（nil＝無路），放掉工作區（暫停中的大查詢一份就有幾萬筆）。
--- snapDist（nav API v4 additive）＝查詢起點到路線首點（起點 snap 投影點）的
--- 直線距離，即消費者必須越野走完的接線長度；路線品質的單一數字判準。
--- 純新增欄位，不改任何既有欄位語意（len/cost 照舊不含兩端 approach）
-function NavCore.queryClose(q, route)
-    if route then route.snapDist = sqrt(dist2(q.sx, q.sy, route.sx, route.sy)) end
-    q.route, q.done, q.phase = route, true, "done"
+-- 結束查詢並放掉工作區（暫停中的大查詢一份就有幾萬筆）。
+function NavCore.queryClose(q)
+    q.done, q.phase = true, "done"
     q.gS, q.fromN, q.fromEdge, q.closed, q.seedOf, q.hI, q.hF = nil, nil, nil, nil, nil, nil, nil
     q.heur, q.endLink, q.chainOpen, q.chainPen = nil, nil, nil, nil
 end
@@ -2666,19 +2663,24 @@ function NavCore.queryAdvance(q, budget)
             if q.reached then NavCore.considerRoute(q, NavCore.astarRoute(q), q.ends[q.reached - q.nodeCount]) end
         end
     until not NavCore.nextSide(q)
-    NavCore.queryClose(q, not q.err and q.best or nil)
+    -- snapDist（nav API v4 additive）＝查詢起點到路線首點（起點 snap 投影點）的
+    -- 直線距離，即消費者必須越野走完的接線長度；路線品質的單一數字判準。
+    -- 純新增欄位，不改任何既有欄位語意（len/cost 照舊不含兩端 approach）
+    local best = not q.err and q.best or nil
+    if best then best.snapDist = sqrt(dist2(q.sx, q.sy, best.sx, best.sy)) end
+    q.route = best
+    NavCore.queryClose(q)
 end
 
 -- 拋錯收尾：工作量超過上限＝這次查詢無路（q.exhausted），其他例外記在 q.err（呼叫端 log 後同樣當無路）。
--- 守車道的查詢在後面幾輪才超量時，前面算完的路線照交：多找幾輪只是想更好，不能讓本來有路的變成無路。
 function NavCore.queryFail(q, err)
     if tostring(err):find("route query work limit exceeded", 1, true) then
         q.exhausted = true
-        local side = q.side
-        return NavCore.queryClose(q, side and (side.old or side.kept) or nil)
+    else
+        q.err = err
     end
-    q.err = err
-    NavCore.queryClose(q, nil)
+    q.route = nil
+    NavCore.queryClose(q)
 end
 
 -- 開一次查詢（參數同 findRoute）。回 q；不必跑 A*（snap 不到、起訖不在同一塊路網）時當場收尾：
@@ -2696,7 +2698,7 @@ function NavCore.routeQuery(g, sx, sy, tx, ty, avoidX, avoidY, avoidR, approachW
 end
 
 -- 推進查詢至多約 budget 次工作量（huge＝一次算完）。回 true＝結束：q.route（nil＝無路）、q.err＝內部例外
--- （呼叫端 log 後當無路）、q.exhausted＝工作量超過上限（沒有算完過的路線就當無路）。
+-- （呼叫端 log 後當無路）、q.exhausted＝工作量超過上限（當無路）。
 function NavCore.queryRun(q, budget)
     if q.done then return true end
     local ok, err = pcall(NavCore.queryAdvance, q, budget)
@@ -2890,10 +2892,8 @@ end
 -- 目前走廊」。投影點供繪製端做行進裁切（route 從玩家目前進度畫起，approach
 -- 連到投影點——不裁切會畫一條從玩家拉回出發錨的回頭直線，codex/claude review）
 -- window＝nil 用 PROGRESS_WINDOW；背景算完剛換上的路線傳 huge 整條找一次（算的期間玩家可能已走過前面幾十段）。
--- 先比人在不在那段的路面上，再比距離：從 fromIdx 接連都踩得到的段最優先，其次是踩得到的別段。分隔道路要繞過
--- 開口再折回來，靠著分隔帶時對向那段可能比較近，只比距離會把還沒走的迴轉當成走過。
 function NavCore.distToRoute(route, x, y, fromIdx, window)
-    local pts, widths = route.pts, route.segWidth
+    local pts = route.pts
     local np = #pts / 2
     if np < 2 then return huge, 1, pts[1] or 0, pts[2] or 0 end
     window = window or PROGRESS_WINDOW
@@ -2901,18 +2901,27 @@ function NavCore.distToRoute(route, x, y, fromIdx, window)
     if i1 < 1 then i1 = 1 end
     local i2 = fromIdx + window
     if i2 > np - 1 then i2 = np - 1 end
-    local bestRank, bestD2, bestI, bestX, bestY = 0, huge, fromIdx, pts[1], pts[2]
-    for dir = 1, -1, -2 do
-        local i, on = dir == 1 and fromIdx or fromIdx - 1, true
-        while i >= i1 and i <= i2 do
-            local d2, _, qx, qy = projPointSeg(x, y,
+    local bestD2, bestI, bestX, bestY = huge, fromIdx, pts[1], pts[2]
+    for i = i1, i2 do
+        local d2, _, qx, qy = projPointSeg(x, y,
+            pts[i * 2 - 1], pts[i * 2], pts[i * 2 + 1], pts[i * 2 + 2])
+        if d2 < bestD2 then bestD2, bestI, bestX, bestY = d2, i, qx, qy end
+    end
+    -- 分隔道路要繞過開口再折回來，寬路上靠著分隔帶時對向那段可能比較近。要跳到不相鄰、人又不在它路面上的段之前，
+    -- 先看目前這段（含前後一段）：還在路面上就留著，不然還沒走的迴轉會被當成走過。垂足要在段內、在路線起點，
+    -- 或落在兩段相接的轉角；直直開過段尾不算。
+    local widths = route.segWidth
+    local half = widths[bestI] * 0.5
+    if (bestI < fromIdx - 1 or bestI > fromIdx + 1) and bestD2 > half * half then
+        local last
+        for i = math.max(i1, fromIdx - 1), math.min(i2, fromIdx + 1) do
+            local d2, t, qx, qy = projPointSeg(x, y,
                 pts[i * 2 - 1], pts[i * 2], pts[i * 2 + 1], pts[i * 2 + 2])
-            local rank = d2 > widths[i] * widths[i] * 0.25 + 1e-9 and 0 or on and 2 or 1
-            on = rank == 2
-            if rank > bestRank or rank == bestRank and d2 < bestD2 then
-                bestRank, bestD2, bestI, bestX, bestY = rank, d2, i, qx, qy
+            half = widths[i] * 0.5
+            if d2 <= half * half + 1e-9 and t < 1 and (t > 0 or i == 1 or last == 1) then
+                bestD2, bestI, bestX, bestY = d2, i, qx, qy
             end
-            i = i + dir
+            last = t
         end
     end
     return sqrt(bestD2), bestI, bestX, bestY
