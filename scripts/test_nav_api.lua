@@ -940,9 +940,10 @@ local NavCore = {
         elseif nextExhausted then
             q.exhausted = true
         elseif nextRoute then
-            local pts = {}
+            local pts, widths = {}, {}
             for i = 1, #nextRoute do pts[i] = nextRoute[i] end
-            q.route = { pts = pts, sx = nextRoute[1], sy = nextRoute[2],
+            for i = 1, #pts / 2 - 1 do widths[i] = 8 end
+            q.route = { pts = pts, segWidth = widths, sx = nextRoute[1], sy = nextRoute[2],
                 snapDist = sqrt(dist2(sx, sy, nextRoute[1], nextRoute[2])) }
         end
         return q

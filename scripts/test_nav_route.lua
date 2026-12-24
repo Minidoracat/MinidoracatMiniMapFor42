@@ -2742,6 +2742,38 @@ do
     ends(car(split, 50, -11, 120, 9), 50, 0, 120, 0, 70, "守住車道：守住要接 21 格外、身邊的路又不通時照舊")
     local q = mod.routeQuery(split, 50, 0, 5050, 10, nil, nil, nil, 12)
     assert(q.done and q.route == nil and q.err == nil, "守住車道：兩組候選都不通＝當場無路")
+    -- 工作量在第三輪用完（大路網三輪都走遍整張圖）：第二輪已經有路，交那一條，不得變成無路
+    local function third() return mod.routeQuery(late, 50, -3, 120, 10, nil, nil, nil, 12) end
+    q = third()
+    assert(mod.queryRun(q, math.huge) and q.side.old, "守住車道：這一筆要跑到第三輪")
+    local total = q.query.n
+    q = third()
+    q.query.limit = total - 1
+    assert(mod.queryRun(q, math.huge) and q.exhausted and q.err == nil, "守住車道：第三輪超量也正常收尾")
+    ends(assert(q.route, "守住車道：第三輪超量不得變成無路"), 50, 0, 120, 0, 70, "守住車道：第三輪超量時交不守車道的路線")
+    assert(q.route.snapDist == 3, "守住車道：第三輪超量時接線長度照交出的那條算")
+    -- 內部例外不是超量：照舊當無路並留下原因
+    q = third()
+    mod.queryFail(q, "boom")
+    assert(q.done and q.route == nil and q.err == "boom" and not q.exhausted, "守住車道：其他例外照舊")
+
+    -- 行進進度：寬路上靠著分隔帶停，折回來的對向那段比較近，還沒走的迴轉不得被當成走過
+    local wideLane = buildAll({ { name = "A", src = "M", width = 14, pts = { 0, 0, 250, 0 } },
+        { name = "B", src = "M", width = 4, pts = { 0, 16, 250, 10 } },
+        { name = "Link", src = "M", width = 4, pts = { 250, 0, 250, 10 } } }, nil)
+    local r = car(wideLane, 175, 7, 50, 15)
+    assert(#r.pts == 8 and r.sy == 0 and r.snapDist == 7, "行進進度：路線從寬路出發，經開口折回")
+    local function at(x, y, from, window)
+        local d, idx = mod.distToRoute(r, x, y, from, window)
+        return idx, d
+    end
+    local idx, d = at(175, 7, 1)
+    assert(idx == 1 and math.abs(d - 7) < 1e-9, "行進進度：車沒動就留在第一段，實得 " .. idx)
+    assert(at(175, 7, 1, math.huge) == 1, "行進進度：背景算完整條找時也一樣")
+    assert(at(173, 6.5, 1) == 1 and at(240, 6, 1) == 1, "行進進度：倒車一點、開到開口前都還在第一段")
+    assert(at(250, 5, 1) == 2 and at(200, 11, 2) == 3, "行進進度：照順序過開口、上對向車道")
+    assert(at(100, 14, 1) == 3, "行進進度：提早橫越分隔帶就跳到折回來的那段")
+    assert(at(100, 14, 3) == 3 and at(200, 11, 3) == 3, "行進進度：在對向車道上不退回第一段")
 end
 
 --------------------------------------------------------------------------------
