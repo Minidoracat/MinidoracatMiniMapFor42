@@ -94,6 +94,17 @@ function UI.defAt(x, y)
     if def and not def:isUserDefined() then return def end
     return nil
 end
+-- 標記是哪一棟：在外框裡找外框一樣的那棟（大的隔幾格看一格，最多約 900 格）；找不到回 nil
+function UI.defOf(m)
+    local step = math.max(1, math.floor(math.sqrt(m.w * m.h) / 20))
+    for y = m.y, m.y + m.h - 1, step do
+        for x = m.x, m.x + m.w - 1, step do
+            local def = UI.defAt(x, y)
+            if def and def:getX() == m.x and def:getY() == m.y and def:getW() == m.w and def:getH() == m.h then return def end
+        end
+    end
+    return nil
+end
 
 -- 資源點建築的名稱（類別名，多類時用「/」接）；一般房子回 nil
 function UI.defName(def)
@@ -218,14 +229,16 @@ function UI.houseTitle(def)
 end
 
 -- 地圖右鍵、沒點在圖標上（_Nav.lua Core.mapMenuFill）：游標下那棟的外框與稱呼，只在這張地圖有替房子上色時回。
--- 點在外框裡沒有房間的地方（院子、只有地下室）改找蓋到這一點的標記；外框一樣時也認標記：上了色的可能是另一本的那筆
--- （從地下酒吧的圖標標的），選單要對著看得到的那筆做；分類改過還沒搬的（CL.moved）照現在的分類，不然民宅會當資源點
--- 傳給伺服器。伺服器限制資源點顯示距離時，太遠又沒去過的資源點只叫「這棟房子」
+-- 點在外框裡沒有房間的地方（院子）改找蓋到這一點的標記是哪一棟。一律照那棟現在的分類，誤記的、隊友分享來的民宅才不會
+-- 當資源點傳給伺服器；只有外框和圖標一樣時（地下酒吧上面的民宅）認標記：上了色的是從圖標標的那筆，選單要對著它做。
+-- 查不到是哪一棟（只有地下室）也認標記。伺服器限制資源點顯示距離時，太遠又沒去過的資源點只叫「這棟房子」
 Core.clearedBuildingAt = function(pn, inner, wx, wy)
     if not (Core.tintShown and Core.tintShown(inner)) then return nil, nil end
-    local def, fr = UI.defAt(wx, wy), Core.zoneFrame(inner)
-    local box, m, C = def and CL.defBox(def), CL.at(pn, wx, wy, fr), CL.codec()
-    if m and (not box or C.key(m) == C.key(box) and CL.moved(CL.slots[pn], box) ~= m) then box = m end
+    local C, fr = CL.codec(), Core.zoneFrame(inner)
+    local m = CL.at(pn, wx, wy, fr)
+    local def = UI.defAt(wx, wy) or m and UI.defOf(m)
+    local box = def and CL.defBox(def)
+    if m and (not box or box.home and not m.home and C.key(m) == C.key(box) and CL.hasIcon(m)) then box = m end
     if not box then return nil, nil end
     local _, mine = CL.code(pn, box)
     return box, UI.houseTitle((mine or not CL.beyond(fr, box)) and def or nil)

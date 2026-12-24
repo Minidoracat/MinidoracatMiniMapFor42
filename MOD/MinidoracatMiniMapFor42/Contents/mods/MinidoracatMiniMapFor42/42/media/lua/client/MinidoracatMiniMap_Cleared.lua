@@ -384,19 +384,21 @@ function CL.findIn(book, box, exact)
     end
     return nil
 end
--- 另一本裡外框完全一樣的那筆＝同一棟、分類後來改過（或 0.66.0 以前誤記的）。那裡有資源點圖標就不是同一筆：圖標的
--- 外框是整棟（連地下），和地下酒吧上面那棟民宅一樣，搬走會把從圖標標的、分享出去的那筆收回來。
--- 有沒有圖標記在標記上（m.icon，不存檔）：圖標重建時每顆都會問到這裡
-function CL.moved(s, box)
-    local m = CL.findIn(box.home and s.store or s.homes, box, true)
-    if not m then return nil end
+-- 有沒有外框一樣的資源點圖標。記在標記上（m.icon，不存檔）：圖標重建時每顆都會問到這裡
+function CL.hasIcon(m)
     if m.icon == nil then
         local C, icon = CL.codec(), false
         local list, n = MinidoracatMiniMapResourceAPI.buildingsIn(m.x, m.y, m.w, m.h, "minimap")
         for i = 1, list and n or 0 do icon = icon or C.key(list[i]) == C.key(m) end
         m.icon = icon
     end
-    return not m.icon and m or nil
+    return m.icon
+end
+-- 另一本裡外框完全一樣的那筆＝同一棟、分類後來改過（或 0.66.0 以前誤記的）。那裡有資源點圖標就不是同一筆：圖標的
+-- 外框是整棟（連地下），和地下酒吧上面那棟民宅一樣，搬走會把從圖標標的、分享出去的那筆收回來
+function CL.moved(s, box)
+    local m = CL.findIn(box.home and s.store or s.homes, box, true)
+    return m and not CL.hasIcon(m) and m or nil
 end
 -- 顯示用。box.home＝其他房子（標記本身也能當 box）
 function CL.find(s, box)
@@ -404,20 +406,22 @@ function CL.find(s, box)
 end
 -- 寫入用：只認現在該放的那本；在另一本的（CL.moved）整筆搬過來，伺服器上的副本一起刪。
 -- 新的那本馬上寫檔，寫成了才拿掉舊的：兩個檔各自到期才存，中間當掉或這本只讀，進度就兩邊都沒有。
--- 寫不成或沒拿掉就當掉，兩本都有：下次到這裡再清
+-- 寫不成或沒拿掉就當掉，兩本都有：下次到這裡再清。這本找到的外框不同＝同一處的另一層，不是搬來的：兩筆都不動
 function CL.own(s, box)
+    local C = CL.codec()
     local m, old = CL.findIn(box.home and s.homes or s.store, box, false), CL.moved(s, box)
-    if not old then return m end
-    if not m then
-        m = CL.add(s, box)
-        if not m then return nil end
+    if not old or m and C.key(m) ~= C.key(old) then return m end
+    m = m or CL.add(s, box)
+    if not m then return nil end
+    if not C.progress(m) then
+        local vh = math.max(m.vh, old.vh)
         for k, v in pairs(old) do m[k] = v end
-        m.home, m.u, m.rs = box.home, nil, 0
+        m.home, m.u, m.rs, m.vh = box.home, nil, 0, vh
         CL.touch(s, m, false)
     end
     local saved
     if box.home then saved = CL.saveHomes(s.homes) else saved = CL.save(s) end
-    if saved then CL.drop(s, old, CL.codec().relevant(old)) end
+    if saved then CL.drop(s, old, C.relevant(old)) end
     CL.bump(m)
     return m
 end

@@ -1718,6 +1718,19 @@ do -- 分類改過、整筆搬到另一本（CL.own）：新的那本寫進檔�
     check(at(s.homes, 14100).ch == 8 and not at(s.store, 14100), "H42c 再走進去就清掉舊的那筆")
     p0.def = nil
     ticks(33)
+    -- 該放的那本裡是同一處的另一層（外框不同）：不是從舊的搬來的，舊的不能刪
+    local above = CL.add(s, { x = 14301, y = 13101, w = 11, h = 10, home = true })
+    above.vh = 5
+    stale(14300)
+    check(s.cur == above and at(s.store, 14300) and at(s.store, 14300).ch == 8, "H42e 另一層有自己的紀錄：舊的進度不能跟著消失")
+    p0.def = nil
+    ticks(33)
+    CL.add(s, { x = 14400, y = 13100, w = 12, h = 12, home = true }).vh = 5
+    stale(14400)
+    check(at(s.homes, 14400).ch == 8 and at(s.homes, 14400).vh > 7 and not at(s.store, 14400),
+        "H42f 兩本都有、這本的只有去過：接手舊的進度才刪")
+    p0.def = nil
+    ticks(33)
     s.homes.readOnly = true
     stale(14200)
     CL.flush()
@@ -1729,13 +1742,14 @@ end
 do -- 地圖右鍵、沒點在圖標上：這張地圖有替房子上色才回那一棟與稱呼
     local s, inner, shown = fresh(), {}, true
     local home, shop, own = building(16000, 16000, 12, 12), building(16020, 16000, 12, 12), building(16040, 16000, 12, 12)
-    local wrong = building(16060, 16000, 12, 12)
+    local defs = { home, shop, own }
+    for x = 16060, 16100, 20 do defs[#defs + 1] = building(x, 16000, 12, 12) end
     poiDefs[shop.id], own.user = true, true
     local oldWorld = getWorld
     function getWorld() -- 外框最後兩排沒有房間（院子）
         local w = oldWorld()
         w.getMetaGrid = function() return { getBuildingAt = function(_, x, y)
-            for _, d in ipairs({ home, shop, own, wrong }) do
+            for _, d in ipairs(defs) do
                 if x >= d.x and x < d.x + d.w and y >= d.y and y < d.y + d.h - 2 then return d end
             end
         end } end
@@ -1751,9 +1765,10 @@ do -- 地圖右鍵、沒點在圖標上：這張地圖有替房子上色才回�
         "R2 資源點寫類別名")
     check(Core.clearedBuildingAt(0, inner, 16045.5, 16005.5) == nil, "R3 玩家自己蓋的不列")
     check(Core.clearedBuildingAt(0, inner, 16005.5, 16011.5) == nil, "R4 院子、那棟沒有標記：不列")
-    local m = CL.add(s, { x = 16000, y = 16000, w = 12, h = 12, home = true })
+    CL.add(s, { x = 16000, y = 16000, w = 12, h = 12, home = true })
     box, called = Core.clearedBuildingAt(0, inner, 16005.5, 16011.5)
-    check(box == m and called == "UI_MinidoracatMiniMap_ClearedMenuHere", "R5 院子、那棟有標記：認標記")
+    check(box and box.x == 16000 and box.home == true and called == "UI_MinidoracatMiniMap_ClearedMenuHere",
+        "R5 院子、那棟有標記：找得到是哪一棟")
     shown = false
     check(Core.clearedBuildingAt(0, inner, 16005.5, 16005.5) == nil, "R6 這張地圖沒上色就不列")
     shown = true
@@ -1768,14 +1783,23 @@ do -- 地圖右鍵、沒點在圖標上：這張地圖有替房子上色才回�
     byIcon.ch, byIcon.cs = 9, "m"
     check(Core.clearedBuildingAt(0, inner, 16005.5, 16005.5) == byIcon,
         "R8 房子上畫的是圖標標的那筆：選單對著它做，不是另一本的")
-    -- 0.66.0 誤記成資源點的民宅（那裡沒有圖標）：還沒走進去就從地圖標已清空，也要搬到不上傳的那本
+    -- 0.66.0 誤記成資源點的民宅（那裡沒有圖標）：還沒走進去就從地圖標已清空，也要記在不上傳的那本
     client = true
-    CL.add(s, { x = 16060, y = 16000, w = 12, h = 12 }).vh = 5
-    box = Core.clearedBuildingAt(0, inner, 16065.5, 16005.5)
-    Core.clearedSet(0, box, true)
-    check(CL.code(0, box) == 2 and CL.findIn(s.homes, box, true) and not CL.findIn(s.store, box, true) and not s.upload,
-        "R9 誤記的民宅照現在的分類標記，不傳給伺服器")
-    client = false
+    for k, how in ipairs({ "點在房間", "點在院子", "隊友分享來的" }) do
+        local was = { x = 16040 + 20 * k, y = 16000, w = 12, h = 12 }
+        if k < 3 then
+            CL.add(s, was).vh = 5
+        else
+            local theirs = C.newMark(was.x, was.y, 12, 12)
+            theirs.ch, theirs.cs = 9, "m"
+            CL.team[0] = { n = 1, list = { { a = "bob", m = theirs } } }
+        end
+        box = Core.clearedBuildingAt(0, inner, was.x + 5.5, k == 2 and 16011.5 or 16005.5)
+        Core.clearedSet(0, box, true)
+        check(CL.code(0, box) == 2 and CL.findIn(s.homes, was, true) and not CL.findIn(s.store, was, true) and not s.upload,
+            "R9 誤記的民宅照現在的分類標記，不傳給伺服器：" .. how)
+    end
+    CL.team[0], client = nil, false
     getWorld, Core.tintShown, Core.zoneFrame = oldWorld, nil, nil
 end
 
