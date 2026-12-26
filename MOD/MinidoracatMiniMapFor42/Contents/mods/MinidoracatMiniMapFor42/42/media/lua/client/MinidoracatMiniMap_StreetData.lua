@@ -170,7 +170,7 @@ local function upstreamStreetCount(dir)
 end
 
 -- 世界實際載入的地圖目錄（主檔 getLoadedMapDirs＝引擎 lot dirs）→ 優先序（1＝最高），鍵轉小寫；
--- 只差大小寫的目錄取較高的那個。拿不到＝目錄未就緒，回 nil。
+-- 只差大小寫的目錄取較高的那個。拿不到＝目錄未就緒，回 nil。第二個回傳＝同一次讀到的原始表。
 local function loadedDirPriority()
     if type(Core.getLoadedMapDirs) ~= "function" then return nil end
     local ok, dirs = pcall(Core.getLoadedMapDirs)
@@ -183,7 +183,7 @@ local function loadedDirPriority()
             any = true
         end
     end
-    return any and out or nil
+    return any and out or nil, dirs
 end
 
 -- 藏原版道路（registerMaps 條目的 hideVanillaRoads＝世界座標矩形清單 { x1, y1, x2, y2 }，含左上、不含右下）：
@@ -217,9 +217,9 @@ end
 
 -- 矩形那裡的地面是不是 dir 這張圖的：它有自己的地塊，而且優先序更高的地圖（含排在它上面的原版）在那裡都沒有。
 -- 整塊一起判：顯示、導航、搜尋與每一種來源（原版、翻譯載體、別張圖的複本）才會是同一個答案。
-local function groundIsOf(dir, r, loaded)
+local function groundIsOf(dir, r, loaded, dirs)
     if not ownsLand(dir, r) then return false end
-    for other in pairs(Core.getLoadedMapDirs()) do
+    for other in pairs(dirs) do
         if loaded[other:lower()] < loaded[dir:lower()] and ownsLand(other, r) then return false end
     end
     return true
@@ -245,13 +245,13 @@ local function resolveHiddenRoads()
         end
     end
     if not hideEntries[1] then return false end
-    local loaded = loadedDirPriority()
+    local loaded, dirs = loadedDirPriority()
     if not loaded then return nil end -- 目錄未就緒：先不藏、不記住，下次再判
     local active, rects = activeModSet(), {}
     for _, entry in ipairs(hideEntries) do
         if loaded[entry.mapDir:lower()] and (entry.mapMod == nil or active[entry.mapMod]) then
             for _, r in ipairs(entry.hideVanillaRoads) do
-                if groundIsOf(entry.mapDir, r, loaded) then rects[#rects + 1] = r end
+                if groundIsOf(entry.mapDir, r, loaded, dirs) then rects[#rects + 1] = r end
             end
         end
     end
@@ -559,19 +559,19 @@ local function legacyGeometryChanges(data, changes)
 end
 
 -- 把矩形裡的原版道路從這個顯示窗口拿掉（疊在改名、修路、舊幾何升級之後）：路中間挖空會剩兩截，一條 raw 只能
--- 給一條折線，所以用副本換掉原件、其餘幾截接在清單尾端。vanilla＝整份都是原版街道（官方檔、已知翻譯載體）；
--- 不是的只動照抄原版幾何的路（同 NavCore.hiddenRows）。
-local function hideRoads(data, label, changes, vanilla)
+-- 給一條折線，所以用副本換掉原件、其餘幾截接在清單尾端。file＝官方檔時整份都是原版道路；別的檔只動照抄原版幾何的路（同
+-- NavCore.hiddenRows），carrier＝已知翻譯載體，另認鐵路（指紋表不收鐵路）。
+local function hideRoads(data, file, changes, carrier)
     local rects, nav = Core.hiddenRoads(), Core.NavRouteCore
     if not (rects and nav) then return end
     local streets = getStreets(data)
-    local hidden = { streets = streets }
+    local hidden, vanilla = { streets = streets }, file:lower() == "media/maps/muldraugh, ky/streets.xml"
     changes.hidden = hidden
     for i = 0, streets:size() - 1 do
         local street = streets:get(i)
         local points = streetPoints(street)
         local parts = nav.rectParts(points, rects)
-        if parts and (vanilla
+        if parts and (vanilla or carrier and nav.isRailroadStreet(street:getUntranslatedText(), points[1], points[2])
             or nav.isVanillaRoad({ pts = points, width = street:getWidth() }, MinidoracatMiniMapRoadPatches)) then
             local pieces = nav.keptPieces(points, parts)
             -- 整條都藏：退化成點，原生 Clipper 不產生副本（同 hideLabel）
@@ -585,7 +585,7 @@ local function hideRoads(data, label, changes, vanilla)
             end
         end
     end
-    if hidden[1] then logOnce("hide:" .. label, "vanilla roads hidden by map packs in " .. label .. " street labels") end
+    if hidden[1] then logOnce("hide:" .. file, "vanilla roads hidden by map packs in " .. file .. " street labels") end
 end
 
 -- 補充道路的檔案不在 media/maps/<dir>/ 之下，引擎不會依地圖優先序裁切它
@@ -761,7 +761,7 @@ function MapUtils.initDirectoryStreetData(mapUI, directory)
             logOnce("loaded:" .. dir .. ":" .. lang,
                 "street data prepared: " .. dir .. " (" .. lang .. ", " .. #changes .. " display changes)")
         end
-        hideRoads(data, relative, changes, carrier or dir:lower() == "muldraugh, ky")
+        hideRoads(data, relative, changes, carrier)
     end)
     -- prepare 失敗時先回到 raw，再呼叫原 loader；此時外層窗口仍保持暫停。
     if not prepared then

@@ -303,6 +303,11 @@ for label, o in pairs({
     plainShown(w, label)
     assert(w.nodesIn(RECTS[1]) > 0 and indexed(w, "Hidden Lane"), label .. ": navigation must stay vanilla")
 end
+do -- 判定途中目錄變成讀不到：用同一次讀到的那份判完
+    local w, reads = world(), 0
+    w.core.getLoadedMapDirs = function() reads = reads + 1; return reads == 1 and { [PACK_MAP] = 1, [VANILLA] = 2 } or nil end
+    hiddenShown(w.load(), "directories read once")
+end
 do
     local w = world({ mapLoop = { PACK_MAP, VANILLA } })
     w.setDirs(nil)
@@ -446,7 +451,8 @@ do
     local old = { 8273, 11780, 8273, 11982, 8347, 12000, 8347, 12316 }
     local rows = vanillaRows()
     rows[1] = { "CN Rosewood", 8, old }
-    rows[6] = { "CN Railway", 6, { 8330, 12050, 8410, 12050 } } -- 不在 RoadPatch 指紋表裡的原版街道（鐵路、升版後還沒重產）
+    rows[6] = { "Test Railroad", 6, { 8330, 12050, 8410, 12050 } } -- 鐵路不在 RoadPatch 指紋表裡
+    rows[7] = { "CN Changed", 6, { 8330, 12060, 8410, 12060 } } -- 和原版對不起來的線：畫面照畫、導航照走，兩邊要一樣
     local function carrierWorld(order)
         return world({ active = { PACK_MOD, "B42Trans_CN" }, order = order, mapLoop = {},
             maps = { [VANILLA] = vanillaRows(), ["Riverside, KY"] = rows },
@@ -459,7 +465,9 @@ do
         "vanilla ground on top: a carrier without land of its own must not hide anything either")
     local w = carrierWorld({ PACK_MAP, VANILLA })
     w.core.addCarrierStreetData(w.ui, "media/maps/Riverside, KY/streets.xml")
-    assert(#w.pieces("CN Railway", "Riverside, KY") == 2, "every street of a known carrier is a vanilla street")
+    assert(#w.pieces("Test Railroad", "Riverside, KY") == 2, "railroads of a known carrier are vanilla streets")
+    assert(#w.pieces("CN Changed", "Riverside, KY") == 1 and w.build().nodesIn(RECTS[1]) == 0 and w.route(8330, 12060, 8410, 12060).len == 80,
+        "map and navigation agree on a carrier line that matches no vanilla road")
     local cn = w.pieces("CN Rosewood", "Riverside, KY")
     assert(#cn == 2 and same(cn[1], ROSE_N) and same(cn[2], ROSE_S), "carrier streets are upgraded, then cut")
     w.untouched("carrier")
@@ -543,6 +551,23 @@ do
     local near2 = { { src = VANILLA, name = "L", width = 8, pts = { -50, 0, -3, 0 } }, { src = VANILLA, name = "R", width = 8, pts = { 3, 0, 50, 0 } } }
     assert(linked(graph(near2), -50, 0, 50, 0), "fixture: two road ends 6 squares apart join")
     assert(not linked(graph(near2, { { -2, -20, 2, 20 } }), -50, 0, 50, 0), "joining must not run through a hidden area")
+    -- 投影點貼著矩形邊、實際合流點在 1 格外的路尾：看實際那條接線
+    local corner = { { src = VANILLA, name = "A", width = 8, pts = { 100, 50, 100, 89 } }, { src = VANILLA, name = "B", width = 8, pts = { 37, 100, 101, 100 } } }
+    assert(linked(graph(corner), 100, 50, 37, 100), "fixture: the road end joins the other road's end")
+    assert(not linked(graph(corner, { { 100, 90, 101, 100 } }), 100, 50, 37, 100), "the real joining line is the one that counts")
+    -- 原版那條在這格根本沒畫（地是作者的）：不能在那裡留切口、把作者自己的路口拆掉
+    local function gated(rowsIn, rects, owner)
+        local bb = navCore.newBuild(rowsIn, function() return owner end, navCore.hiddenRows(rowsIn, rects, {}))
+        while not navCore.step(bb, 100000) do end
+        return bb.graph
+    end
+    g = gated({ { src = VANILLA, name = "Under", width = 8, pts = { 50, 100, 150, 100 } }, { src = "M", name = "Own", width = 8, pts = { 100, 100, 150, 100 } },
+        { src = "M", name = "Side", width = 8, pts = { 96, 50, 96, 150 } } }, { { 100, 90, 110, 110 } }, "M")
+    assert(linked(g, 150, 100, 96, 50), "a vanilla road that is not drawn there leaves no cut")
+    -- 切口剛好落在 300 格分格旁邊：仍是切口，玩家自訂道路的路尾接得上
+    g = gated({ { src = VANILLA, name = "WE", width = 8, pts = { 200, 100, 400, 100 } }, { custom = true, usableBy = 1, ends = { "snap", "snap" }, name = "Mine",
+        width = 6, pts = { 305, 100, 315, 100 }, segWidth = { 6 }, segSurface = { "paved" } } }, { { 300.125, 90, 330, 110 } }, nil)
+    assert(linked(g, 200, 100, 315, 100), "a cut beside a 300-square boundary is still a cut")
     -- 沒有人登記：每個節點、每條邊都和不傳參數時一樣
     local plain = navCore.newBuild({ west, east, own }, nil)
     while not navCore.step(plain, 100000) do end

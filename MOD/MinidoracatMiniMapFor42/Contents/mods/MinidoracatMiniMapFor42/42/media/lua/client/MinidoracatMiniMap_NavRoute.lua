@@ -845,20 +845,17 @@ local function quantKey(x, y)
     return (floor(x * JOIN_INV + 0.5) + QOFF) * 1048576 + (floor(y * JOIN_INV + 0.5) + QOFF)
 end
 
--- 把藏路的切口（一邊拿掉、一邊還有路的那一點）釘住：那裡原本是路的中間，不能去吸旁邊的路，否則分隔道路的兩個切口會
--- 跨分隔帶互接、兩邊切口會接上同一條路而把缺口補回來。別人的路尾可以接過來（tryAttach）。
--- street＝拿掉之後的副本，pts＝原點列，parts＝這條路藏掉的部分。整條都藏掉的頂點不是切口。
-function NavCore.pinCuts(street, pts, parts, pinned)
-    local edge = {}
+-- 藏路的切口（路被矩形切斷的那一點）的量化鍵集合；gateEmit 發出那一段時把它釘住：那裡原本是路的中間，不能去吸旁邊的路，
+-- 否則分隔道路的兩個切口會跨分隔帶互接、兩邊切口會接上同一條路而把缺口補回來。別人的路尾可以接過來（tryAttach）。
+-- pts＝原點列，parts＝這條路藏掉的部分（矩形裡的頂點也在集合裡，但兩邊都沒有路，不會發出）。
+function NavCore.cutEnds(pts, parts)
+    local ends = {}
     for k = 1, #parts, 2 do
         local at, t = parts[k] * 2, parts[k + 1]
         local x, y = pts[at - 1], pts[at]
-        edge[quantKey(x + (pts[at + 1] - x) * t, y + (pts[at + 2] - y) * t)] = true
+        ends[quantKey(x + (pts[at + 1] - x) * t, y + (pts[at + 2] - y) * t)] = true
     end
-    for i = 2, #street.pts / 2 - 1 do
-        local key = quantKey(street.pts[i * 2 - 1], street.pts[i * 2])
-        if edge[key] and (street.segRemoved[i - 1] == true) ~= (street.segRemoved[i] == true) then pinned[key] = "cut" end
-    end
+    return ends
 end
 
 -- 這條接線兩頭都不在矩形裡面、中間卻穿過去：接了會把藏掉的路補回來。一頭在裡面的是作者自己鋪的路，照接；貼著邊走不算。
@@ -993,7 +990,7 @@ function NavCore.newBuild(streets, winnerOf, hide)
             end
         end
     end
-    local drawn, pinned = streets, {}
+    local drawn = streets
     for i = 1, (winnerOf and hasKin or hide) and #streets or 0 do
         local street = streets[i]
         local cut = hide and hide[i]
@@ -1011,7 +1008,7 @@ function NavCore.newBuild(streets, winnerOf, hide)
                 end
                 drawn[i] = hidden
             end
-            if cut then NavCore.pinCuts(hidden, street.pts, cut, pinned) end
+            if cut then hidden.cutEnds = NavCore.cutEnds(street.pts, cut) end
         end
     end
     return {
@@ -1027,7 +1024,7 @@ function NavCore.newBuild(streets, winnerOf, hide)
         seenPair = {}, pairWork = 0, pairScanWork = 0, cutRecords = 0,
         maxCutsPerSegment = 0, keptEnds = 0, keepKey = {}, kci = 1,
         epMove = {}, epMoveCount = 0, epStreet = {}, junction = {},
-        epOrd = {}, epOrdCount = 0, epLink = {}, pinned = pinned,
+        epOrd = {}, epOrdCount = 0, epLink = {}, pinned = {},
         epKeys = {}, rpath = {}, ri = 1, rn = 0, rid = 0,
         bi = 1, ci = 1, pii = nil, pjj = nil,
         tsBuf = {}, graph = nil,
@@ -1044,6 +1041,11 @@ local function gateEmit(b, x1, y1, x2, y2, sid, width, surface, pinStart)
     -- 跨街共用端點有合流優先權，避免既有路口被附近單一路段頂點拖走。
     local k1, k2 = quantKey(x1, y1), quantKey(x2, y2)
     if pinStart then b.pinned[k1] = true end
+    local cutEnds = b.hide and b.streets[sid].cutEnds
+    if cutEnds then
+        if cutEnds[k1] then b.pinned[k1] = "cut" end
+        if cutEnds[k2] then b.pinned[k2] = "cut" end
+    end
     local s1, s2 = b.epStreet[k1], b.epStreet[k2]
     if s1 == nil then b.epStreet[k1] = sid elseif s1 ~= sid then b.junction[k1] = true end
     if s2 == nil then b.epStreet[k2] = sid elseif s2 ~= sid then b.junction[k2] = true end
@@ -1241,16 +1243,17 @@ local function tryAttach(b, ex, ey, ax, ay, bx2, by2, cutSeg, tol, shut)
     -- 整段路成了斜穿草地、最遠離路 9.5 格的斜線）。
     if pinned[quantKey(ex, ey)] then return end
     local d2, t, qx, qy = projPointSeg(ex, ey, ax, ay, bx2, by2)
-    if d2 > tol * tol or shut and NavCore.nearShut(shut, ex, ey, tol)
-        or b.hide and NavCore.overHidden(b.hide.rects, ex, ey, qx, qy) then return end
+    if d2 > tol * tol or shut and NavCore.nearShut(shut, ex, ey, tol) then return end
     -- 端點 vs 段內判定用世界距離（比例 t 對長段失真，codex review）：投影點落
     -- 彼段端點 1 格內＝端點對端點合流；否則＝真 T 字，切段＋端點吸往投影點
     local da2 = dist2(qx, qy, ax, ay)
     local db2 = dist2(qx, qy, bx2, by2)
     local endTol = ATTACH_END * ATTACH_END
+    local px2, py2 = ax, ay
+    if db2 < da2 then px2, py2 = bx2, by2 end
+    if da2 > endTol and db2 > endTol then px2, py2 = qx, qy end
+    if b.hide and NavCore.overHidden(b.hide.rects, ex, ey, px2, py2) then return end
     if da2 <= endTol or db2 <= endTol then
-        local px2, py2 = ax, ay
-        if db2 < da2 then px2, py2 = bx2, by2 end
         -- 未宣告端點接入既有路口；同等身分才用小 key 決勝。T字投影仍走下方分支。
         local ka, kb = quantKey(ex, ey), quantKey(px2, py2)
         if ka ~= kb then
