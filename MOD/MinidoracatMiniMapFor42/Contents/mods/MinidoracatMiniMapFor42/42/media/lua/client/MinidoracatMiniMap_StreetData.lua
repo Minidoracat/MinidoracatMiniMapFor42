@@ -170,7 +170,7 @@ local function upstreamStreetCount(dir)
 end
 
 -- 世界實際載入的地圖目錄（主檔 getLoadedMapDirs＝引擎 lot dirs）→ 優先序（1＝最高），鍵轉小寫；
--- 只差大小寫的目錄取較高的那個。拿不到＝目錄未就緒，回 nil。第二個回傳＝同一次讀到的原始表。
+-- 只差大小寫的目錄取較高的那個。拿不到＝目錄未就緒，回 nil。
 local function loadedDirPriority()
     if type(Core.getLoadedMapDirs) ~= "function" then return nil end
     local ok, dirs = pcall(Core.getLoadedMapDirs)
@@ -183,7 +183,7 @@ local function loadedDirPriority()
             any = true
         end
     end
-    return any and out or nil, dirs
+    return any and out or nil
 end
 
 -- 藏原版道路（registerMaps 條目的 hideVanillaRoads＝世界座標矩形清單 { x1, y1, x2, y2 }，含左上、不含右下）：
@@ -215,16 +215,6 @@ local function ownsLand(dir, r)
     return false
 end
 
--- 矩形那裡的地面是不是 dir 這張圖的：它有自己的地塊，而且優先序更高的地圖（含排在它上面的原版）在那裡都沒有。
--- 整塊一起判：顯示、導航、搜尋與每一種來源（原版、翻譯載體、別張圖的複本）才會是同一個答案。
-local function groundIsOf(dir, r, loaded, dirs)
-    if not ownsLand(dir, r) then return false end
-    for other in pairs(dirs) do
-        if loaded[other:lower()] < loaded[dir:lower()] and ownsLand(other, r) then return false end
-    end
-    return true
-end
-
 -- hideEntries＝寫對的條目（nil＝還沒掃）；hideState＝這個世界的判定（nil＝還沒判、false＝沒有要藏的）。
 local hideEntries, hideState
 local function resolveHiddenRoads()
@@ -245,13 +235,15 @@ local function resolveHiddenRoads()
         end
     end
     if not hideEntries[1] then return false end
-    local loaded, dirs = loadedDirPriority()
+    local loaded = loadedDirPriority()
     if not loaded then return nil end -- 目錄未就緒：先不藏、不記住，下次再判
-    local active, rects = activeModSet(), {}
+    local active, rects, vanilla = activeModSet(), {}, loaded["muldraugh, ky"] or math.huge
     for _, entry in ipairs(hideEntries) do
-        if loaded[entry.mapDir:lower()] and (entry.mapMod == nil or active[entry.mapMod]) then
+        -- 引擎逐格合併地圖（CellLoader.java:379-404）：原版每一格都有地面，排在上面時看到的是原版的地；其他地圖有沒有蓋住
+        -- 這一塊從地塊檔看不出來，不管（同一塊地塊兩張圖各佔一邊很常見）
+        if (loaded[entry.mapDir:lower()] or math.huge) < vanilla and (entry.mapMod == nil or active[entry.mapMod]) then
             for _, r in ipairs(entry.hideVanillaRoads) do
-                if groundIsOf(entry.mapDir, r, loaded, dirs) then rects[#rects + 1] = r end
+                if ownsLand(entry.mapDir, r) then rects[#rects + 1] = r end
             end
         end
     end

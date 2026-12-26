@@ -399,7 +399,8 @@ do -- 切到第二條街時出錯，接著原本的 loader 又巢狀載入同一
     w.untouched("nested load after a failed window")
 end
 
--- 5. 別張圖帶的原版複本：照抄的一樣藏（否則會把路接回來）；作者改過的路不動。上面還有別張圖自己的地塊＝地面是它的，整塊不藏
+-- 5. 別張圖帶的原版複本：照抄的一樣藏（否則會把路接回來），排上排下都一樣；作者改過的路不動。
+-- 上面有別張圖的地塊也照藏：引擎逐格合併，共用 256 格地塊不代表蓋住（落明湖、特拉帕湖鎮和羅斯伍德那張各佔一邊）
 local OTHER, CHANGED = "Copy Map", { 8347, 11990, 8350, 12060, 8347, 12130 }
 local function withCopy(order, land)
     return world({ order = order, land = land, maps = { [VANILLA] = vanillaRows(),
@@ -412,8 +413,8 @@ do
     w.untouched("copy below")
     w.build()
     local above = withCopy({ OTHER, PACK_MAP, VANILLA }, { [PACK_MAP] = true, [OTHER] = true, [VANILLA] = true })
-    assert(#above.pieces("Rosewood Road", OTHER) == 1, "a map above it keeps its own road on its own land")
-    plainShown(above, "another map's land on top")
+    assert(#above.pieces("Rosewood Road", OTHER) == 2 and #above.pieces("Author Road", OTHER) == 1, "a copy above it is hidden too")
+    hiddenShown(above, "another map sharing the lot on top")
     local landless = withCopy({ OTHER, PACK_MAP, VANILLA }, { [PACK_MAP] = true, [VANILLA] = true })
     assert(#landless.pieces("Rosewood Road", OTHER) == 2, "a copy above it without land there is hidden")
 end
@@ -426,12 +427,13 @@ do -- 導航也不能沿複本走。別張圖抄的是上一版原版幾何（�
         return assert(w.route(8347, 12005, 8347, 12130)).ey == 12130
     end
     assert(not through({ PACK_MAP, OTHER, VANILLA }), "an old copy must not reconnect the hidden stretch")
-    assert(through({ OTHER, PACK_MAP, VANILLA }), "a map above it keeps its own road in navigation too")
+    assert(not through({ OTHER, PACK_MAP, VANILLA }), "an old copy above it must not reconnect it either")
+    assert(through({ OTHER, VANILLA, PACK_MAP }), "fixture: the old copy goes straight through when nothing is hidden")
 end
 do -- 上面那張圖只有兩塊 256 格地、湊不滿 300 格：複本在抽取時會被併掉，畫面與導航仍要同一個答案
     local w = world({ order = { OTHER, PACK_MAP, VANILLA }, land = { [PACK_MAP] = true, [OTHER] = "part", [VANILLA] = true },
         maps = { [VANILLA] = vanillaRows(), [OTHER] = { { "Hidden Lane", 6, HIDDEN_LANE } } } }).load().build()
-    assert(#w.pieces("Hidden Lane", OTHER) == 1 and w.nodesIn(RECTS[1]) > 0 and indexed(w, "Hidden Lane"),
+    assert(#w.pieces("Hidden Lane", OTHER) == 0 and w.nodesIn(RECTS[1]) == 0 and not indexed(w, "Hidden Lane"),
         "map and navigation must agree on whose ground it is")
 end
 do -- 補充道路照抄原版點列時同一套規則
