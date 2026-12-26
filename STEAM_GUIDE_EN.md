@@ -491,6 +491,7 @@ MiniMap doesn't detect the real road surface to correct coordinates; it only has
 [*] [b]Huge maps[/b]: standalone large worlds like Real USA also support navigation (the road network builds in the background after you enter, so give it a moment). Some of their areas aren't connected to the main road network; routes there show a straight-line guide until you draw a custom road to connect them.
 [*] [b]Accuracy[/b]: road coordinates, widths, bends and junctions must match the real surface; gaps, breaks or offsets can mean no route, detours or going off-road.
 [*] [b]Overlapping maps[/b]: roads follow map priority (in MP, the server Map= order); streets in lower-priority areas can drop out, so neither original nor translated names are found.
+[*] [b]Vanilla roads turned into grass[/b]: some map mods replace part of a vanilla road with grass. Where MOD Maps lists such a spot, the road name is no longer shown and navigation and AutoDrive avoid it while that map is loaded; without that map nothing changes. Currently: Rosewood VHS & Gun Stores.
 [*] [b]Which maps have road data[/b]: which maps have author road data and which had roads added by the map pack: [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3817840392]MOD Maps supported map list[/url].
 [/list]
 === ❓ FAQ
