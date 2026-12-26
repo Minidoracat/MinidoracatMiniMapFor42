@@ -181,10 +181,6 @@ MinidoracatMiniMapResources = { minimapEntries = function() return MinidoracatMi
         .. sourceHints .. "\n" .. finalizer .. "\n" .. seg3
         .. "\nreturn doSearch, function(items) fixtureStreets = items end, Core", "search-dosearch"))
     local doSearch, setStreets, SCore = chunk3()
-    local navFile = assert(io.open((mainPath:gsub("_Search%.lua$", "_NavRoute.lua")), "rb"))
-    local navCore = assert((loadstring or load)(assert(navFile:read("*a"):gsub("\r\n", "\n"):match(
-        "%-%- test:navroute%-core:start\n(.-)\n%-%- test:navroute%-core:end")) .. "\nreturn NavCore", "nav-core"))()
-    navFile:close()
     -- 「basement」前綴：地下條目全類別命中（2 筆 u=1），label 帶後綴
     local r = doSearch("base", 0, 0)
     eq(#r, 2, "basement 前綴：恰 2 筆地下條目")
@@ -372,17 +368,17 @@ MinidoracatMiniMapResources = { minimapEntries = function() return MinidoracatMi
     eq(#zh, 1, "譯名客戶端：原名搜尋仍只列即時道路")
     eq(zh[1].label, "沃克路", "譯名客戶端：顯示譯名、用即時錨點")
     eq(#doSearch("沃克", 0, 0), 1, "譯名客戶端：譯名搜尋不受影響")
-    -- 地圖擴充包藏掉整條原版路（即時索引沒有它）：烘焙表不得把它補回來；矩形外的照補
+    -- 地圖擴充包整條藏掉的原版路（即時索引的 gone 記著名字與首點）：烘焙表不得把它補回來，別條照補
     MinidoracatMiniMapStreetNames = {
         { n = "Gone Lane", l = "gone lane", x = 8350, y = 12020 }, { n = "Gone Street", l = "gone street", x = 8400, y = 12020 },
     }
-    setStreets({})
-    SCore.NavRouteCore = navCore
-    SCore.hiddenRoadsFor = function() return { { 8340, 12000, 8400, 12125 } } end
+    setStreets({ gone = { ["gone lane"] = true } })
     local gone = doSearch("gone", 0, 0)
-    eq(#gone, 1, "藏掉的路不從烘焙表回來")
-    eq(gone[1].x, 8400, "矩形右邊界不含在內")
-    SCore.hiddenRoadsFor = function() return nil end
+    eq(#gone, 1, "藏掉的路不從烘焙表回來（英文名）")
+    eq(gone[1].x, 8400, "別條同字首的路照補")
+    setStreets({ gone = { ["消失巷"] = true, [8350 * 100000 + 12020] = true } })
+    eq(#doSearch("gone", 0, 0), 1, "街道資料只有譯名時用首點認")
+    setStreets({})
     eq(#doSearch("gone", 0, 0), 2, "沒有要藏的路時照舊")
     MinidoracatMiniMapStreetNames = nil
     setStreets({})

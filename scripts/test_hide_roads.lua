@@ -159,7 +159,7 @@ local function world(o)
             w.lots = w.lots + 1
             local owns = land[dir]
             -- 羅斯伍德只佔兩塊 256 格（32_46、32_47），沒有佔滿任何 300 格；"full"＝整片都是它的
-            if dir == PACK_MAP and owns ~= "full" then return owns == true and x == "32" and (y == "46" or y == "47") end
+            if (dir == PACK_MAP or owns == "part") and owns ~= "full" then return owns ~= nil and x == "32" and (y == "46" or y == "47") end
             return owns ~= nil
         end,
         getStreets = function(data) return data.list end,
@@ -277,6 +277,10 @@ do
     assert(w.patchState == "applied", "hiding happens after the road patch was certified")
     assert(w.nodesIn(RECTS[1]) == 0, "no road node may remain inside the rectangle, patch lines included")
     assert(indexed(w, "Rosewood Road") and not indexed(w, "Hidden Lane"), "a road that is completely hidden is not searchable")
+    -- 給 _Search.lua 的烘焙英文表看：只有整條都藏掉的才算
+    local gone = w.core.navStreetIndex().gone
+    assert(gone["hidden lane"] and gone[8350 * 100000 + 12020] and not gone["rosewood road"] and not gone[8273 * 100000 + 11780],
+        "only completely hidden roads are reported as gone")
     local r = assert(w.route(8347, 11995, 8347, 12130))
     assert(r.ey == 12000 and r.len < 10, "the gap must not be bridged: the route stops at the cut, 130 squares short")
     assert(w.route(8273, 11800, 8391, 11990), "the kept northern parts still route")
@@ -326,12 +330,15 @@ for label, bad in pairs({
     plainShown(w, label)
     assert(w.logged("invalid hideVanillaRoads from Pack for Pack Map"), label .. ": must be reported")
 end
-for label, e in pairs({ ["infinite without bounds"] = { hideVanillaRoads = { { 0, 0, 1 / 0, 1 / 0 } }, bounds = false } }) do
-    local w = world({ entry = e }).load()
+-- 沒寫 bounds 時：無限大、大到加 1 不會變的座標（地塊迴圈會跑不完）、路網座標範圍外
+for label, r in pairs({ infinite = { 0, 0, 1 / 0, 1 / 0 }, enormous = { 2 ^ 61, 0, 2 ^ 61 + 1024, 1 },
+    ["side too long"] = { 8340, 12000, 8400, 14049 }, ["right of the world"] = { 262143, 0, 262144, 1 }, ["left of the world"] = { -32769, 0, -32768, 1 } }) do
+    local w = world({ entry = { hideVanillaRoads = { r }, bounds = false } }).load()
     plainShown(w, label)
+    assert(w.logged("invalid hideVanillaRoads"), label .. ": must be reported")
 end
-do
-    local w = world({ entry = { mapDir = false } }).load()
+for _, dir in ipairs({ false, "" }) do
+    local w = world({ entry = { mapDir = dir } }).load()
     plainShown(w, "no mapDir")
     assert(w.logged("invalid hideVanillaRoads"), "mapDir is required")
 end
@@ -365,8 +372,29 @@ do
     for _, s in ipairs(innerShown) do if s.name == "Rosewood Road" then count = count + 1 end end
     assert(count == 2, "a nested load of the same file cuts exactly once, got " .. count)
 end
+do -- 切到第二條街時出錯，接著原本的 loader 又巢狀載入同一份：副本不得被換回原始清單
+    local w = world({ inner = function(env, _, makeMap)
+        local base, busy = env.MapUtils.initDirectoryStreetData, false
+        env.MapUtils.initDirectoryStreetData = function(ui, dir)
+            if dir == "media/maps/" .. VANILLA and not busy then
+                busy = true
+                env.MapUtils.initDirectoryStreetData(makeMap(false), dir)
+            end
+            base(ui, dir)
+        end
+    end })
+    local catkin, broke = w.files["media/maps/" .. VANILLA .. "/streets.xml"].list.items[2], false
+    local real = catkin.createCopy
+    catkin.createCopy = function(...)
+        if not broke then broke = true; error("copy failed") end
+        return real(...)
+    end
+    w.load()
+    assert(broke and w.logged("street data unavailable"), "fixture: the outer window must fail half way")
+    w.untouched("nested load after a failed window")
+end
 
--- 5. 別張圖帶的原版複本：照抄的一樣藏（否則會把路接回來）；優先序更高又有自己的地＝路還在，不藏；作者改過的路不動
+-- 5. 別張圖帶的原版複本：照抄的一樣藏（否則會把路接回來）；作者改過的路不動。上面還有別張圖自己的地塊＝地面是它的，整塊不藏
 local OTHER, CHANGED = "Copy Map", { 8347, 11990, 8350, 12060, 8347, 12130 }
 local function withCopy(order, land)
     return world({ order = order, land = land, maps = { [VANILLA] = vanillaRows(),
@@ -380,7 +408,7 @@ do
     w.build()
     local above = withCopy({ OTHER, PACK_MAP, VANILLA }, { [PACK_MAP] = true, [OTHER] = true, [VANILLA] = true })
     assert(#above.pieces("Rosewood Road", OTHER) == 1, "a map above it keeps its own road on its own land")
-    assert(#above.pieces("Rosewood Road") == 2, "the vanilla one is still hidden")
+    plainShown(above, "another map's land on top")
     local landless = withCopy({ OTHER, PACK_MAP, VANILLA }, { [PACK_MAP] = true, [VANILLA] = true })
     assert(#landless.pieces("Rosewood Road", OTHER) == 2, "a copy above it without land there is hidden")
 end
@@ -394,6 +422,12 @@ do -- 導航也不能沿複本走。別張圖抄的是上一版原版幾何（�
     end
     assert(not through({ PACK_MAP, OTHER, VANILLA }), "an old copy must not reconnect the hidden stretch")
     assert(through({ OTHER, PACK_MAP, VANILLA }), "a map above it keeps its own road in navigation too")
+end
+do -- 上面那張圖只有兩塊 256 格地、湊不滿 300 格：複本在抽取時會被併掉，畫面與導航仍要同一個答案
+    local w = world({ order = { OTHER, PACK_MAP, VANILLA }, land = { [PACK_MAP] = true, [OTHER] = "part", [VANILLA] = true },
+        maps = { [VANILLA] = vanillaRows(), [OTHER] = { { "Hidden Lane", 6, HIDDEN_LANE } } } }).load().build()
+    assert(#w.pieces("Hidden Lane", OTHER) == 1 and w.nodesIn(RECTS[1]) > 0 and indexed(w, "Hidden Lane"),
+        "map and navigation must agree on whose ground it is")
 end
 do -- 補充道路照抄原版點列時同一套規則
     local file = "media/pack/extra.xml"
@@ -412,11 +446,20 @@ do
     local old = { 8273, 11780, 8273, 11982, 8347, 12000, 8347, 12316 }
     local rows = vanillaRows()
     rows[1] = { "CN Rosewood", 8, old }
-    local w = world({ active = { PACK_MOD, "B42Trans_CN" }, order = { PACK_MAP, VANILLA }, mapLoop = {},
-        maps = { [VANILLA] = vanillaRows(), ["Riverside, KY"] = rows },
-        carriers = { { mod = "B42Trans_CN", file = "media/maps/Riverside, KY/streets.xml", langs = { CN = true } } },
-        legacy = { [navCore.fingerprintKey({ pts = old, width = 8 })] = { width = 8, pts = ROSEWOOD } } }).load()
+    rows[6] = { "CN Railway", 6, { 8330, 12050, 8410, 12050 } } -- 不在 RoadPatch 指紋表裡的原版街道（鐵路、升版後還沒重產）
+    local function carrierWorld(order)
+        return world({ active = { PACK_MOD, "B42Trans_CN" }, order = order, mapLoop = {},
+            maps = { [VANILLA] = vanillaRows(), ["Riverside, KY"] = rows },
+            carriers = { { mod = "B42Trans_CN", file = "media/maps/Riverside, KY/streets.xml", langs = { CN = true } } },
+            legacy = { [navCore.fingerprintKey({ pts = old, width = 8 })] = { width = 8, pts = ROSEWOOD } } }).load()
+    end
+    local below = carrierWorld({ VANILLA, PACK_MAP })
+    below.core.addCarrierStreetData(below.ui, "media/maps/Riverside, KY/streets.xml")
+    assert(#below.pieces("CN Rosewood", "Riverside, KY") == 1 and #below.pieces("Hidden Lane", "Riverside, KY") == 1,
+        "vanilla ground on top: a carrier without land of its own must not hide anything either")
+    local w = carrierWorld({ PACK_MAP, VANILLA })
     w.core.addCarrierStreetData(w.ui, "media/maps/Riverside, KY/streets.xml")
+    assert(#w.pieces("CN Railway", "Riverside, KY") == 2, "every street of a known carrier is a vanilla street")
     local cn = w.pieces("CN Rosewood", "Riverside, KY")
     assert(#cn == 2 and same(cn[1], ROSE_N) and same(cn[2], ROSE_S), "carrier streets are upgraded, then cut")
     w.untouched("carrier")
@@ -426,9 +469,11 @@ do
 end
 
 -- 7. 建圖細節（純 NavCore）
-local function graph(streets, rects)
-    local hide = rects and navCore.hiddenRows(streets, "V", function() return rects end, {}) or nil
-    local b = navCore.newBuild(streets, nil, hide)
+local function graph(streets, rects, patch, custom)
+    local hide = navCore.hiddenRows(streets, rects, patch or {})
+    local rows = copy(streets)
+    for _, row in ipairs(custom or {}) do rows[#rows + 1] = row end
+    local b = navCore.newBuild(rows, nil, hide)
     while not navCore.step(b, 100000) do end
     return b.graph
 end
@@ -440,8 +485,8 @@ local function linked(g, ax, ay, bx, by)
     return g.comp[node(ax, ay)] == g.comp[node(bx, by)]
 end
 do
-    local west = { src = "V", name = "A", width = 8, pts = { -30, 0, 0, 0 } }
-    local east = { src = "V", name = "B", width = 8, pts = { 0, 0, 30, 0 } }
+    local west = { src = VANILLA, name = "A", width = 8, pts = { -30, 0, 0, 0 } }
+    local east = { src = VANILLA, name = "B", width = 8, pts = { 0, 0, 30, 0 } }
     assert(linked(graph({ west, east }), -30, 0, 30, 0), "fixture: two roads meet at 0,0")
     assert(not linked(graph({ west, east }, { { -3, -1, 3, 1 } }), -30, 0, 30, 0),
         "a gap shorter than the snapping distance must stay a gap")
@@ -449,16 +494,60 @@ do
     local own = { src = "M", name = "Own", width = 8, pts = { -2, 0, 2, 0 } }
     assert(linked(graph({ west, east, own }, { { -3, -1, 3, 1 } }), -30, 0, 30, 0), "the author's own road reconnects both ends")
     -- 兩條原版路切在同一條線上、切口只隔 10 格（分隔道路就是這樣）：切口不互接，不會多出橫跨分隔帶的捷徑
-    local lanes = { { src = "V", name = "N", width = 8, pts = { 200, -130, -60, 0 } }, { src = "V", name = "S", width = 8, pts = { 200, 130, -60, 0 } } }
+    local lanes = { { src = VANILLA, name = "N", width = 8, pts = { 200, -130, -60, 0 } }, { src = VANILLA, name = "S", width = 8, pts = { 200, 130, -60, 0 } } }
     local box = { { -61, -20, -50, 30 } }
     assert(linked(graph(lanes), 200, -130, 200, 130), "fixture: the two lanes meet at -60,0")
     assert(not linked(graph(lanes, box), 200, -130, 200, 130), "two cut lanes must not join across the median")
-    -- 切口旁邊就是作者自己鋪的路（從矩形裡面經過，不必剛好在切口結束）：接上去
+    local copies, set = {}, {} -- 別張圖照抄的兩線也一樣
+    for i = 1, 2 do
+        copies[i] = { src = "M", name = "C", width = 8, pts = lanes[i].pts }
+        set[navCore.fingerprintKey(copies[i])] = "official"
+    end
+    assert(not linked(graph(copies, box, { geometrySet = set }), 200, -130, 200, 130), "copied lanes must not join either")
+    -- 旁邊一條原版路的路尾離兩個切口都很近：只接一邊，不能把缺口補回來
+    local bent = { src = VANILLA, name = "Bent", width = 8, pts = { 50, 100, 100, 100, 105, 105, 110, 100, 150, 108 } }
+    local side = { src = VANILLA, name = "Side", width = 8, pts = { 105, 50, 105, 98 } }
+    local g = graph({ bent, side }, { { 100, 100, 110, 110 } })
+    assert(not linked(g, 50, 100, 150, 108), "a side street near both cuts must not bridge them")
+    assert(linked(g, 105, 50, 50, 100) or linked(g, 105, 50, 150, 108), "the side street still joins the nearer cut")
+    -- 作者自己的路：路尾落在切口旁邊（矩形任何一邊，含貼著上邊、左邊的）就接上；從旁邊經過的要保留段真的碰到它
+    local cross = { { src = VANILLA, name = "NS", width = 8, pts = { 0, -90, 0, 90 } }, { src = VANILLA, name = "WE", width = 8, pts = { -90, 0, 90, 0 } } }
+    for _, end1 in ipairs({ { 3, -40, 0, -90 }, { 3, 40, 0, 90 }, { -40, 3, -90, 0 }, { 40, 3, 90, 0 } }) do
+        local own2 = { src = "M", name = "Own", width = 8, pts = { end1[1], end1[2], 1, 1 } }
+        assert(linked(graph({ cross[1], cross[2], own2 }, { { -40, -40, 40, 40 } }), end1[3], end1[4], own2.pts[3], own2.pts[4]),
+            "an author's road ending beside a cut joins it: " .. text(own2.pts))
+    end
     local mine = { src = "M", name = "Own", width = 8, pts = { -53, -40, -53, 40 } }
-    assert(linked(graph({ lanes[1], mine }, box), 200, -130, -53, 40), "a cut end still meets the author's own road")
+    assert(linked(graph({ lanes[1], mine }, { { -61, -20, -53, 30 } }), 200, -130, -53, 40), "a kept road that reaches the author's road joins it")
+    -- 玩家的自訂道路從缺口中間穿過：不能讓別的玩家沿原版路走過缺口
+    local mineOnly = { custom = true, usableBy = 1, ends = { "free", "free" }, name = "Mine", width = 6, pts = { 104, 70, 104, 130 }, segWidth = { 6 }, segSurface = { "paved" } }
+    g = graph({ { src = VANILLA, name = "WE", width = 8, pts = { 50, 100, 150, 100 } } }, { { 100, 90, 108, 110 } }, nil, { mineOnly })
+    assert(not linked(g, 50, 100, 150, 100), "a custom road crossing the gap must not reconnect the vanilla road")
+    -- 整條都藏掉的路不留切口：同一點起頭的作者道路照常接旁邊的路
+    g = graph({ { src = VANILLA, name = "Gone", width = 8, pts = { 150, 95, 150, 100, 155, 100 } }, { src = VANILLA, name = "Side", width = 8, pts = { 148, 50, 148, 150 } },
+        { src = "M", name = "Own", width = 8, pts = { 150, 100, 200, 100 } } }, { { 149, 90, 156, 110 } })
+    assert(linked(g, 148, 50, 200, 100), "a completely hidden road leaves no cut behind")
+    -- 同一條路上 RoadPatch 拿掉的那段不是切口：照常吸附旁邊的路
+    g = graph({ { src = VANILLA, name = "Patched", width = 8, pts = { -50, 0, 10, 0, 20, 0, 150, 0 }, segRemoved = { false, true, false } },
+        { src = VANILLA, name = "Side", width = 8, pts = { 14, -50, 14, 50 } } }, { { 100, -5, 110, 5 } })
+    assert(linked(g, -50, 0, 14, -50) and not linked(g, 14, -50, 150, 0), "only the hidden stretch makes cuts")
+    -- 同一條路的另一個版本有封路時，兩種缺口都要在
+    local rows = { { src = VANILLA, kin = 1, name = "R", width = 8, pts = { 0, 0, 600, 0 } },
+        { src = "M", kin = 1, name = "R", width = 8, pts = { 0, 0, 400, 0, 420, 0, 600, 0 }, segRemoved = { false, true, false } } }
+    local b = navCore.newBuild(rows, function(cx) return cx < 1 and VANILLA or "M" end, navCore.hiddenRows(rows, { { 100, -5, 120, 5 } }, {}))
+    while not navCore.step(b, 100000) do end
+    assert(not linked(b.graph, 0, 0, 300, 0) and not linked(b.graph, 300, 0, 600, 0), "a closed stretch and a hidden stretch both stay gaps")
+    -- 不知道來源的路（別的 MOD 用自訂檔名載入）不是原版
+    assert(navCore.hiddenRows({ { width = 8, pts = { 0, 0, 50, 0 } } }, { { 10, -5, 20, 5 } }, {}).count == 0, "a street of unknown origin is not vanilla")
+    -- 矩形裡沒有路線、只有兩側路尾互相吸附的接線會穿過去：一樣不接
+    local near2 = { { src = VANILLA, name = "L", width = 8, pts = { -50, 0, -3, 0 } }, { src = VANILLA, name = "R", width = 8, pts = { 3, 0, 50, 0 } } }
+    assert(linked(graph(near2), -50, 0, 50, 0), "fixture: two road ends 6 squares apart join")
+    assert(not linked(graph(near2, { { -2, -20, 2, 20 } }), -50, 0, 50, 0), "joining must not run through a hidden area")
     -- 沒有人登記：每個節點、每條邊都和不傳參數時一樣
-    local a, c = graph({ west, east, own }), graph({ west, east, own }, nil)
-    assert(a.nodeCount == c.nodeCount and a.segCount == c.segCount and a.nodeCount > 0, "no registration, same graph")
+    local plain = navCore.newBuild({ west, east, own }, nil)
+    while not navCore.step(plain, 100000) do end
+    local a, c = graph({ west, east, own }, { { 900, 900, 910, 910 } }), plain.graph
+    assert(a.nodeCount == c.nodeCount and a.segCount == c.segCount and a.nodeCount > 0, "rectangles that touch no road change nothing")
 end
 do -- 半開區間、反向、斜線、相鄰矩形、多次進出
     local function kept(pts, rects)

@@ -761,7 +761,7 @@ function NavCore.hideParts(street, parts)
     return copy
 end
 
--- 地圖擴充包藏原版道路（registerMaps 的 hideVanillaRoads；生效與否由 _StreetData.lua Core.hiddenRoadsFor 判定）。
+-- 地圖擴充包藏原版道路（registerMaps 的 hideVanillaRoads；生效與否由 _StreetData.lua Core.hiddenRoads 判定）。
 -- 矩形 r＝{ x1, y1, x2, y2 } 含左上、不含右下。線段在矩形裡的 t 區間，沒有長度回 nil。
 function NavCore.rectSpan(r, x1, y1, x2, y2)
     local t0, t1 = 0, 1
@@ -823,17 +823,15 @@ function NavCore.isVanillaRoad(street, patch)
         or type(patch.legacy) == "table" and patch.legacy[key] ~= nil) or false
 end
 
--- 每一列要藏的部分：{ rects＝原版要藏的矩形, officialDir, count＝幾列, [列序]＝parts }；沒有要藏的回 nil。原版那幾列（含認證過的載體、RoadPatch
+-- 每一列要藏的部分：{ rects＝矩形, count＝幾列, [列序]＝parts }；rects 是 nil 就回 nil。原版那幾列（含認證過的載體、RoadPatch
 -- 補的線）碰到就藏，別張圖的列只有照抄原版幾何的才藏：作者改過的路留著。要在 RoadPatch 比對指紋之後算。
-function NavCore.hiddenRows(streets, officialDir, rectsFor, patch)
-    local rects = rectsFor and rectsFor(officialDir or "")
+function NavCore.hiddenRows(streets, rects, patch)
     if not rects then return nil end
-    local out = { rects = rects, officialDir = officialDir, count = 0 }
+    local out = { rects = rects, count = 0 }
     for i = 1, #streets do
         local street = streets[i]
-        local own = rectsFor(street.src or "")
-        local parts = own and NavCore.rectParts(street.pts, own)
-        if parts and ((street.canonicalSrc or street.src) == officialDir or NavCore.isVanillaRoad(street, patch)) then
+        local parts = NavCore.rectParts(street.pts, rects)
+        if parts and ((street.canonicalSrc or street.src or ""):lower() == "muldraugh, ky" or NavCore.isVanillaRoad(street, patch)) then
             out[i], out.count = parts, out.count + 1
         end
     end
@@ -847,19 +845,31 @@ local function quantKey(x, y)
     return (floor(x * JOIN_INV + 0.5) + QOFF) * 1048576 + (floor(y * JOIN_INV + 0.5) + QOFF)
 end
 
--- 藏路後這條接線（(x1,y1)＝段端點，seg＝對方的段）不能接：
--- 1. 端點是切口（路在矩形邊被切斷的地方）、對方是原版路：分隔道路兩線切在同一條線上，接了會多出橫跨分隔帶的捷徑。
--- 2. 兩頭都在矩形外、中間跨過矩形：會把藏掉的路接回來。
--- 一頭在矩形裡面的是作者自己鋪的路，照接。
-function NavCore.hideBlocks(b, x1, y1, x2, y2, seg)
-    local row, rects = b.streets[b.gsid[seg]], b.hide.rects
-    if b.hideEnds[quantKey(x1, y1)] and (row.canonicalSrc or row.src) == b.hide.officialDir then return true end
+-- 把藏路的切口（一邊拿掉、一邊還有路的那一點）釘住：那裡原本是路的中間，不能去吸旁邊的路，否則分隔道路的兩個切口會
+-- 跨分隔帶互接、兩邊切口會接上同一條路而把缺口補回來。別人的路尾可以接過來（tryAttach）。
+-- street＝拿掉之後的副本，pts＝原點列，parts＝這條路藏掉的部分。整條都藏掉的頂點不是切口。
+function NavCore.pinCuts(street, pts, parts, pinned)
+    local edge = {}
+    for k = 1, #parts, 2 do
+        local at, t = parts[k] * 2, parts[k + 1]
+        local x, y = pts[at - 1], pts[at]
+        edge[quantKey(x + (pts[at + 1] - x) * t, y + (pts[at + 2] - y) * t)] = true
+    end
+    for i = 2, #street.pts / 2 - 1 do
+        local key = quantKey(street.pts[i * 2 - 1], street.pts[i * 2])
+        if edge[key] and (street.segRemoved[i - 1] == true) ~= (street.segRemoved[i] == true) then pinned[key] = "cut" end
+    end
+end
+
+-- 這條接線兩頭都不在矩形裡面、中間卻穿過去：接了會把藏掉的路補回來。一頭在裡面的是作者自己鋪的路，照接；貼著邊走不算。
+function NavCore.overHidden(rects, x1, y1, x2, y2)
     for k = 1, #rects do
         local r = rects[k]
-        if not (x1 > r[1] and x1 < r[3] and y1 > r[2] and y1 < r[4])
-            and not (x2 > r[1] and x2 < r[3] and y2 > r[2] and y2 < r[4])
-            and NavCore.rectSpan(r, x1, y1, x2, y2) then
-            return true
+        local function inside(x, y) return x > r[1] and x < r[3] and y > r[2] and y < r[4] end
+        local t0, t1 = NavCore.rectSpan(r, x1, y1, x2, y2)
+        if t0 and not inside(x1, y1) and not inside(x2, y2) then
+            local t = (t0 + t1) * 0.5
+            if inside(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t) then return true end
         end
     end
     return false
@@ -983,19 +993,14 @@ function NavCore.newBuild(streets, winnerOf, hide)
             end
         end
     end
-    local drawn, hideEnds = streets, {}
+    local drawn, pinned = streets, {}
     for i = 1, (winnerOf and hasKin or hide) and #streets or 0 do
         local street = streets[i]
-        local parts = hide and hide[i]
-        for k = 1, parts and #parts or 0, 2 do
-            local at, t = parts[k] * 2, parts[k + 1]
-            local x, y = street.pts[at - 1], street.pts[at]
-            hideEnds[quantKey(x + (street.pts[at + 1] - x) * t, y + (street.pts[at + 2] - y) * t)] = true
-        end
+        local cut = hide and hide[i]
+        local parts = cut
         if winnerOf and street.kin and not street.twins and shut[street.kin] then
-            local closed = NavCore.shutParts(street, shut[street.kin], winnerOf, street.kin == i)
-            for k = 1, parts and #parts or 0 do closed[#closed + 1] = parts[k] end
-            parts = closed
+            parts = NavCore.shutParts(street, shut[street.kin], winnerOf, street.kin == i)
+            for k = 1, cut and #cut or 0 do parts[#parts + 1] = cut[k] end
         end
         if parts then
             local hidden = NavCore.hideParts(street, parts)
@@ -1006,11 +1011,12 @@ function NavCore.newBuild(streets, winnerOf, hide)
                 end
                 drawn[i] = hidden
             end
+            if cut then NavCore.pinCuts(hidden, street.pts, cut, pinned) end
         end
     end
     return {
         streets = drawn, winnerOf = winnerOf, noJunction = noJunction, noJunctionMissing = noJunctionMissing,
-        hasKin = hasKin, twinEnds = {}, shut = shut, hide = hide, hideEnds = hideEnds,
+        hasKin = hasKin, twinEnds = {}, shut = shut, hide = hide,
         padTol = maxHalf * 2 + ATTACH_SLACK,
         phase = "gate", si = 1, pi = 1,
         gx1 = {}, gy1 = {}, gx2 = {}, gy2 = {}, gsid = {},
@@ -1021,7 +1027,7 @@ function NavCore.newBuild(streets, winnerOf, hide)
         seenPair = {}, pairWork = 0, pairScanWork = 0, cutRecords = 0,
         maxCutsPerSegment = 0, keptEnds = 0, keepKey = {}, kci = 1,
         epMove = {}, epMoveCount = 0, epStreet = {}, junction = {},
-        epOrd = {}, epOrdCount = 0, epLink = {}, pinned = {},
+        epOrd = {}, epOrdCount = 0, epLink = {}, pinned = pinned,
         epKeys = {}, rpath = {}, ri = 1, rn = 0, rid = 0,
         bi = 1, ci = 1, pii = nil, pjj = nil,
         tsBuf = {}, graph = nil,
@@ -1236,7 +1242,7 @@ local function tryAttach(b, ex, ey, ax, ay, bx2, by2, cutSeg, tol, shut)
     if pinned[quantKey(ex, ey)] then return end
     local d2, t, qx, qy = projPointSeg(ex, ey, ax, ay, bx2, by2)
     if d2 > tol * tol or shut and NavCore.nearShut(shut, ex, ey, tol)
-        or b.hide and NavCore.hideBlocks(b, ex, ey, qx, qy, cutSeg) then return end
+        or b.hide and NavCore.overHidden(b.hide.rects, ex, ey, qx, qy) then return end
     -- 端點 vs 段內判定用世界距離（比例 t 對長段失真，codex review）：投影點落
     -- 彼段端點 1 格內＝端點對端點合流；否則＝真 T 字，切段＋端點吸往投影點
     local da2 = dist2(qx, qy, ax, ay)
@@ -1255,11 +1261,12 @@ local function tryAttach(b, ex, ey, ax, ay, bx2, by2, cutSeg, tol, shut)
                 -- 彼端是連續切點：只能把自己接過去，不能反向拖切點。垂足（段內或延伸線上）距切點
                 -- ≤ATTACH_END 就直接接在切點節點上——段內另切會在 stepCut 被 CUT_MERGE 併掉、投影又
                 -- 跨 0.5 格量化時支路成孤島（review 反例）；更遠的垂足交給同街鄰段的真 T 字。
+                -- 藏路的切口（"cut"）沒有鄰段可接，容差內的路尾都直接接上來。
                 local sx, sy = bx2 - ax, by2 - ay
                 local l2 = sx * sx + sy * sy
                 local along = ((ex - ax) * sx + (ey - ay) * sy) / l2
                 if db2 < da2 then along = along - 1 end
-                if along * along * l2 <= endTol then
+                if pinned[kb] == "cut" or along * along * l2 <= endTol then
                     mapTo(b, ex, ey, px2, py2, dist2(ex, ey, px2, py2))
                 end
                 return
@@ -3973,7 +3980,7 @@ Events.OnTickEvenPaused.Add(function()
                 end
             end
             -- 官方街道表留著（零官方街道時是空表）：自訂道路變動時拿它重建
-            local hide = NavCore.hiddenRows(ex.out, ex.officialDir, Core.hiddenRoadsFor, MinidoracatMiniMapRoadPatches)
+            local hide = NavCore.hiddenRows(ex.out, Core.hiddenRoads and Core.hiddenRoads(), MinidoracatMiniMapRoadPatches)
             if hide then
                 logf("hideroads", string.format("map packs hide parts of %d vanilla road lines from navigation", hide.count))
             end
@@ -3988,11 +3995,17 @@ Events.OnTickEvenPaused.Add(function()
                 -- stepGate 相同的 cell winner，錨點取第一個實際保留子段起點。
                 -- 街道也用 builder 那份（官方的排最前面、順序相同）：別的版本封掉的那截已經拿掉（NavCore.hideParts）
                 local wof, rows = ex.wof, engine.builder and engine.builder.streets or ex.out
+                -- sidx.gone＝整條被藏掉的路（英文小寫名與首點鍵），_Search.lua 的烘焙英文表不再補它
                 local sidx, indexTs = {}, {}
                 local sn = 0
                 for i = 1, ex.outN do
                     local st = rows[i]
                     local ax, ay = NavCore.streetIndexAnchor(st, wof, indexTs, rows)
+                    if hide and hide[i] and not ax then
+                        sidx.gone = sidx.gone or {}
+                        sidx.gone[(st.originalName or st.name or ""):lower()] = true
+                        sidx.gone[floor(st.pts[1]) * 100000 + floor(st.pts[2])] = true
+                    end
                     -- 同一條路只列一筆：前面那個版本（原版優先）有路，而且這筆的名字用它都查得到，就不列
                     local twins = st.twins or st.kin and { st.kin, i }
                     for k = 1, ax and twins and #twins or 0 do
@@ -4094,7 +4107,7 @@ Events.OnGameStart.Add(function()
     engine.state, engine.extract, engine.builder, engine.graph = "idle", nil, nil, nil
     engine.nodata = nil
     -- 自訂道路：pending 與官方街道表屬上一世界；customRev 不歸零（新世界的道路由 Roads 重新通知）
-    engine.pending, engine.baseStreets, engine.baseWof, engine.baseSegments = nil, nil, nil, nil
+    engine.pending, engine.baseStreets, engine.baseWof, engine.baseSegments, engine.baseHide = nil, nil, nil, nil, nil
     engine.baseEmpty, engine.attemptRev, engine.nodataRev, engine.probeTick = nil, nil, nil, nil
     engine.patchState = "raw"
     engine.searchState = "ok"

@@ -176,9 +176,9 @@ MinidoracatMiniMapCore = { addCarrierStreetData = function(ui, file)
     hooked[#hooked + 1] = file
     ui.mapAPI:getStreetsAPI():addStreetData(file)
 end }
---     有地圖要藏原版道路時（hiddenRoadsFor 有值），官方英文檔也要經過窗口才切得到。
+--     有地圖要藏原版道路時（hiddenRoads 有值），官方英文檔也要經過窗口才切得到。
 local hiding
-MinidoracatMiniMapCore.hiddenRoadsFor = function(dir) return dir == "Muldraugh, KY" and hiding or nil end
+MinidoracatMiniMapCore.hiddenRoads = function() return hiding end
 for _, case in ipairs({ { "CN", "media/maps/Riverside, KY/streets.xml", 1 }, { "EN", "media/maps/Muldraugh, KY/streets.xml", 0 },
     { "EN", "media/maps/Muldraugh, KY/streets.xml", 1, {} } }) do
     m = newModule()

@@ -1740,7 +1740,7 @@ local function ensureStreetData(mapUI)
                     -- 有地圖要藏原版道路時，退回的官方英文檔也要走
                     local core = c.langs and MinidoracatMiniMapCore
                     local loadCarrier = core and (file == c.file
-                        or core.hiddenRoadsFor and core.hiddenRoadsFor("Muldraugh, KY")) and core.addCarrierStreetData
+                        or core.hiddenRoads and core.hiddenRoads()) and core.addCarrierStreetData
                     if loadCarrier then
                         pcall(loadCarrier, mapUI, file)
                     else
