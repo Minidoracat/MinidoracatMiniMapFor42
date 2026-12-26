@@ -310,9 +310,13 @@ local function doSearch(text, px, py, pn, filter)
         -- 只剩非官方來源同首點的保底。表缺席（生成器沒跑）＝純引擎行為
         local en = MinidoracatMiniMapStreetNames
         if type(en) == "table" then
+            -- 首點落在地圖擴充包藏掉的矩形裡就不補，否則整條藏掉的路會從這裡回來。
+            -- shortcut: 只用首點判斷；街道資料只有譯名、首點又剛好被藏的路，用英文搜不到（譯名照樣搜得到）
+            local gone = Core.hiddenRoadsFor and Core.hiddenRoadsFor("Muldraugh, KY")
             for i = 1, #en do
                 local e = en[i]
                 if e.l:find(q, 1, true)
+                    and not (gone and Core.NavRouteCore.rectParts({ e.x, e.y, e.x, e.y }, gone))
                     and not (liveOriginals and liveOriginals[e.l])
                     and not (seen and seen[e.x * 100000 + e.y]) then
                     local d = math.sqrt(dist2(px, py, e.x, e.y))

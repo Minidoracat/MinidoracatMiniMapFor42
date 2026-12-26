@@ -112,6 +112,12 @@ local index
 local resolvedSources = {}
 local inFlight = {}
 
+local function activeModSet()
+    local active, mods = {}, getActivatedMods()
+    for i = 0, mods:size() - 1 do active[mods:get(i)] = true end
+    return active
+end
+
 local function sourceForDirectory(dir)
     if type(dir) ~= "string" then return nil end
     if not index then
@@ -121,10 +127,7 @@ local function sourceForDirectory(dir)
     end
     local candidates = index[dir:lower()]
     if not candidates then return nil end
-    local active = {}
-    local mods = getActivatedMods()
-    for i = 0, mods:size() - 1 do active[mods:get(i)] = true end
-    local chosen = resolveStreetSource(candidates, active)
+    local chosen = resolveStreetSource(candidates, activeModSet())
     resolvedSources[dir:lower()] = chosen or false
     if not chosen then
         logOnce("conflict:" .. dir, "street names source ambiguous or inactive: " .. dir .. "; keeping original")
@@ -181,6 +184,86 @@ local function loadedDirPriority()
         end
     end
     return any and out or nil
+end
+
+-- 藏原版道路（registerMaps 條目的 hideVanillaRoads＝世界座標矩形清單 { x1, y1, x2, y2 }，含左上、不含右下）：
+-- 這張地圖載入時，矩形裡的原版道路不畫、不導航。寫錯只丟掉這個欄位，圖片與其他街道資料照用。
+local function validHideRects(rects, bounds)
+    if type(rects) ~= "table" or #rects < 1 or #rects > 64 then return false end
+    for i = 1, #rects do
+        local r = rects[i]
+        if type(r) ~= "table" or #r ~= 4 then return false end
+        for k = 1, 4 do
+            if type(r[k]) ~= "number" or bounds and (k < 3 and r[k] < bounds[k] or k > 2 and r[k] > bounds[k]) then return false end
+        end
+        for k = 1, 2 do
+            local side = r[k + 2] - r[k]
+            if not (side >= 1 and side <= 16384) then return false end -- NaN／無限大也落在這裡
+        end
+    end
+    return true
+end
+
+-- dir 在矩形範圍裡有沒有自己的地塊（256 格一塊）。
+local function ownsLand(dir, r)
+    for ly = math.floor(r[2] / 256), math.ceil(r[4] / 256) - 1 do
+        for lx = math.floor(r[1] / 256), math.ceil(r[3] / 256) - 1 do
+            if fileExists("media/maps/" .. dir .. "/" .. lx .. "_" .. ly .. ".lotheader") then return true end
+        end
+    end
+    return false
+end
+
+-- hideEntries＝寫對的條目（nil＝還沒掃）；hideState＝這個世界的判定（nil＝還沒判、false＝沒有要藏的）。
+local hideEntries, hideState
+local function resolveHiddenRoads()
+    if not hideEntries then
+        hideEntries = {}
+        for _, pack in ipairs(Core.registeredPacks or {}) do
+            for _, entry in ipairs(pack.entries) do
+                if entry.hideVanillaRoads ~= nil then
+                    if type(entry.mapDir) == "string" and validHideRects(entry.hideVanillaRoads, entry.bounds) then
+                        hideEntries[#hideEntries + 1] = entry
+                    else
+                        logOnce("hide-invalid:" .. pack.owner .. ":" .. tostring(entry.mapDir),
+                            "invalid hideVanillaRoads from " .. pack.owner .. " for " .. tostring(entry.mapDir) .. "; ignored")
+                    end
+                end
+            end
+        end
+    end
+    if not hideEntries[1] then return false end
+    local loaded = loadedDirPriority()
+    if not loaded then return nil end -- 目錄未就緒：先不藏、不記住，下次再判
+    local active, rects = activeModSet(), {}
+    for _, entry in ipairs(hideEntries) do
+        local rank = loaded[entry.mapDir:lower()]
+        if rank and (entry.mapMod == nil or active[entry.mapMod]) then
+            for _, r in ipairs(entry.hideVanillaRoads) do
+                if ownsLand(entry.mapDir, r) then rects[#rects + 1] = { r[1], r[2], r[3], r[4], rank = rank } end
+            end
+        end
+    end
+    return rects[1] and { loaded = loaded, rects = rects, dirs = {} } or false
+end
+
+-- 來源目錄 dir 帶的原版道路要藏哪幾塊；沒有回 nil。dir 的優先序比宣告的地圖高、那裡又有自己的地塊時不藏：
+-- 地面是它的，路還在。
+Core.hiddenRoadsFor = function(dir)
+    if hideState == nil then hideState = resolveHiddenRoads() end
+    if not hideState then return nil end
+    local key = dir:lower()
+    local list = hideState.dirs[key]
+    if list == nil then
+        list = {}
+        local rank = hideState.loaded[key]
+        for _, r in ipairs(hideState.rects) do
+            if not (rank and rank < r.rank and ownsLand(dir, r)) then list[#list + 1] = r end
+        end
+        list = list[1] and list or false
+        hideState.dirs[key] = list
+    end
+    return list or nil
 end
 
 -- 預設補充道路可附一份 alternate：另一份完整補線（含預設那些路），同目錄、同作者街道數，
@@ -277,6 +360,7 @@ end
 -- OnGameStart 晚於小地圖 InitPlayer，會清掉新世界已用的判定。
 Events.OnInitWorld.Add(function()
     for key in pairs(supplementState) do supplementState[key] = nil end
+    hideState = nil
 end)
 
 -- 完整補線互斥：alternate 使用中時，它取代的 absentMapDir 沒列在世界目錄裡，第三方 loader 仍可能經
@@ -346,8 +430,30 @@ local function applyChange(change)
     street:clipToObscuredCells()
 end
 
+-- changes.hidden＝藏路時換進 raw 清單的副本：{ at＝原件的序號, old＝原件, new＝副本 }，沒有 at＝接在尾端的其餘幾截。
+-- 只動清單、不呼叫 owner 的 addStreet／removeStreet：不改 lookup 與 changeCount（WorldMapStreets.java:70-101），
+-- combine 逐條複製清單裡的 split（:266-317），原件的點列完全沒動。on＝換進去，否則換回原件。
+local function swapHidden(changes, on)
+    local hidden = changes.hidden
+    if not hidden then return end
+    local ok, err = pcall(function()
+        for i = on and 1 or #hidden, on and #hidden or 1, on and 1 or -1 do
+            local h = hidden[i]
+            if h.at then
+                hidden.streets:set(h.at, on and h.new or h.old)
+            elseif on then
+                hidden.streets:add(h.new)
+            else
+                hidden.streets:remove(h.new)
+            end
+        end
+    end)
+    if not ok then logOnce("hide-swap", "hidden road swap failed: " .. tostring(err)) end
+end
+
 local function restoreChanges(changes)
     if not changes then return end
+    swapHidden(changes, false)
     for i = #changes, 1, -1 do
         local change = changes[i]
         local ok, err = pcall(function()
@@ -367,6 +473,7 @@ local function restoreChanges(changes)
 end
 
 local function suspendWindow(parent, suspended)
+    swapHidden(parent, false)
     for i = #parent, 1, -1 do
         local old = parent[i]
         local current = old.street:getUntranslatedText()
@@ -452,6 +559,36 @@ local function legacyGeometryChanges(data, changes)
     return upgraded
 end
 
+-- 把矩形裡的原版道路從這個顯示窗口拿掉（疊在改名、修路、舊幾何升級之後）：路中間挖空會剩兩截，一條 raw 只能
+-- 給一條折線，所以用副本換掉原件、其餘幾截接在清單尾端。別張圖的目錄只動照抄原版幾何的路（同 NavCore.hiddenRows）。
+local function hideRoads(data, dir, changes)
+    local rects, nav = Core.hiddenRoadsFor(dir), Core.NavRouteCore
+    if not (rects and nav) then return end
+    local vanilla = dir:lower() == "muldraugh, ky"
+    local streets = getStreets(data)
+    local hidden = { streets = streets }
+    changes.hidden = hidden
+    for i = 0, streets:size() - 1 do
+        local street = streets:get(i)
+        local points = streetPoints(street)
+        local parts = nav.rectParts(points, rects)
+        if parts and (vanilla
+            or nav.isVanillaRoad({ pts = points, width = street:getWidth() }, MinidoracatMiniMapRoadPatches)) then
+            local pieces = nav.keptPieces(points, parts)
+            -- 整條都藏：退化成點，原生 Clipper 不產生副本（同 hideLabel）
+            if not pieces[1] then pieces[1] = { points[1], points[2], points[1], points[2] } end
+            for k = 1, #pieces do
+                local copy = street:createCopy(street:getOwner())
+                Core.replaceStreetPoints(copy, pieces[k])
+                copy:clipToObscuredCells()
+                hidden[#hidden + 1] = { at = k == 1 and i or nil, old = street, new = copy }
+                if k == 1 then streets:set(i, copy) else streets:add(copy) end
+            end
+        end
+    end
+    if hidden[1] then logOnce("hide:" .. dir, "vanilla roads hidden by map packs in " .. dir .. " street labels") end
+end
+
 -- 補充道路的檔案不在 media/maps/<dir>/ 之下，引擎不會依地圖優先序裁切它
 -- （WorldMapStreets.initObscuredCells 以檔案絕對路徑判定所屬地圖目錄）。外框涉及的
 -- 300 格只要有一格被別的地圖勝出，就把路名退化成不產生副本的點（同 hideLabel 手法）；
@@ -533,6 +670,7 @@ local function loadStreetSupplement(mapUI, directory, lang)
                 applyChange(change)
             end
         end
+        hideRoads(data, dir, changes)
         targetAPI:addStreetData(sup.file)
     end)
     restoreChanges(changes)
@@ -565,7 +703,8 @@ function MapUtils.initDirectoryStreetData(mapUI, directory)
         local dir = type(directory) == "string" and directory:match("^media/maps/(.+)$") or nil
         local source = sourceForDirectory(dir)
         local carrier = dir and not source and activeCarrierFile(directory .. "/streets.xml")
-        if not carrier and (not source or (not source.repairs and not (translate and source.names))) then return end
+        local sourced = source and (source.repairs or translate and source.names)
+        if not (carrier or sourced or dir and Core.hiddenRoadsFor(dir)) then return end
         local names = source and source.names
         local relative = directory .. "/streets.xml"
         if not fileExists(relative) then return end
@@ -591,9 +730,8 @@ function MapUtils.initDirectoryStreetData(mapUI, directory)
             local upgraded = legacyGeometryChanges(data, changes)
             logOnce("carrier-display:" .. dir, "street carrier display: " .. dir .. " upgraded "
                 .. upgraded .. " previous-official street geometries")
-            return
         end
-        for i = 0, streets:size() - 1 do
+        for i = 0, sourced and streets:size() - 1 or -1 do
             local street = streets:get(i)
             local original = street:getUntranslatedText() or ""
             local repair = Core.streetRepair and Core.streetRepair(street, dir, i)
@@ -620,8 +758,11 @@ function MapUtils.initDirectoryStreetData(mapUI, directory)
                 applyChange(change)
             end
         end
-        logOnce("loaded:" .. dir .. ":" .. lang,
-            "street data prepared: " .. dir .. " (" .. lang .. ", " .. #changes .. " display changes)")
+        if sourced then
+            logOnce("loaded:" .. dir .. ":" .. lang,
+                "street data prepared: " .. dir .. " (" .. lang .. ", " .. #changes .. " display changes)")
+        end
+        hideRoads(data, dir, changes)
     end)
     -- prepare 失敗時先回到 raw，再呼叫原 loader；此時外層窗口仍保持暫停。
     if not prepared then
@@ -631,6 +772,7 @@ function MapUtils.initDirectoryStreetData(mapUI, directory)
     local loaded, result = pcall(origInit, mapUI, directory)
     if prepared then restoreChanges(changes) end
     restoreChanges(suspended)
+    if parent then swapHidden(parent, true) end
     if scratchAPI then
         -- 只清從未顯示、永不重用的 scratch（WorldMap.java:241-248 removeListener）。
         -- 死 lookup 隨 scratch 回收；絕不清玩家 map，也不呼叫 editor setter 標 dirty。
@@ -648,6 +790,7 @@ end
 
 -- 已知載體的兜底載入（主檔 ensureStreetData：地圖清單沒有載體目錄時直接 addStreetData）：
 -- 同一個顯示窗口，副本建好後還原 raw。另一個窗口正改同一份 raw 時不疊加，照原樣載入。
+-- 有要藏的路時，主檔退回官方英文檔也走這裡。
 Core.addCarrierStreetData = function(mapUI, file)
     local targetAPI = mapUI.mapAPI:getStreetsAPI()
     local changes, scratchAPI, upgraded = {}, nil, 0
@@ -658,6 +801,7 @@ Core.addCarrierStreetData = function(mapUI, file)
         if not data then error("native street data unavailable") end
         if inFlight[data] then return end
         upgraded = legacyGeometryChanges(data, changes)
+        hideRoads(data, file:match("^media/maps/(.+)/[^/]+$"), changes)
     end)
     if not prepared then
         restoreChanges(changes)

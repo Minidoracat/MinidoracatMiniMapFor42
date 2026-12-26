@@ -1736,9 +1736,11 @@ local function ensureStreetData(mapUI)
             if active[c.mod] then
                 local file = (not c.langs or (okLang and c.langs[lang])) and c.file or VANILLA_STREETS
                 if fileExists(file) then
-                    -- 載體自己的檔走 _StreetData 的顯示窗口（舊版官方街先換成現行幾何再建顯示副本）
-                    local loadCarrier = c.langs and file == c.file and MinidoracatMiniMapCore
-                        and MinidoracatMiniMapCore.addCarrierStreetData
+                    -- 載體自己的檔走 _StreetData 的顯示窗口（舊版官方街先換成現行幾何再建顯示副本）；
+                    -- 有地圖要藏原版道路時，退回的官方英文檔也要走
+                    local core = c.langs and MinidoracatMiniMapCore
+                    local loadCarrier = core and (file == c.file
+                        or core.hiddenRoadsFor and core.hiddenRoadsFor("Muldraugh, KY")) and core.addCarrierStreetData
                     if loadCarrier then
                         pcall(loadCarrier, mapUI, file)
                     else
