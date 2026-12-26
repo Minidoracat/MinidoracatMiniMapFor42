@@ -205,14 +205,14 @@ local function validHideRects(rects, bounds)
     return true
 end
 
--- dir 在矩形範圍裡有沒有自己的地塊（256 格一塊）。
+-- 矩形碰到的地塊（256 格一塊）是不是每一塊 dir 都有：沒有的那塊，地面一定不是它的。
 local function ownsLand(dir, r)
     for ly = math.floor(r[2] / 256), math.ceil(r[4] / 256) - 1 do
         for lx = math.floor(r[1] / 256), math.ceil(r[3] / 256) - 1 do
-            if fileExists("media/maps/" .. dir .. "/" .. lx .. "_" .. ly .. ".lotheader") then return true end
+            if not fileExists("media/maps/" .. dir .. "/" .. lx .. "_" .. ly .. ".lotheader") then return false end
         end
     end
-    return false
+    return true
 end
 
 -- hideEntries＝寫對的條目（nil＝還沒掃）；hideState＝這個世界的判定（nil＝還沒判、false＝沒有要藏的）。
@@ -243,7 +243,12 @@ local function resolveHiddenRoads()
         -- 這一塊從地塊檔看不出來，不管（同一塊地塊兩張圖各佔一邊很常見）
         if (loaded[entry.mapDir:lower()] or math.huge) < vanilla and (entry.mapMod == nil or active[entry.mapMod]) then
             for _, r in ipairs(entry.hideVanillaRoads) do
-                if ownsLand(entry.mapDir, r) then rects[#rects + 1] = r end
+                if ownsLand(entry.mapDir, r) then
+                    rects[#rects + 1] = r
+                else
+                    local at = entry.mapDir .. " { " .. r[1] .. ", " .. r[2] .. ", " .. r[3] .. ", " .. r[4] .. " }"
+                    logOnce("hide-land:" .. at, "hideVanillaRoads for " .. at .. " reaches a 256-square lot that map does not have; ignored")
+                end
             end
         end
     end

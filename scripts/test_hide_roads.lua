@@ -158,8 +158,10 @@ local function world(o)
             if not dir then return false end
             w.lots = w.lots + 1
             local owns = land[dir]
-            -- 羅斯伍德只佔兩塊 256 格（32_46、32_47），沒有佔滿任何 300 格；"full"＝整片都是它的
-            if (dir == PACK_MAP or owns == "part") and owns ~= "full" then return owns ~= nil and x == "32" and (y == "46" or y == "47") end
+            -- 羅斯伍德只佔兩塊 256 格（32_46、32_47），沒有佔滿任何 300 格；"full"＝整片都是它的，"one"＝只有 32_46
+            if (dir == PACK_MAP or owns == "part") and owns ~= "full" then
+                return owns ~= nil and x == "32" and (y == "46" or y == "47" and owns ~= "one")
+            end
             return owns ~= nil
         end,
         getStreets = function(data) return data.list end,
@@ -294,14 +296,30 @@ do
     assert(math.abs(through.len - 135) < 1, "without the feature the old road still goes straight through")
 end
 
--- 2. 不生效：沒啟用、沒載入、那裡沒有它的地、排在原版後面（地面是原版的）；目錄還讀不到時先照舊，讀到了再判
+-- 2. 不生效：沒啟用、沒載入、那裡沒有它的地（只缺一塊也算）、排在原版後面（地面是原版的）；目錄還讀不到時先照舊，讀到了再判
 for label, o in pairs({
     ["mod not active"] = { active = { "Other" } }, ["map not in Map="] = { order = { VANILLA } },
     ["map owns no land there"] = { land = { [VANILLA] = true } }, ["map below vanilla"] = { order = { VANILLA, PACK_MAP } },
+    ["map owns one of two lots"] = { land = { [PACK_MAP] = "one", [VANILLA] = true } },
 }) do
     local w = world(o).load().build()
     plainShown(w, label)
     assert(w.nodesIn(RECTS[1]) > 0 and indexed(w, "Hidden Lane"), label .. ": navigation must stay vanilla")
+    assert(w.logged("lot that map does not have") == (o.land ~= nil), label .. ": only missing land is reported")
+end
+do -- mapMod 省略＝不查啟用；目錄只差大小寫算同一個，重複時看排前面的那個；世界裡沒有原版也不能出錯
+    local w = world({ active = { "Other" } })
+    w.core.registeredPacks[1].entries[1].mapMod = nil
+    hiddenShown(w.load(), "mapMod omitted")
+    w = world({ mapLoop = { PACK_MAP, VANILLA } })
+    w.setDirs({ "pack map", "MULDRAUGH, KY" })
+    hiddenShown(w.load(), "directories in another case")
+    w.setDirs({ "muldraugh, ky", PACK_MAP, VANILLA })
+    w.initWorld()
+    plainShown(w.load(), "vanilla listed twice, once on top")
+    w.setDirs({ PACK_MAP })
+    w.initWorld()
+    assert(#w.core.hiddenRoads() == 1, "a world without vanilla must not raise")
 end
 do -- 判定途中目錄變成讀不到：用同一次讀到的那份判完
     local w, reads = world(), 0
@@ -412,6 +430,8 @@ do
     assert(#w.pieces("Author Road", OTHER) == 1 and same(w.pieces("Author Road", OTHER)[1], CHANGED), "an author's own road is kept")
     w.untouched("copy below")
     w.build()
+    local r = assert(w.route(8347, 11995, 8347, 12130))
+    assert(math.abs(r.ey - 12130) < 0.01 and w.nodesIn(RECTS[1]) == 1, "the author's own road is still the way through")
     local above = withCopy({ OTHER, PACK_MAP, VANILLA }, { [PACK_MAP] = true, [OTHER] = true, [VANILLA] = true })
     assert(#above.pieces("Rosewood Road", OTHER) == 2 and #above.pieces("Author Road", OTHER) == 1, "a copy above it is hidden too")
     hiddenShown(above, "another map sharing the lot on top")
