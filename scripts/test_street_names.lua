@@ -212,7 +212,8 @@ getTextOrNull = function() error("translation read failed") end
 assert(displayName(original, "Muldraugh, KY") == original, "lookup error preserves usable original name")
 
 -- 地圖作者把街名寫成翻譯代號（安瑞斯鎮 MapLabel_Street_*）：引擎畫路名會查作者附的 MapLabel.json，搜尋與導航要顯示同一個字。
-local code, plain = "MapLabel_Street_Main", "MapLabels Road"
+-- 代號照作者原樣，連續兩個空格也不能收成一個
+local code, plain = "MapLabel_Street_Forest  St", "MapLabels Road"
 setup({ pack("Town", "MapA", { [code] = keyA }) })
 displayName = MinidoracatMiniMapCore.streetDisplayName
 translations = { EN = { [code] = "Main St" }, KO = { [code] = "Main KO" } }
@@ -227,15 +228,17 @@ for l, want in pairs({ EN = "Main St", KO = "Main KO" }) do
 end
 lang = "CH"
 assert(displayName(code, "OtherTown") == "Author CH", "a map without a name dictionary uses the author's translation")
+translations.CH[keyA] = keyA
+assert(displayName(code, "Town") == "Author CH", "a dictionary entry echoing its key falls through to the author's translation")
 translations.CH[keyA] = nil
 assert(displayName(code, "Town") == "Author CH", "a dictionary entry without text falls through to the author's translation")
-lang = "EN"
-for _, l in ipairs({ "nil", "blank", "same" }) do
-    translations.EN = { [code] = ({ blank = " \t ", same = code })[l] }
-    assert(displayName(code, "Town") == code, "no usable author translation keeps the original (" .. l .. ")")
-end
-translations.EN = { [plain] = "wrong", ["Main St"] = "wrong", ["UI_Main"] = "wrong" }
-for _, name in ipairs({ plain, "Main St", "UI_Main", "Old MapLabel_Street_Main", "" }) do
+lang, translations.EN = "EN", {}
+assert(displayName(code, "Town") == code, "no author translation keeps the original")
+translations.EN[code] = " \t "
+assert(displayName(code, "Town") == code, "a blank author translation keeps the original")
+local ordinary = { plain, "Main St", "UI_Main", "Old MapLabel_Street_Main", "" }
+for _, name in ipairs(ordinary) do translations.EN[name] = "wrong" end
+for _, name in ipairs(ordinary) do
     assert(displayName(name, "Town") == name, "ordinary street name is not looked up: " .. name)
 end
 getTextOrNull = function() error("translation read failed") end
