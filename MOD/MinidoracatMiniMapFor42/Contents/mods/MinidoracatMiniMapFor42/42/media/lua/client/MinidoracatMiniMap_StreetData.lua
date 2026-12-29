@@ -398,7 +398,13 @@ Core.streetDisplayName = function(original, dir)
     if not key and type(dir) == "string" and dir:lower() == "muldraugh, ky" then
         return translateStreetName(original, "UI_WorldMapStreet_" .. original, getTextOrNull)
     end
-    return translateStreetName(original, key, currentTranslation)
+    local shown = translateStreetName(original, key, currentTranslation)
+    -- 地圖作者把街名寫成翻譯代號時，引擎畫路名會查作者附的 MapLabel.json（WorldMapStreet.java:178、
+    -- Translator.java:473，42.23.0）；這裡查同一份，搜尋與導航才不會顯示代號。
+    if shown == original and original:find("^MapLabel_") then
+        return translateStreetName(original, original, getTextOrNull)
+    end
+    return shown
 end
 
 local origInit = MapUtils and MapUtils.initDirectoryStreetData

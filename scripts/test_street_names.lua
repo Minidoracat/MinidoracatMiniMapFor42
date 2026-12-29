@@ -210,4 +210,34 @@ translations.CH[textKey] = textKey
 assert(displayName(original, "Muldraugh, KY") == original, "missing translation cannot become a visible key")
 getTextOrNull = function() error("translation read failed") end
 assert(displayName(original, "Muldraugh, KY") == original, "lookup error preserves usable original name")
-print("test_street_names: PASS (geometry, scope, variants, language, source-name retention, foreign changes, missing translations)")
+
+-- 地圖作者把街名寫成翻譯代號（安瑞斯鎮 MapLabel_Street_*）：引擎畫路名會查作者附的 MapLabel.json，搜尋與導航要顯示同一個字。
+local code, plain = "MapLabel_Street_Main", "MapLabels Road"
+setup({ pack("Town", "MapA", { [code] = keyA }) })
+displayName = MinidoracatMiniMapCore.streetDisplayName
+translations = { EN = { [code] = "Main St" }, KO = { [code] = "Main KO" } }
+for _, l in ipairs({ "CH", "CN", "JP" }) do translations[l] = { [keyA] = "Pack " .. l, [code] = "Author " .. l } end
+for _, l in ipairs({ "CH", "CN", "JP" }) do
+    lang = l
+    assert(displayName(code, "Town") == "Pack " .. l, l .. ": the pack translation still wins over the author's")
+end
+for l, want in pairs({ EN = "Main St", KO = "Main KO" }) do
+    lang = l
+    assert(displayName(code, "Town") == want, l .. ": code resolves through the author's translation")
+end
+lang = "CH"
+assert(displayName(code, "OtherTown") == "Author CH", "a map without a name dictionary uses the author's translation")
+translations.CH[keyA] = nil
+assert(displayName(code, "Town") == "Author CH", "a dictionary entry without text falls through to the author's translation")
+lang = "EN"
+for _, l in ipairs({ "nil", "blank", "same" }) do
+    translations.EN = { [code] = ({ blank = " \t ", same = code })[l] }
+    assert(displayName(code, "Town") == code, "no usable author translation keeps the original (" .. l .. ")")
+end
+translations.EN = { [plain] = "wrong", ["Main St"] = "wrong", ["UI_Main"] = "wrong" }
+for _, name in ipairs({ plain, "Main St", "UI_Main", "Old MapLabel_Street_Main", "" }) do
+    assert(displayName(name, "Town") == name, "ordinary street name is not looked up: " .. name)
+end
+getTextOrNull = function() error("translation read failed") end
+assert(displayName(code, "Town") == code, "lookup error keeps the code instead of failing the street extraction")
+print("test_street_names: PASS (geometry, scope, variants, language, source-name retention, foreign changes, missing translations, author codes)")
