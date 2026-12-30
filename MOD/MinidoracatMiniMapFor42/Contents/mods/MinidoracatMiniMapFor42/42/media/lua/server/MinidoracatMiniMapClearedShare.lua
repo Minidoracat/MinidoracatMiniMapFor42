@@ -51,8 +51,10 @@
 --     冪等：作者檔記自己已套到哪個 RUN 毫秒（rms），重播時跳過；索引的 run／ms 要等這次受影響的作者都寫進檔才寫
 --     （只讀的作者寫不進去＝這輪不提交），所以任何一個寫檔邊界停機，重開後都會重播、而且不會把之後又清空的建築再標已刷新。
 --     線上重置（產生端在伺服器跑著時移檔）：RUN 毫秒＝開始移檔的時間，標記的 rs 不早於它＝之後 B2 刷新過，跳過。
--- server 資料夾在 MP 客戶端也會載入（GameLoadingState.java:149），故閘 isClient；單機（不是 isServer）不做 B2／B3，
--- 單機的 B2 在 client/MinidoracatMiniMap_Cleared.lua。
+--   B4：箱子被重新裝填（OnFillContainer；怎麼和第一次裝填分開見 C.noteFill），不必有人走進去。只套資源點建築
+--     （民宅不上傳，和資源點疊在同一處的民宅補貨不能算到資源點頭上），用那棟的中心找 chunk 表。
+-- server 資料夾在 MP 客戶端也會載入（GameLoadingState.java:149），故閘 isClient；單機（不是 isServer）不做 B2～B4，
+-- 單機的 B2、B4 在 client/MinidoracatMiniMap_Cleared.lua。
 if isClient() then return end
 
 local CS = {
@@ -550,10 +552,11 @@ function CS.sendRefreshed(p, to, wires, n, seq)
     end
 end
 
--- 刷新（B2／B3）：外框碰到 grid[cx][cy] 的已清空或有進度標記（全部來源碼）改已刷新，每筆發一個新序號
+-- 刷新（B2～B4）：外框碰到 grid[cx][cy] 的已清空或有進度標記（全部來源碼）改已刷新，每筆發一個新序號
 -- （max(現在 epoch 毫秒, 上一個＋1)：伺服器停機回滾後也不會發出客戶端看過的號碼）；回改了的標記陣列。
 -- grid 的值：true＝B2（這個 chunk 現在重新生成，一定套）；數字＝B3 的 RUN 毫秒（重置工具開始移檔的時間）：
--- 這筆的 rs 已經不早於它＝線上重置時那之後 B2 刷新過（之後再清空的不能被清單蓋回已刷新），跳過。
+-- 這筆的 rs 已經不早於它＝線上重置時那之後 B2 刷新過（之後再清空的不能被清單蓋回已刷新），跳過；
+-- 陣列＝B4，中心在這個 chunk、補了貨的建築外框，外框完全一樣（C.key）才套。
 -- B2 不套沒走進去過的（vh＝0，手動標的）：isNewChunk 第一次生成也是真（IsoChunk.java:2260、:5170），
 -- 從沒人靠近過的建築第一次有人走近不是「被重置」。
 -- 每位作者的標記只掃一遍（2026-11-08 實測：逐 chunk 掃全部標記，一次傳送命中 67 個 chunk 時單幀 37 ms）
@@ -567,7 +570,7 @@ function CS.refreshGrid(entry, grid, now, out)
     for i = 1, st.count do
         local m = st.marks[i]
         if m.ch > 0 or m.s > 0 then
-            local b2, ms, useB2 = false, nil, m.vh > 0
+            local b2, ms, useB2, restocked = false, nil, m.vh > 0, false
             for cx = floor(m.x / K), floor((m.x + m.w - 1) / K) do
                 local col = grid[cx]
                 if col then
@@ -576,14 +579,16 @@ function CS.refreshGrid(entry, grid, now, out)
                         if v == true then
                             b2 = useB2
                             if b2 then break end
+                        elseif type(v) == "table" then
+                            for k = 1, #v do restocked = restocked or C.key(v[k]) == C.key(m) end
                         elseif v and (not ms or v > ms) then
                             ms = v
                         end
                     end
                 end
-                if b2 then break end
+                if b2 or restocked then break end
             end
-            if b2 or (ms and m.rs < ms) then
+            if b2 or restocked or (ms and m.rs < ms) then
                 C.refresh(m, now)
                 m.rs = CS.newSeq(st)
                 m.us = m.rs
@@ -935,7 +940,8 @@ function CS.onLoadChunk(chunk)
     end
 end
 
--- chunkList[k]＝{ cx, cy, ms? }（ms＝B3 的 RUN 毫秒：作者的 rms 已經到這裡就跳過）；回碰到的作者 { [hex] = true }
+-- chunkList[k]＝{ cx, cy, ms?, box＝? }（ms＝B3 的 RUN 毫秒：作者的 rms 已經到這裡就跳過；box＝B4 補了貨的建築，
+-- 不和 B2／B3 混在同一次呼叫）；回碰到 B3 的作者 { [hex] = true }
 function CS.applyChunks(chunkList, n)
     local C = CS.codecs()
     local now = CS.now()
@@ -969,7 +975,11 @@ function CS.applyChunks(chunkList, n)
                 grid[c[1]] = col
                 -- B2＝true（一定套）；B3＝RUN 毫秒，同一個 chunk 有好幾次 RUN 取最新的（refreshGrid 比 rs）
                 local v = col[c[2]]
-                if not c[3] then
+                if c.box then
+                    v = v or {}
+                    v[#v + 1] = c.box
+                    col[c[2]] = v
+                elseif not c[3] then
                     col[c[2]] = true
                 elseif v ~= true and (not v or c[3] > v) then
                     col[c[2]] = c[3]
@@ -998,6 +1008,45 @@ function CS.flushChunks()
     end
     CS.pendingChunks, CS.pendingN = {}, 0
     CS.applyChunks(list, n)
+end
+
+-- B4：補貨 ----------------------------------------------------------------------------
+-- 這棟中心的 chunk；那裡沒有作者標過回 nil
+function CS.markedChunk(def)
+    local C = CS.codecs()
+    local cx = math.floor((def:getX() + def:getW() / 2) / C.CHUNK)
+    local cy = math.floor((def:getY() + def:getH() / 2) / C.CHUNK)
+    if CS.index.chunks[C.fmtInt(cx) .. "," .. C.fmtInt(cy)] then return cx, cy end
+    return nil
+end
+
+function CS.occupied(def)
+    if not CS.markedChunk(def) then return true end -- 沒人標過的不用記，也不用逐個問玩家在哪
+    local C, list = CS.codecs(), getOnlinePlayers()
+    for i = 0, list:size() - 1 do
+        local p = list:get(i)
+        if p and C.beside(p, def) then return true end
+    end
+    return false
+end
+
+function CS.onFill(_, _, cont)
+    if not isServer() or not CS.index then return end
+    CS.codecs().noteFill(cont, CS.occupied)
+end
+
+function CS.flushFills()
+    local C = CS.codecs()
+    if C.fillN == 0 then return end
+    local list, n = {}, 0
+    C.eachRestocked(function(def)
+        local cx, cy = CS.markedChunk(def)
+        if cx and MinidoracatMiniMapResourceAPI.buildingCategories(def) ~= nil then
+            n = n + 1
+            list[n] = { cx, cy, box = { x = def:getX(), y = def:getY(), w = def:getW(), h = def:getH() } }
+        end
+    end)
+    if n > 0 then CS.applyChunks(list, n) end
 end
 
 -- B3：重置清單 ------------------------------------------------------------------------
@@ -1145,6 +1194,7 @@ end
 function CS.tick()
     if not isServer() or not CS.index then return end
     CS.flushChunks()
+    CS.flushFills()
     local nowMs = getTimestampMs()
     if CS.saveQueue then
         CS.saveStep()
@@ -1161,6 +1211,7 @@ function CS.tick()
 end
 
 Events.LoadChunk.Add(CS.onLoadChunk)
+Events.OnFillContainer.Add(CS.onFill)
 Events.OnTickEvenPaused.Add(CS.tick)
 Events.OnServerStarted.Add(function()
     if not isServer() then return end

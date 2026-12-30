@@ -70,7 +70,7 @@ Both go by the room names inside buildings, which are also what decides the loot
 [tr][td]Orange[/td][td]Partly searched[/td][/tr]
 [tr][td]Green[/td][td]Cleared[/td][/tr]
 [tr][td]Green with stripes[/td][td]Cleared by a teammate (multiplayer, resource points only)[/td][/tr]
-[tr][td]Purple[/td][td]Restocked: refilled or reset after you cleared it[/td][/tr]
+[tr][td]Purple[/td][td]Restocked: refilled or reset after you cleared or partly searched it[/td][/tr]
 [/table]
 [list]
 [*] [b]Homes count too[/b]: every building you walk into is remembered and colored, not only resource points. Player-built structures don't count.
@@ -86,8 +86,9 @@ Both go by the room names inside buildings, which are also what decides the loot
 [*] [b]Cleared automatically[/b]: once you have searched enough of a building's containers (90% by default). Big malls that aren't fully loaded can't be counted, so they only show how many you searched and are never marked automatically.
 [*] [b]By hand[/b]: right-click a building on the map → "This building / Favorites" → "Mark as cleared"; the same menu has "Unmark cleared", and "Forget this place" to delete your record of the building (both ask first). A map with building colors turned off doesn't list these for buildings.
 [*] [b]Other ways in[/b]: right-click a resource point icon → "Resource point: <name>"; right-click inside the building and open "Minimap"; for resource points, "Actions..." on a search result also works.
-[*] [b]Restocked[/b]: a cleared place turns into "Restocked", until you next walk in, when any of these happens:
+[*] [b]Restocked[/b]: a cleared or partly searched place turns into "Restocked", until you next walk in, when any of these happens:
 [list]
+[*] Its containers are refilled with new loot. You don't have to walk in (every building in single-player, resource points in multiplayer; in multiplayer, one you only searched without taking anything and haven't cleared doesn't change).
 [*] You walk back in and there are fewer looted containers and more items in total.
 [*] The server regenerates a part of the map you have been to (resource points only; homes change when you walk back in).
 [*] The server uses a reset tool that leaves a reset list this mod can read (resource points only).

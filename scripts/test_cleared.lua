@@ -1,5 +1,5 @@
 -- 建築「去過／翻過／已清空」客戶端：資料格式、帳號檔、去過判定、容器掃描（預算、排除、整棟載入）、翻過（選著滿 1 秒）、
--- 自動門檻、再走進去比對（B1）、單機 B2、手動標記、提示與圖標代碼、其他房子（民宅檔、上限、不上傳）、格子索引。
+-- 自動門檻、再走進去比對（B1）、單機 B2、補貨（B4）、手動標記、提示與圖標代碼、其他房子（民宅檔、上限、不上傳）、格子索引。
 -- 用真的 ClearedCodec、RoadCodec（記憶體假檔案系統）。
 -- 用法：lua scripts/test_cleared.lua
 local LUA = "MOD/MinidoracatMiniMapFor42/Contents/mods/MinidoracatMiniMapFor42/42/media/lua/"
@@ -84,8 +84,11 @@ function ZombRand() return 0 end
 local function container(ctype, items, looted)
     local list = {}
     for i = 1, items do list[i] = i end
-    return { items = list, getType = function() return ctype end, getItems = function() return jlist(list) end,
-        isHasBeenLooted = function() return looted end }
+    local c = { _cls = "ItemContainer", items = list, looted = looted, getType = function() return ctype end,
+        getItems = function() return jlist(list) end, getParent = function() return nil end }
+    c.isHasBeenLooted = function() return c.looted end
+    c.isExplored = function() return c.explored == true end
+    return c
 end
 local loadedChunks = {}
 local function loadChunks(x, y, w, h, on)
@@ -102,6 +105,7 @@ local function square(x, y, z, def)
     sq.getY = function() return y end
     sq.getZ = function() return z end
     sq.getBuildingDef = function() return def end
+    sq.isOverlayDone = function() return sq.fresh ~= true end -- fresh＝還沒做過第一次裝填
     sq.getObjects = function()
         scanned = scanned + 1
         nowMs = nowMs + msPerSquare
@@ -114,6 +118,7 @@ local function object(sq, cls, conts)
     local o = { _cls = cls, conts = conts or {} }
     o.getContainerCount = function() return #o.conts end
     o.getContainerByIndex = function(_, i) return o.conts[i + 1] end
+    o.getContainer = function() return o.conts[1] end
     o.getSquare = function() return sq end
     for _, c in ipairs(o.conts) do c.getParent = function() return o end end
     sq.objs[#sq.objs + 1] = o
@@ -155,6 +160,9 @@ local function makePlayer(pn, name)
     p.getUsername = function() return name end
     p.getOnlineID = function() return 1 end
     p.getPlayerNum = function() return pn end
+    -- 位置：p.x、p.y 有給就用，否則在所在建築的左上角，不在建築裡就在 0,0
+    p.getX = function() return p.x or p.def and p.def:getX() or 0 end
+    p.getY = function() return p.y or p.def and p.def:getY() or 0 end
     players[pn] = p
     return p
 end
@@ -564,6 +572,35 @@ do
         "B1-3 被拿過的變少而且物品變多＝補過貨，標已刷新（同 B2、B3）")
 end
 
+-- B1 大型建築：進門時沒整棟載入，補掃到整棟的那次不比：人已經在裡面 30 秒，搬走一個空箱再放東西就會像補貨 ----------
+do
+    local mall = building(500, 500, 16, 16)
+    poiDefs[mall.id] = true
+    local sq = square(500, 500, 0, mall)
+    object(sq, "IsoObject", { container("shelf", 11, false) })
+    room(mall, { sq })
+    local function visit(l, i) -- 上次出門時 l 個被拿過、i 件；這次先缺一塊、之後補掃到整棟（0 個被拿過、11 件）
+        loadChunks(500, 500, 16, 16, true)
+        p0.def = mall
+        ticks(30)
+        p0.def = nil
+        ticks(30)
+        local m = CL.find(CL.slots[0], CL.defBox(mall))
+        Core.clearedSet(0, m, true)
+        m.l, m.i = l, i
+        loadChunks(508, 508, 8, 8, false)
+        p0.def = mall
+        ticks(30)
+        check(m.ch > 0 and m.l == l and CL.slots[0].rescanAt ~= nil, "B1-4 前提：沒整棟載入，排定補掃、不動基準")
+        loadChunks(500, 500, 16, 16, true)
+        nowMs = nowMs + CL.RESCAN_MS + 1
+        ticks(30)
+        return m
+    end
+    local m = visit(3, 2)
+    check(m.ch > 0 and m.l == 0 and m.i == 11, "B1-5 補掃到整棟：只更新基準，不改標")
+end
+
 -- S5 預算：4 萬格分好幾個 tick 掃完，每個 tick 不超過預算 ----------------------------------
 do
     local mall = building(1000, 1000, 200, 200)
@@ -675,6 +712,228 @@ do
     poiDefs[p0.def.id] = true
     ticks(30)
     check(m.rh == 0, "B2-6 再走進去變回去過")
+end
+
+-- B4 單機：箱子被重新裝填＝已刷新，不必走進去；第一次裝填不算 -----------------------------------------------
+do
+    local shop = building(5000, 3000, 10, 10)
+    poiDefs[shop.id] = true
+    local sq = square(5001, 3001, 0, shop)
+    local crate, fridge, freezer = container("crate", 4, false), container("fridge", 4, false), container("freezer", 4, false)
+    object(sq, "IsoObject", { crate })
+    object(sq, "IsoObject", { fridge, freezer })
+    room(shop, { sq })
+    loadChunks(5000, 3000, 10, 10, true)
+    local box = CL.defBox(shop)
+    local m
+    -- 進門、標已清空、出門；looted＝箱子被拿過
+    local function cleared(looted)
+        client = false
+        p0.def = shop
+        ticks(30)
+        m = CL.find(CL.slots[0], box)
+        Core.clearedSet(0, m, true)
+        p0.def = nil
+        ticks(30)
+        crate.looted, fridge.looted, freezer.looted, sq.fresh = looted, false, false, nil
+        crate.explored = looted or nil -- 被拿過的一定打開過（原版重生只補這種，LootRespawn.java:139）
+    end
+    -- 引擎裝填完就發事件，「被拿過」之後才改（LootRespawn.java:159-162、LocationRefresh.lua refill）
+    local function fill(cont, after)
+        fire("OnFillContainer", "pharmacy", "crate", cont)
+        if after ~= nil then cont.looted = after end
+        ticks(10)
+    end
+    cleared(true)
+    hours = 160
+    fill(crate, false)
+    check(m.ch == 0 and m.rh == 160 and CL.code(0, box) == 4, "B4-1 拿過的箱子補貨：人在外面就變已刷新")
+    p0.def = shop
+    ticks(30)
+    check(CL.code(0, box) == 1 and m.vh > 0, "B4-2 走進去變回去過（同 B2）")
+    cleared(false)
+    fill(fridge)
+    check(CL.code(0, box) == 4, "B4-3 沒拿過的箱子重裝、沒人在裡面：已刷新")
+    cleared(false)
+    fill(freezer)
+    check(CL.code(0, box) == 2, "B4-4 第一次打開冷凍庫（第二個容器，站在屋外）不算")
+    p0.def = shop
+    fill(freezer)
+    check(CL.code(0, box) == 2, "B4-5 第一次打開冷凍庫（站在屋內）不算")
+    fill(crate)
+    check(CL.code(0, box) == 2, "B4-6 人在裡面、沒拿過的箱子裝填不算")
+    crate.looted = true
+    fill(crate, false)
+    check(CL.code(0, box) == 4, "B4-7 人在裡面、拿過的箱子補貨：已刷新")
+    cleared(false)
+    sq.fresh = true
+    fill(crate)
+    fill(fridge)
+    check(CL.code(0, box) == 2, "B4-8 那一格第一次載入的裝填不算")
+    cleared(true)
+    fill(crate)
+    check(CL.code(0, box) == 2 and C.fillN == 0, "B4-9 原版重生沒抽到新東西（還是被拿過）不算")
+    local items = crate.getItems
+    crate.getItems = function() return jlist({}) end
+    fill(crate, false)
+    check(CL.code(0, box) == 2, "B4-10 重裝後是空的不算")
+    crate.getItems = items
+    for _, cls in ipairs({ "IsoDeadBody", "IsoThumpable", "IsoCompost", "IsoWorldInventoryObject", "BaseVehicle", "IsoPlayer" }) do
+        local c = container("crate", 4, true)
+        object(sq, cls, { c })
+        fill(c, false)
+        sq.objs[#sq.objs] = nil
+        check(CL.code(0, box) == 2, "B4-11 不計入的物件不算：" .. cls)
+    end
+    fill(container("bag", 4, true), false) -- 沒有所屬物件的（背包）
+    fill({ _cls = "ItemPickerContainer" }) -- 引擎給分配表而不是容器（ItemPickerJava.java:629）
+    check(CL.code(0, box) == 2, "B4-12 背包與分配表不算、不丟錯")
+    client = true
+    crate.looted = true
+    fill(crate, false)
+    check(C.fillN == 0 and CL.code(0, box) == 2, "B4-13 多人客戶端不做（伺服器做）")
+    cleared(false)
+    m.ch, m.cs, m.s, m.n = 0, "-", 1, 3
+    fill(crate)
+    check(CL.code(0, box) == 4 and m.s == 0, "B4-14 只翻過一部分的也變已刷新")
+    p0.def = shop
+    ticks(30)
+    p0.def = nil
+    ticks(30)
+    fill(crate)
+    check(CL.code(0, box) == 1, "B4-15 只有去過的不變")
+    -- 同一處有兩棟（地下酒吧上面的民宅）：各算各的
+    local house2 = building(5000, 3000, 10, 10)
+    local hc = container("crate", 4, false)
+    object(square(5002, 3002, 0, house2), "IsoObject", { hc })
+    cleared(false)
+    fill(hc)
+    check(m.ch > 0 and m.rh == 0, "B4-16 疊在一起的民宅補貨，資源點不變（沒有圖標可以分辨時也一樣）")
+    -- 同一本裡中心互含、外框不同的另一層
+    local cellar = building(5001, 3001, 8, 8)
+    poiDefs[cellar.id] = true
+    local cc = container("crate", 4, true)
+    object(square(5003, 3003, -1, cellar), "IsoObject", { cc })
+    check(C.same(CL.defBox(cellar), m), "B4-16b 前提：中心互含")
+    fill(cc, false)
+    check(m.ch > 0 and m.rh == 0, "B4-16b 另一層補貨，這一層不變")
+    -- 讀檔：事件在帳號檔讀進來之前就發了；分割畫面還沒加入的玩家也要改到
+    local p1 = makePlayer(1, "p1")
+    p1.def = shop
+    ticks(30)
+    Core.clearedSet(1, CL.find(CL.slots[1], box), true)
+    p1.def = nil
+    ticks(30)
+    CL.flush()
+    players[1] = nil
+    CL.slots[0], CL.slots[1], CL.adopted = nil, nil, nil
+    crate.looted = true
+    fire("OnFillContainer", "pharmacy", "crate", crate)
+    crate.looted = false
+    fire("OnGameStart")
+    ticks(10)
+    check(CL.code(0, box) == 4, "B4-17 讀檔時的補貨：帳號檔讀進來後補套")
+    local s1 = CL.slots[1]
+    check(s1 and CL.find(s1, box).rh == hours, "B4-18 還沒加入的分割畫面玩家也改到")
+    CL.slots[1], CL.adopted = nil, nil
+    -- 沒去過、手動標的：第一次有人走近的裝填不算，之後真的補貨才算
+    local far = building(5100, 3000, 10, 10)
+    poiDefs[far.id] = true
+    local fsq = square(5101, 3001, 0, far)
+    local fc = container("crate", 4, false)
+    object(fsq, "IsoObject", { fc })
+    fsq.fresh = true
+    Core.clearedSet(0, CL.defBox(far), true)
+    fill(fc)
+    check(CL.code(0, CL.defBox(far)) == 2, "B4-19 沒去過就手動標的：第一次走近的裝填不算")
+    fsq.fresh = nil
+    fill(fc)
+    check(CL.code(0, CL.defBox(far)) == 4, "B4-20 之後補貨就算")
+    -- 已載入的格子上新出現的第一個容器（玩家焊的桶爐）等有人打開才裝填；站在門外 1 格也打得開
+    cleared(false)
+    p0.x, p0.y = 4999.5, 3001.5
+    fill(crate)
+    check(CL.code(0, box) == 2, "B4-21 有人貼在屋外、沒拿過的箱子裝填不算")
+    p0.x = 4997.5
+    crate.explored = true
+    fill(crate)
+    check(CL.code(0, box) == 2, "B4-21b 沒拿過又還是「打開過」的箱子補裝不算（可能一件都沒加）")
+    crate.explored = nil
+    fill(crate)
+    check(CL.code(0, box) == 4, "B4-22 離外框超過 2 格就算")
+    p0.x, p0.y = nil, nil
+    -- 補貨之後手動再標已清空：走進去不能拿補貨前的基準再改一次
+    cleared(true)
+    m.l, m.i = 1, 0
+    fill(crate, false)
+    check(CL.code(0, box) == 4, "B4-23 前提：已刷新")
+    Core.clearedSet(0, m, true)
+    p0.def = shop
+    ticks(30)
+    check(CL.code(0, box) == 2, "B4-23 補貨後手動再標，走進去還是已清空")
+    p0.def = nil
+    ticks(30)
+    -- 出門掃描掃到一半補貨：那次的數字是補貨前的，不能寫回當基準
+    crate.looted = true
+    p0.def = shop
+    ticks(30)
+    Core.clearedSet(0, m, true)
+    p0.def = nil
+    CL.sync(0, CL.slots[0], p0, nowMs)
+    local job = CL.jobs[CL.jobN]
+    CL.scanSquare(job, sq)
+    check(job.l == 1, "B4-25 前提：掃到補貨前被拿過的箱子")
+    job.full, job.ri = true, job.rn -- 其他格都掃完了，下一個 tick 收工
+    fire("OnFillContainer", "pharmacy", "crate", crate)
+    crate.looted = false
+    fire("OnTickEvenPaused") -- 掃描每個 tick 都跑，比確認補貨的 CL.tick（每 10 個 tick）早
+    check(m.rh > 0 and m.l == 0 and CL.jobN == 0, "B4-25 掃到一半補貨：改標，舊的數字不寫回，人在外面不重掃")
+    -- 只有去過的（取消過已清空）補貨：不改標，但舊基準作廢，之後手動再標、走進去還是已清空
+    Core.clearedSet(0, m, true)
+    Core.clearedSet(0, m, false)
+    m.l, m.i, m.rh = 1, 0, 0
+    crate.looted, crate.explored = true, true
+    fill(crate, false)
+    check(CL.code(0, box) == 1 and m.l == 0, "B4-26 只有去過的：不改標，舊基準作廢")
+    Core.clearedSet(0, m, true)
+    p0.def = shop
+    ticks(30)
+    check(CL.code(0, box) == 2 and m.i > 0, "B4-26 之後手動再標，走進去還是已清空")
+    p0.def = nil
+    ticks(30)
+    -- 民宅的 B1 看的是「拿過」：搬走拿過的那個容器後 s=0、t=1
+    local home = building(2200, 2600, 8, 8)
+    local hc = container("crate", 5, false)
+    local hsq = square(2203, 2603, 0, home)
+    object(hsq, "IsoObject", { hc })
+    room(home, { hsq })
+    loadChunks(2200, 2600, 8, 8, true)
+    p0.def = home
+    ticks(30)
+    local hm = CL.slots[0].cur
+    p0.def = nil
+    ticks(30)
+    hm.t, hm.i, hc.looted, hc.explored = 1, 0, true, true
+    fire("OnFillContainer", "bedroom", "crate", hc)
+    hc.looted = false
+    ticks(10)
+    check(hm.home and hm.rh == 0 and hm.t == 0, "B4-27 只有去過的民宅：不改標，拿過的記號作廢")
+    Core.clearedSet(0, hm, true)
+    p0.def = home
+    ticks(30)
+    check(hm.ch > 0 and hm.i > 0, "B4-27 之後手動再標，走進去還是已清空")
+    p0.def = nil
+    ticks(30)
+    p0.def = nil
+    ticks(30)
+    Core.clearedSet(0, m, true)
+    shop.user = true
+    crate.looted = true
+    fill(crate, false)
+    check(CL.code(0, box) == 2, "B4-24 玩家自己蓋的建築不記")
+    shop.user = nil
+    p0.def = house
+    ticks(30)
 end
 
 -- M 手動標記、提示、圖標代碼 -------------------------------------------------------------------
@@ -824,6 +1083,64 @@ do
     check(s.cur == m and m.n == 10, "N1-1 走到另一個 def：同一筆，但容器數不被地下室的掃描蓋掉")
     open(downC)
     check(m.s == 2 and m.ch == 0, "N1-2 地下室的容器不算翻過，不會沒翻就自動清空")
+    -- 地上的出門掃描沒整棟載入：站在地下室時不排補掃
+    p0.def = up
+    ticks(33)
+    p0.def = down
+    CL.sync(0, s, p0, nowMs)
+    CL.jobs[CL.jobN].full = false
+    ticks(33)
+    check(s.cur == m and s.rescanAt == nil, "N1-5 地上沒掃完整，人在地下室：不排補掃")
+    -- 走到地下室時，地上的出門掃描還沒做完就補貨：不能改掃地下室當地上的基準
+    p0.def = up
+    ticks(33)
+    upC[1].looted = true
+    p0.def = down
+    CL.sync(0, s, p0, nowMs)
+    fire("OnFillContainer", "pharmacy", "crate", upC[1])
+    upC[1].looted = false
+    C.eachRestocked(CL.restocked)
+    ticks(33)
+    nowMs = nowMs + CL.RESCAN_MS
+    ticks(33)
+    check(m.rh > 0 and m.l == 0 and m.n == 10, "N1-3 站在地下室時不拿那一層補掃")
+    Core.clearedSet(0, m, true)
+    p0.def = up
+    ticks(33)
+    check(m.ch > 0 and m.rh == 0, "N1-4 手動再標、回到地上：還是已清空")
+end
+
+-- N1b 進門掃描還沒做完就收到刷新：容器從 1 個變 2 個，只翻一個不能拿舊的 1 個當分母自動清空 ------------------
+do
+    local d = building(3100, 3000, 8, 8)
+    poiDefs[d.id] = true
+    local a, b = container("crate", 3, false), container("fridge", 3, false)
+    object(square(3101, 3001, 0, d), "IsoObject", { a })
+    local sq2 = square(3102, 3001, 0, d)
+    room(d, { squares["3101,3001,0"], sq2 })
+    loadChunks(3100, 3000, 8, 8, true)
+    p0.def = d
+    ticks(33)
+    local s = CL.slots[0]
+    local m = s.cur
+    check(m.n == 1, "N1b-0 前提：上次 1 個容器")
+    m.s = 1 -- 翻過一部分的才會被伺服器刷新
+    p0.def = nil
+    ticks(33)
+    object(sq2, "IsoObject", { b })
+    p0.def = d
+    CL.sync(0, s, p0, nowMs)
+    check(CL.applyRefresh(0, { x = m.x, y = m.y, w = m.w, h = m.h, rs = (m.rs or 0) + 1, rh = hours }), "N1b-1 前提：收到刷新")
+    local first = CL.jobs[1]
+    first.full, first.ri = true, first.rn
+    CL.jobs, CL.jobN = {}, 0
+    CL.finish(first)
+    open({ a })
+    check(m.s == 1 and m.ch == 0, "N1b-2 重掃完之前不自動清空")
+    ticks(33)
+    check(m.n == 2 and m.ch == 0, "N1b-3 重掃後是 2 個，翻過 1 個不算清空")
+    open({ b })
+    check(m.ch > 0, "N1b-4 兩個都翻過才算")
 end
 
 -- N2 出門掃描時才達到自動門檻：已清空要上傳（多人） --------------------------------------------------------
@@ -959,7 +1276,7 @@ do
         m.rh, m.s, m.t, m.ch, m.cs, m.n, m.l, m.i, m.u = 0, 2, t or 0, 0, "-", n or 5, 5, 2, nil
         m.keys, m.kn = { a = true, b = true }, 2
         client = mp
-        CL.finish({ mark = m, slot = s, pn = 0, phase = "enter", full = true, n = n or 5, l = jl or 1, i = ji or 11,
+        CL.finish({ mark = m, g = m.g, slot = s, pn = 0, phase = "enter", full = true, n = n or 5, l = jl or 1, i = ji or 11,
             t = t or 0, seen = m.keys })
         client = true
         return m.rh > 0
