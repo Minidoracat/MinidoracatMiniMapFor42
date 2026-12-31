@@ -2410,6 +2410,12 @@ do
         both("南側弧線↔Sheriff St", 13047, 3400, 12940, 3331.5, function(r)
             assert(hasPoint(r, 13034, 3331.5) and hasPoint(r, 13043.5, 3344.5), "南側弧線↔Sheriff St：照走原弧線")
             assert(#innerPoints(r, 13026.5, 3327, 13033.5, 3331.4) == 0, "南側弧線↔Sheriff St：不拐上斜線")
+            for i = 1, #r.segWidth do -- 短接要和 Sheriff St 一樣寬 9：寫成 5 會改掉靠右量，這個方向變慢
+                local mx = (r.pts[i * 2 - 1] + r.pts[i * 2 + 1]) / 2
+                if mx > 13026 and mx < 13034 and r.pts[i * 2] == 3331.5 and r.pts[i * 2 + 2] == 3331.5 then
+                    assert(r.segWidth[i] == 9, "南側弧線↔Sheriff St：短接路寬 9")
+                end
+            end
             assert(math.abs(r.len - (23.5 + 32 + 3.5 + math.sqrt(9.5 ^ 2 + 13 ^ 2) + 94)) < 1e-3,
                 "南側弧線↔Sheriff St：長度與修補前相同，實得 " .. tostring(r.len))
         end)
