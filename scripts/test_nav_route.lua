@@ -1550,8 +1550,8 @@ do
     dofile(patchPath)
     local patch = MinidoracatMiniMapRoadPatches
     assert(patch and patch.auditSha256
-        == "3af06d1390409ee92a9709f2ae2121876ebefda7aaad83b600863c847f0f3b23",
-        "正式 RoadPatch：綁定 42.21 streets.xml（42.22.2 未改）、42.22.2 surfaces 的 dirt-edge v2 audit")
+        == "1b3799362ed08e2a8de45a675930a2399e41bbeb1ca05c9717a2b12894a9f589",
+        "正式 RoadPatch：綁定 42.23.0 streets.xml（非鐵路幾何與 42.21 相同）、42.22.2 surfaces 的 dirt-edge v2 audit")
     -- 42.21 官方只改 Oak St 東端與 Flaherty Road 中段；任一條仍是 42.20 幾何，
     -- 遊戲內 fingerprint 就不符、整包 fail closed 退回 raw 路網（0928 E2E 實測）。
     local oakSt = "11:21922:13270:21922:13468:21928:13482:21938:13494:21954:13502:23219:13502:23238:13510:23262:13535:23285:13546:24220:13546:24220:13792|w:16"
@@ -2394,6 +2394,39 @@ do
                 assert(deg ~= 1, ("離路掃描 1114b：修補框內不得有懸空節點 (%.1f,%.1f)"):format(x, y))
             end
         end
+        -- 1231 Yellow St／Sycamore Court Loop／Sheriff St 的 Z 字路口（卡 #897）：分隔島的樹在 y=3331.6、x≤13019.6，
+        -- 舊線 (13034,3328)→(13034,3331.5) 直角轉進分隔島；北、東兩側改走斜線到 (13026,3331.5)，南側弧線不變。
+        for _, c in ipairs({ { "Yellow St↔Sheriff St", 13046.5, 3195 }, { "東側 Sheriff St↔Sheriff St", 13100, 3331.5 } }) do
+            both(c[1], c[2], c[3], 12940, 3331.5, function(r)
+                onBand(c[1], r, { { "x", 13032.5, 3328, 3329 }, { "x", 13029, 3330, 3331 } }, { { 13034, 3331.5 }, { 13031, 3331.5 } })
+                assert(hasPoint(r, 13034, 3328) and hasPoint(r, 13026, 3331.5), c[1] .. "：走斜線兩端")
+                for i = 1, #r.segWidth do
+                    local mx = (r.pts[i * 2 - 1] + r.pts[i * 2 + 1]) / 2
+                    if mx > 13026 and mx < 13034 then assert(r.segWidth[i] == 5, c[1] .. "：斜線路寬 5") end
+                end
+            end)
+        end
+        -- 南側弧線不可被斜線吸走：點只多共線的 13031／13026，長度、弧線與修補前相同。
+        both("南側弧線↔Sheriff St", 13047, 3400, 12940, 3331.5, function(r)
+            assert(hasPoint(r, 13034, 3331.5) and hasPoint(r, 13043.5, 3344.5), "南側弧線↔Sheriff St：照走原弧線")
+            assert(#innerPoints(r, 13026.5, 3327, 13033.5, 3331.4) == 0, "南側弧線↔Sheriff St：不拐上斜線")
+            assert(math.abs(r.len - (23.5 + 32 + 3.5 + math.sqrt(9.5 ^ 2 + 13 ^ 2) + 94)) < 1e-3,
+                "南側弧線↔Sheriff St：長度與修補前相同，實得 " .. tostring(r.len))
+        end)
+        both("Yellow St↔南側", 13046.5, 3195, 13047, 3400, function(r)
+            assert(hasPoint(r, 13034, 3328) and hasPoint(r, 13034, 3331.5) and hasPoint(r, 13043.5, 3344.5),
+                "Yellow St↔南側：照走原本的短臂與弧線")
+        end)
+        for node = 1, g.nodeCount do
+            local x, y = g.nx[node], g.ny[node]
+            if x > 13020 and x < 13060 and y > 3318 and y < 3346 then
+                local deg, e = 0, g.adjHead[node]
+                while e ~= 0 do deg, e = deg + 1, g.adjNext[e] end
+                assert(deg ~= 1, ("Sheriff St Z 字路口：修補框內不得有懸空節點 (%.1f,%.1f)"):format(x, y))
+            end
+        end
+        kept("Sheriff St", findStreet(2, 12940, 3331.5), {}, 1)
+        kept("Sycamore Court Loop", findStreet(9, 13034, 3336), {}, 8)
         -- R3 Mayo St／Leitrim St 西端是死巷：x12308 有整排籬笆，舊版西端 T 吸附到 3rd St、接線穿籬笆。
         -- 籬笆帶 x12305–12309、y1815–1868 不得有任何圖邊橫越；3rd St 與兩街之間只能繞東端。
         for node = 1, g.nodeCount do
