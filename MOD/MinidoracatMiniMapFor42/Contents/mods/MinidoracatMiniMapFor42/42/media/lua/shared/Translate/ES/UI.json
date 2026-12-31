@@ -40,6 +40,8 @@
     "UI_MinidoracatMiniMap_AdornMode_Always": "Siempre visible",
     "UI_MinidoracatMiniMap_MapImagery": "Mapa basado en imágenes",
     "UI_MinidoracatMiniMap_MapImagery_tooltip": "Superpone al mapa imágenes renderizadas a partir del aspecto real del juego (la parte visual principal de este MOD). Desactívalo para volver al estilo vectorial original tanto en el minimapa como en el mapa del mundo; los iconos, los puntos de recursos, los puntos de zombis y todas las demás funciones siguen funcionando.",
+    "UI_MinidoracatMiniMap_RevealMap": "Mostrar todo el mapa (un jugador)",
+    "UI_MinidoracatMiniMap_RevealMap_note": "Sin niebla en el minimapa ni en el mapa del mundo: los lugares visitados y los no visitados se ven igual. Al desactivarlo, vuelve la niebla y lo que ya has explorado sigue igual. Solo afecta a esta partida guardada.",
     "UI_MinidoracatMiniMap_WMLayers": "Capas del mapa",
     "UI_MinidoracatMiniMap_WMPanelBtn": "MiniMap: mapa basado en imágenes e interruptores de capas del mapa del mundo",
     "UI_MinidoracatMiniMap_WMRoadBtn": "Carreteras personalizadas: dibuja una carretera o grábala mientras conduces; la navegación las usa",

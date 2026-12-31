@@ -46,7 +46,8 @@ local Policy = Core.policy
 --           livestock?（牲畜模式 4 停用）, offMode?（Core 上的沙盒模式函式名，回 1＝伺服器關閉、停用）,
 --           shAll?（兩個安全屋模式都 1 才停用）,
 --           minimapOnly?（資源點房間資料版停用）, reason?（gate／offMode 關掉時列下寫的原因鍵，預設 ServerDisabled）,
---           rebuild?, tooltip? }
+--           rebuild?, tooltip?, spOnly?（多人不列）, note?（列下固定一段說明的翻譯鍵）,
+--           get?／set?（值不在 ModOptions，自己讀寫） }
 --   combo：{ id, label, default, items, mpOnly?, rebuild?, tooltip?, poiLock?（伺服器鎖定資源版本時停用、顯示 default） }
 --   slider：{ id, label, default, min, max, step, fmt, zeroLabel?, capBy?（伺服器上限＝沙盒選項名）, tooltip? }
 --   分類圖示：icon＝框架圖示鍵，或 iconTex＝本 MOD 的貼圖路徑（建導覽時 getTexture，原色不染）
@@ -76,6 +77,9 @@ local SEC_BASE = { id = "base", label = "UI_MinidoracatMiniMap_SecBase", icon = 
     ticks = {
         -- 圖片化地圖總開關：經 settingsApply → modOptions:apply 觸發雙表面重建/卸載
         { id = "MapImagery", label = "UI_MinidoracatMiniMap_MapImagery", default = true },
+        -- 單人專用、每個存檔分開記（主檔 Core.revealOn／revealSet），所以 ESC 選項頁沒有這一項
+        { id = "RevealMap", label = "UI_MinidoracatMiniMap_RevealMap", default = false, spOnly = true,
+            note = "UI_MinidoracatMiniMap_RevealMap_note", get = Core.revealOn, set = Core.revealSet },
         -- 地名開啟會連動強制 Symbols（applyToggleOptions 的耦合）：重建讓引擎勾選跟上
         { id = "PlaceNames", label = "UI_MinidoracatMiniMap_PlaceNames", default = true, rebuild = true },
         { id = "StreetNames", label = "UI_MinidoracatMiniMap_StreetNames", default = true },
@@ -577,6 +581,7 @@ local function studioApply()
 end
 
 local function settingsApply(entry, value)
+    if entry.set then return entry.set(value) end
     if not modOptions then return end
     local opt = modOptions:getOption(entry.id)
     if not opt then return end
@@ -858,7 +863,9 @@ local function studioResetList(list)
     if not list then return false end
     for i = 1, #list do
         local entry = list[i]
-        if not entry.engine and entry.id and entry.default ~= nil then
+        if entry.set then
+            if entry.get() ~= entry.default then entry.set(entry.default) end
+        elseif not entry.engine and entry.id and entry.default ~= nil then
             if studioResetId(entry.id, entry.default) then changed = true end
         end
     end
@@ -1036,7 +1043,7 @@ local function studioIndexEntries(index, sec, list, kind, mode)
     if not list then return end
     for i = 1, #list do
         local e = list[i]
-        if not (e.mpOnly and not isClient()) then
+        if not (e.mpOnly and not isClient()) and not (e.spOnly and isClient()) then
             studioIndexAdd(index, sec, e.label, kind, kind == "boolean" and (e.engine and "engine" or mode) or nil,
                 e, e.id)
         end
@@ -1109,6 +1116,7 @@ local function studioBoolValue(hit, pn)
     if hit.mode == "addon" then
         return addonRead(hit.entry.get, hit.entry.default == true) == true
     end
+    if hit.entry.get then return hit.entry.get() end
     return getBoolOption(hit.entry.id, hit.entry.default == true)
 end
 
@@ -1735,9 +1743,10 @@ local function addTicks(ctx, sec, list)
     if not list then return end
     for i = 1, #list do
         local entry = list[i]
-        if not (entry.mpOnly and not isClient()) then
+        if not (entry.mpOnly and not isClient()) and not (entry.spOnly and isClient()) then
             local checked
             if entry.engine then checked = unifiedEngineGet(entry.id, ctx.pn)
+            elseif entry.get then checked = entry.get()
             else checked = getBoolOption(entry.id, entry.default) end
             local box = addCheckbox(ctx, getTextOrNull(entry.label) or entry.id, checked, onModTick,
                 tooltipFor(entry))
@@ -1745,6 +1754,7 @@ local function addTicks(ctx, sec, list)
             local why = MapRows.disabledKey(entry, ctx.pn, sec)
             box:setEnabled(why == nil)
             MapRows.reason(ctx, why)
+            if entry.note then addNote(ctx, getText(entry.note), nil, nil) end
         end
     end
 end

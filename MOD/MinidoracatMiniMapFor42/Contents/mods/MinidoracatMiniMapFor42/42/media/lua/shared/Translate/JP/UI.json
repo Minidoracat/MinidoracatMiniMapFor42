@@ -40,6 +40,8 @@
     "UI_MinidoracatMiniMap_AdornMode_Always": "常に表示",
     "UI_MinidoracatMiniMap_MapImagery": "画像マップ",
     "UI_MinidoracatMiniMap_MapImagery_tooltip": "実際のゲーム画面からレンダリングした地図画像を重ねます（本 MOD のコア機能）。オフにするとミニマップとワールドマップはバニラのベクター表示に戻ります；アイコン・資源ポイント・ゾンビドットなど他の機能はすべてそのまま動作します。",
+    "UI_MinidoracatMiniMap_RevealMap": "マップ全体を表示（シングルプレイ）",
+    "UI_MinidoracatMiniMap_RevealMap_note": "ミニマップとワールドマップの霧をなくし、訪れた場所もまだの場所も同じ明るさで表示します。オフにすると霧が戻り、これまでの探索記録もそのままです。このセーブだけに適用されます。",
     "UI_MinidoracatMiniMap_WMLayers": "マップレイヤー",
     "UI_MinidoracatMiniMap_WMPanelBtn": "MiniMap：ワールドマップの画像マップとレイヤーの切り替え",
     "UI_MinidoracatMiniMap_WMRoadBtn": "カスタム道路：道路を描くか運転しながら記録すると、ナビが使います",

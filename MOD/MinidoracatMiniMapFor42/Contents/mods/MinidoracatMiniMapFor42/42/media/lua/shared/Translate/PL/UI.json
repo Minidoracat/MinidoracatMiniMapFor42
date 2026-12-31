@@ -40,6 +40,8 @@
     "UI_MinidoracatMiniMap_AdornMode_Always": "Zawsze widoczny",
     "UI_MinidoracatMiniMap_MapImagery": "Mapa z obrazów",
     "UI_MinidoracatMiniMap_MapImagery_tooltip": "Nakłada na mapę obrazy wyrenderowane z rzeczywistego wyglądu gry (główna funkcja wizualna tego MOD-a). Wyłącz, aby wrócić do wektorowego stylu z gry na minimapie i mapie świata; ikony, punkty zasobów, kropki zombie i wszystkie inne funkcje działają dalej.",
+    "UI_MinidoracatMiniMap_RevealMap": "Pokaż całą mapę (tryb jednoosobowy)",
+    "UI_MinidoracatMiniMap_RevealMap_note": "Bez mgły na minimapie i mapie świata: odwiedzone i nieodwiedzone miejsca wyglądają tak samo. Po wyłączeniu mgła wraca, a zbadane obszary pozostają bez zmian. Dotyczy tylko tego zapisu.",
     "UI_MinidoracatMiniMap_WMLayers": "Warstwy mapy",
     "UI_MinidoracatMiniMap_WMPanelBtn": "MiniMap: obrazy map i przełączniki warstw na mapie świata",
     "UI_MinidoracatMiniMap_WMRoadBtn": "Własne drogi: narysuj drogę albo nagraj ją podczas jazdy; nawigacja z nich korzysta",

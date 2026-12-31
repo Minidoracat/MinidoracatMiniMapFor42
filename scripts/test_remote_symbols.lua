@@ -1438,7 +1438,7 @@ local modOptions = { getOption = function(_, id) return { setValue = function(_,
 local PZAPI = { ModOptions = { save = function() saves = saves + 1 end } }
 local function log() end
 local function applyMiniMapPyramids() end
-local Core = {}
+local Core = { revealOn = function() return false end }
 local function surface()
     local s = { values = {} }
     s.mapAPI = { setBoolean = function(_, n, v) s.values[n] = v end, getBoolean = function(_, n) return s.values[n] end }

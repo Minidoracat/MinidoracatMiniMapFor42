@@ -40,6 +40,8 @@
     "UI_MinidoracatMiniMap_AdornMode_Always": "永遠顯示",
     "UI_MinidoracatMiniMap_MapImagery": "圖片化地圖",
     "UI_MinidoracatMiniMap_MapImagery_tooltip": "以實際遊戲畫面渲染的地圖圖片疊加原版地圖（本 MOD 核心視覺）。關閉後小地圖與世界地圖回到原版向量樣式；圖標、資源點、殭屍點位等其他功能全部照常運作。",
+    "UI_MinidoracatMiniMap_RevealMap": "顯示整張地圖（單人）",
+    "UI_MinidoracatMiniMap_RevealMap_note": "小地圖和世界地圖都不蓋迷霧，去過和沒去過的地方一樣亮；關掉就恢復原本的探索紀錄。只對這個存檔有效。",
     "UI_MinidoracatMiniMap_WMLayers": "地圖圖層",
     "UI_MinidoracatMiniMap_WMPanelBtn": "MiniMap：世界地圖的圖片化地圖與圖層開關",
     "UI_MinidoracatMiniMap_WMRoadBtn": "自訂道路：畫路或開車錄路，導航會走這些路",

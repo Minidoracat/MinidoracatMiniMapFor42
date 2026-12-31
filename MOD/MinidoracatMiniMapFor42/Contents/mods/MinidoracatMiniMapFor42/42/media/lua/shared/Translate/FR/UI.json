@@ -40,6 +40,8 @@
     "UI_MinidoracatMiniMap_AdornMode_Always": "Toujours visible",
     "UI_MinidoracatMiniMap_MapImagery": "Carte en images",
     "UI_MinidoracatMiniMap_MapImagery_tooltip": "Superpose à la carte une imagerie rendue à partir de l'apparence réelle du jeu (l'élément visuel central de ce MOD). Désactivez-la pour revenir au style vectoriel d'origine sur la mini-carte et la carte du monde ; les icônes, points de ressources, points de zombies et toutes les autres fonctions continuent de marcher.",
+    "UI_MinidoracatMiniMap_RevealMap": "Afficher toute la carte (solo)",
+    "UI_MinidoracatMiniMap_RevealMap_note": "Pas de brouillard sur la mini-carte ni sur la carte du monde : les lieux visités et non visités ont le même aspect. Désactivez l'option et le brouillard revient, vos zones explorées restent inchangées. Uniquement pour cette sauvegarde.",
     "UI_MinidoracatMiniMap_WMLayers": "Calques de la carte",
     "UI_MinidoracatMiniMap_WMPanelBtn": "MiniMap : images de la carte et calques à afficher/masquer sur la carte du monde",
     "UI_MinidoracatMiniMap_WMRoadBtn": "Routes personnalisées : tracez une route ou enregistrez-la en roulant ; la navigation les utilise",

@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### 新增
+
+- **單人可以顯示整張地圖**：地圖顯示設定的「底圖與文字」多了「顯示整張地圖（單人）」，預設關閉。打開後小地圖和世界地圖都不蓋迷霧，玩到一半的存檔和挑戰模式也能用（[#4](https://github.com/Minidoracat/MinidoracatMiniMapFor42/issues/4)）。
+  - 只改畫面，不改探索紀錄：關掉就恢復原本的迷霧。打開時看不出哪裡去過，走過的地方照樣會記。
+  - 每個存檔分開記，換一個存檔要另外打開。
+  - 多人遊戲和自己開房的主機沒有這個選項，照伺服器的設定。
+  > 技術要點：打開時把兩張地圖的 `HideUnvisited` 設為 false，不寫 known／visited；值存在該存檔的 `global_mod_data.bin`（ModData `MinidoracatMiniMap.revealMap`），`isClient()` 為真時不讀也不寫。
+
 ### 修正
 
 - **安瑞斯鎮的街名不再顯示成代號**：搜尋、導航和新加的行程站點，現在都寫正常的街名，不用另外設定。地圖作者 2026-12-28 更新後，用英文等語言玩，或沒裝 MOD Maps 地圖包時，會看到「MapLabel_Street_Anruisi St」這種字。

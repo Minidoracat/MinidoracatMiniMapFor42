@@ -40,6 +40,8 @@
     "UI_MinidoracatMiniMap_AdornMode_Always": "항상 표시",
     "UI_MinidoracatMiniMap_MapImagery": "이미지 지도",
     "UI_MinidoracatMiniMap_MapImagery_tooltip": "실제 게임 화면을 바탕으로 렌더링한 이미지를 지도에 겹칩니다(이 MOD의 핵심 시각 요소). 끄면 미니맵과 세계 지도 모두 바닐라 벡터 스타일로 돌아가며, 아이콘, 자원 위치, 좀비 점 등 다른 기능은 모두 그대로 작동합니다.",
+    "UI_MinidoracatMiniMap_RevealMap": "지도 전체 표시(싱글플레이)",
+    "UI_MinidoracatMiniMap_RevealMap_note": "미니맵과 세계 지도의 안개를 없애 가 본 곳과 가 보지 않은 곳이 똑같이 밝게 보입니다. 끄면 안개가 돌아오고 기존 탐험 기록은 그대로입니다. 이 저장 파일에만 적용됩니다.",
     "UI_MinidoracatMiniMap_WMLayers": "지도 레이어",
     "UI_MinidoracatMiniMap_WMPanelBtn": "MiniMap: 세계 지도의 이미지 지도와 레이어 켜기/끄기",
     "UI_MinidoracatMiniMap_WMRoadBtn": "사용자 도로: 길을 그리거나 운전하며 기록하면 내비게이션이 사용합니다",

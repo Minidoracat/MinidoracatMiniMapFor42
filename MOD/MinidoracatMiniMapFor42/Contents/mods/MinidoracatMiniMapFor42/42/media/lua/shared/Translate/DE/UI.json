@@ -40,6 +40,8 @@
     "UI_MinidoracatMiniMap_AdornMode_Always": "Immer sichtbar",
     "UI_MinidoracatMiniMap_MapImagery": "Bildbasierte Karte",
     "UI_MinidoracatMiniMap_MapImagery_tooltip": "Legt Bilder über die Karte, die aus dem echten Spiel-Look gerendert wurden (der Kern-Look dieser MOD). Ausgeschaltet nutzen Minimap und Weltkarte wieder den originalen Vektorstil; Icons, Ressourcenpunkte, Zombiepunkte und alle anderen Funktionen arbeiten weiter.",
+    "UI_MinidoracatMiniMap_RevealMap": "Ganze Karte anzeigen (Einzelspieler)",
+    "UI_MinidoracatMiniMap_RevealMap_note": "Kein Nebel auf Minimap und Weltkarte: Besuchte und unbesuchte Orte sehen gleich aus. Beim Ausschalten kehrt der Nebel zurück, deine erkundeten Bereiche bleiben unverändert. Gilt nur für diesen Spielstand.",
     "UI_MinidoracatMiniMap_WMLayers": "Kartenebenen",
     "UI_MinidoracatMiniMap_WMPanelBtn": "MiniMap: Kartenbilder und Ebenen-Schalter für die Weltkarte",
     "UI_MinidoracatMiniMap_WMRoadBtn": "Eigene Straßen: Straße zeichnen oder beim Fahren aufzeichnen; die Navigation nutzt sie",

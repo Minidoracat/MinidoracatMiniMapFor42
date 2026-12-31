@@ -40,6 +40,8 @@
     "UI_MinidoracatMiniMap_AdornMode_Always": "Sempre visível",
     "UI_MinidoracatMiniMap_MapImagery": "Mapa por imagem",
     "UI_MinidoracatMiniMap_MapImagery_tooltip": "Sobrepõe ao mapa imagens renderizadas a partir da aparência real do jogo (o visual principal deste MOD). Desligue para voltar ao estilo vetorial original no minimapa e no mapa do mundo; ícones, pontos de recurso, pontos de zumbis e todos os outros recursos continuam funcionando.",
+    "UI_MinidoracatMiniMap_RevealMap": "Mostrar o mapa inteiro (um jogador)",
+    "UI_MinidoracatMiniMap_RevealMap_note": "Sem névoa no minimapa e no mapa do mundo: lugares visitados e não visitados ficam iguais. Ao desligar, a névoa volta e o que você já explorou continua igual. Vale só para este save.",
     "UI_MinidoracatMiniMap_WMLayers": "Camadas do mapa",
     "UI_MinidoracatMiniMap_WMPanelBtn": "MiniMap: mapa por imagem e chaves das camadas do mapa do mundo",
     "UI_MinidoracatMiniMap_WMRoadBtn": "Estradas personalizadas: desenhe uma estrada ou grave-a dirigindo; a navegação as usa",

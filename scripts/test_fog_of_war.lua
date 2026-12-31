@@ -1,5 +1,6 @@
 -- 迷霧回歸：執行主檔切片；known/visited 仿 WorldMapVisited 的 2-bit 狀態。
 -- 防原始停霧、晚到局部快照、ANY-of 誤判、重連與停用後繼續揭露。
+-- 唯一可以關迷霧的是玩家自己打開的「顯示整張地圖（單人）」：只改畫面、關掉恢復、每個存檔分開、多人無效。
 -- 真 Java 的範圍／inflate／Kahlua bridge 另以隔離 JVM 冒煙，不把本模型當引擎實測。
 local path = arg[1] or "MOD/MinidoracatMiniMapFor42/Contents/mods/MinidoracatMiniMapFor42/42/media/lua/client/MinidoracatMiniMap.lua"
 local f = assert(io.open(path, "rb"))
@@ -83,6 +84,19 @@ local WorldMapVisited = { getInstance = function()
     return visited
 end }
 local ISWorldMap = { initDataAndStyle = function(self) self.hideUnvisitedAreas = true end }
+function ISWorldMap:setHideUnvisitedAreas(hide) -- 原版 ISWorldMap.lua:1122-1125
+    self.hideUnvisitedAreas = hide
+    self.mapAPI:setBoolean("HideUnvisited", hide)
+end
+local ISWorldMap_instance
+local Core = {}
+local save = {} -- 目前存檔的 global_mod_data（標籤 → 表）；換存檔＝換一張
+local ModData = {
+    get = function(tag) return save[tag] end,
+    getOrCreate = function(tag) save[tag] = save[tag] or {}; return save[tag] end,
+}
+local miniMaps = {}
+local function getPlayerMiniMap(pn) return miniMaps[pn] end
 local function applyMiniMapPyramids() end
 ]=]
 local suffix = [=[
@@ -96,8 +110,9 @@ local function newWorldMap()
     local map = setmetatable({}, { __index = ISWorldMap })
     -- 原版 createChildren 先建好 mapAPI（ISWorldMap.lua:268），initDataAndStyle 才在 ShowWorldMap 跑
     map.mapAPI = { setBoolean = function(_, name, value) map[name] = value end }
+    ISWorldMap_instance = map -- 原版 ShowWorldMap 先存單例、再 initDataAndStyle、再套用（:1506-1515）
     map:initDataAndStyle()
-    map.HideUnvisited = map.hideUnvisitedAreas -- 原版 ShowWorldMap 的套用。
+    map:setHideUnvisitedAreas(map.hideUnvisitedAreas)
     return map
 end
 return {
@@ -119,13 +134,21 @@ return {
     moveBounds = function() minCX = -3; minCY = 2; maxCX = -1; maxCY = 6; resetCells() end,
     mini = newMiniMap, world = newWorldMap,
     apply = applyToggleOptions,
+    Core = Core,
+    seat = function(pn) -- 座位 pn 的小地圖（建好並登記，同 ISMiniMap.InitPlayer）
+        local map = newMiniMap()
+        miniMaps[pn] = { inner = { mapAPI = map } }
+        return map
+    end,
+    -- 離開到主選單再進存檔：Lua 重載，地圖元件全部重來，只有存檔自己的 ModData 留下
+    enter = function(data) save = data; miniMaps = {}; ISWorldMap_instance = nil end,
     fog = function(map, i)
         if not map.HideUnvisited or cells[i] % 2 == 1 then return "clear" end
         return cells[i] >= 2 and "thin" or "opaque"
     end,
 }
 ]=]
-local env = assert(compile(prefix .. section("map%-toggles") .. "\n" .. section("worldmap%-init")
+local env = assert(compile(prefix .. section("reveal%-map") .. "\n" .. section("map%-toggles") .. "\n" .. section("worldmap%-init")
     .. "\n" .. section("map%-known") .. "\n" .. suffix, "fog-of-war"))()
 local function allKnown()
     for i = 1, env.count() do
@@ -152,6 +175,64 @@ for _, mp in ipairs({ false, true }) do
         mini.HideUnvisited = false; env.apply(mini)
         assert(env.fog(mini, 1) == "clear", "must not override an intentional debug setting")
     end
+end
+
+-- 「顯示整張地圖（單人）」：打開＝所有座位的小地圖與世界地圖都不蓋霧，known／visited 一格都不變；關掉＝恢復原樣
+local function cellsNow()
+    local out = {}
+    for i = 1, env.count() do out[i] = env.raw(i) end
+    return table.concat(out)
+end
+for _, known in ipairs({ false, true }) do
+    env.setup(false, known); env.clear(); env.enter({})
+    if known then env.loadKnown() end
+    local fogged = known and "thin" or "opaque"
+    local p1, p2, world = env.seat(0), env.seat(1), env.world()
+    local before, dirty = cellsNow(), env.dirty()
+    local function all(state, label)
+        for name, map in pairs({ p1 = p1, p2 = p2, world = world }) do
+            assert(env.fog(map, 1) == state, label .. ": unvisited area on " .. name)
+            assert(env.fog(map, 2) == "clear", label .. ": visited area on " .. name)
+        end
+    end
+    assert(env.Core.revealOn() == false, "reveal must default to off")
+    all(fogged, "default")
+    env.Core.revealSet(true)
+    assert(env.Core.revealOn() == true, "reveal value was not stored")
+    all("clear", "reveal on")
+    -- 開著時重建小地圖、重套設定、重建世界地圖，效果都還在
+    p1, world = env.seat(0), env.world()
+    env.apply(p2)
+    all("clear", "reveal on after rebuild")
+    env.Core.revealSet(false)
+    assert(env.Core.revealOn() == false, "reveal value was not cleared")
+    all(fogged, "reveal off again")
+    p1, world = env.seat(0), env.world()
+    all(fogged, "reveal off after rebuild")
+    assert(cellsNow() == before and env.dirty() == dirty, "reveal must never write the exploration record")
+end
+
+-- 每個存檔分開：甲打開不影響乙，回到甲仍是打開
+do
+    env.setup(false, false); env.clear()
+    local a, b = {}, {}
+    env.enter(a); env.seat(0); env.Core.revealSet(true)
+    env.enter(b)
+    assert(env.fog(env.seat(0), 1) == "opaque" and env.fog(env.world(), 1) == "opaque", "reveal leaked into another save")
+    env.enter(a)
+    assert(env.fog(env.seat(0), 1) == "clear" and env.fog(env.world(), 1) == "clear", "reveal was not remembered by its save")
+
+    -- 多人（自己開房的主機也是客戶端）：存檔裡的值是開也不生效，呼叫也不寫
+    env.setup(true, false); env.enter({ MinidoracatMiniMap = { revealMap = true } })
+    local mini, world = env.seat(0), env.world()
+    assert(env.Core.revealOn() == false, "stored value must not count in multiplayer")
+    assert(env.fog(mini, 1) == "opaque" and env.fog(world, 1) == "opaque", "stored value removed the fog in multiplayer")
+    local data = {}
+    env.enter(data); mini, world = env.seat(0), env.world()
+    env.Core.revealSet(true)
+    assert(env.fog(mini, 1) == "opaque" and env.fog(world, 1) == "opaque" and next(data) == nil,
+        "reveal must do nothing in multiplayer")
+    env.enter({})
 end
 
 env.setup(true, true); env.clear(); env.events.OnGameStart.fire(); allKnown()
@@ -185,4 +266,4 @@ end
 env.clear(); env.fail(true); env.events.OnGameStart.fire(); tick()
 assert(#env.messages == 1 and env.messages[1]:find("injected visited failure", 1, true), "missing error cause or log flood")
 env.fail(false); tick(); allKnown()
-print("test_fog_of_war: OK (fog states, late snapshots, bounded repair, lifecycle, error recovery)")
+print("test_fog_of_war: OK (fog states, single-player reveal, late snapshots, bounded repair, lifecycle, error recovery)")

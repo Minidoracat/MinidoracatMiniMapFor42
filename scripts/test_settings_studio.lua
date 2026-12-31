@@ -311,7 +311,7 @@ end
 -- ── G 分類內容：世界地圖勾選搬進三類、ZombieIntensity 在殭屍、距離在各類、引擎勾選在底圖 ──
 do
     local expect = {
-        base = { "MapImagery", "PlaceNames", "StreetNames", "TextAnnotations", "ChunkGrid", "ChunkGridLabels",
+        base = { "MapImagery", "RevealMap", "PlaceNames", "StreetNames", "TextAnnotations", "ChunkGrid", "ChunkGridLabels",
             "Isometric", "Symbols", "MapTextScale" },
         places = { "Players", "Places", "NavRoute", "KeepFinishedTrip", "GameContextMenu", "MarkerIconSize",
             "NewSymbolScale", "NewNoteScale" },
@@ -366,6 +366,42 @@ do
     env.byKey("PlaceNames"):forceClick()
     env.frame()
     check(env.byKey("Symbols") ~= before and env.byKey("Symbols").checked == true, "G6 PlaceNames rebuilds the engine ticks")
+end
+
+-- ── G7 顯示整張地圖（單人）：值走 Core.revealOn／revealSet（存檔），不寫 ModOptions；重設會關；多人不列 ──
+do
+    s.selectSection("base")
+    local box = env.byKey("RevealMap")
+    check(box and box.checked == false and box._enabled == true, "G7 reveal tick is listed in single player, off by default")
+    check(box and box.y > env.byKey("MapImagery").y and box.y < env.byKey("PlaceNames").y, "G7 it sits right below image-based map")
+    check(textShown(env, T("UI_MinidoracatMiniMap_RevealMap_note")), "G7 the note under it says what it does")
+    local applies, saves = env.applies, env.saves
+    box:forceClick()
+    check(env.reveal == true and env.values.RevealMap == nil, "G7 tick writes the save, not ModOptions")
+    check(env.applies == applies and env.saves == saves, "G7 nothing is applied or saved to ModOptions")
+    s.rebuild()
+    check(env.byKey("RevealMap").checked == true, "G7 tick reads the stored value back")
+    local function reset()
+        local btn = findControl(env, function(el) return el._sec and el.title == T("UI_MinidoracatMiniMap_StudioResetCategory") end)
+        btn.onclick(btn.target, btn)
+    end
+    reset()
+    checkEq(env.reveal, false, "G7 category reset turns it off")
+    local sets = env.revealSets
+    reset()
+    checkEq(env.revealSets, sets, "G7 reset leaves an untouched save alone")
+    -- 搜尋結果也讀寫同一個值
+    env.reveal = true
+    s.search._entry:setText(T("UI_MinidoracatMiniMap_RevealMap"))
+    s.search:prerender()
+    env.frame()
+    local hit = findControl(env, function(el) return el._hit and el._hit.entry and el._hit.entry.id == "RevealMap" end)
+    check(hit and hit.checked == true, "G7 search result mirrors the stored value")
+    hit:forceClick()
+    checkEq(env.reveal, false, "G7 search result writes the stored value")
+    s.search._entry:setText("")
+    s.search:prerender()
+    env.frame()
 end
 
 -- ── H 篩選 chip：POI 類別、物種 CSV、全選／全不選 ───────────────────────────────
@@ -1117,6 +1153,18 @@ do
     checkEq(table.concat(st.sections, ","), "base,places,remote,roads,sketch,poicat,tint,parking,pumps,zombie,animals,vehicles,safehouse,window,clean,perf",
         "S1 multiplayer lists the category right after players and navigation")
     check(navRow(st.nav, "remote").switch ~= nil, "S2 nav shows the master switch")
+    -- 顯示整張地圖只給單人：多人（存檔值是開也一樣）設定裡沒有、搜尋也找不到
+    e.reveal = true
+    st.selectSection("base")
+    check(e.byKey("MapImagery") ~= nil and e.byKey("RevealMap") == nil
+        and not textShown(e, T("UI_MinidoracatMiniMap_RevealMap_note")), "S1 reveal tick is not listed in multiplayer")
+    st.search._entry:setText(T("UI_MinidoracatMiniMap_RevealMap"))
+    st.search:prerender()
+    e.frame()
+    check(textShown(e, T("UI_MinidoracatMiniMap_StudioNoResults")), "S1 search does not find it in multiplayer")
+    st.search._entry:setText("")
+    st.search:prerender()
+    e.frame()
     st.selectSection("places")
     check(e.byKey("FloorMarkStyle") ~= nil, "S1 multiplayer shows the floor style dropdown")
     -- 伺服器沙盒 AllowFloorMarks 預設開：勾選與樣式下拉都能用；伺服器關掉時兩個都停用

@@ -40,6 +40,8 @@
     "UI_MinidoracatMiniMap_AdornMode_Always": "Her zaman görünür",
     "UI_MinidoracatMiniMap_MapImagery": "Görsel tabanlı harita",
     "UI_MinidoracatMiniMap_MapImagery_tooltip": "Haritanın üstüne oyun içindeki gerçek görünümden oluşturulmuş görseller bindirir (bu MOD'un temel görseli). Kapatırsanız hem mini haritada hem dünya haritasında orijinal vektör stiline dönülür; simgeler, kaynak noktaları, zombi noktaları ve diğer tüm özellikler çalışmaya devam eder.",
+    "UI_MinidoracatMiniMap_RevealMap": "Haritanın tamamını göster (tek oyunculu)",
+    "UI_MinidoracatMiniMap_RevealMap_note": "Mini haritada ve dünya haritasında sis olmaz: gittiğiniz ve gitmediğiniz yerler aynı görünür. Kapatınca sis geri gelir, keşfettiğiniz alanlar değişmez. Yalnızca bu kayıt için geçerlidir.",
     "UI_MinidoracatMiniMap_WMLayers": "Harita katmanları",
     "UI_MinidoracatMiniMap_WMPanelBtn": "MiniMap: dünya haritası için harita görselleri ve katman anahtarları",
     "UI_MinidoracatMiniMap_WMRoadBtn": "Özel yollar: bir yol çizin ya da sürerken kaydedin; navigasyon bunları kullanır",

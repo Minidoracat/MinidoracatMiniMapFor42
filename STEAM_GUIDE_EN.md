@@ -27,6 +27,7 @@ https://steamcommunity.com/sharedfiles/filedetails/?id=3763913359
 [list]
 [*] [b]Both maps[/b]: the world map and the corner mini-map both use the full-color images, with tiered zoom levels.
 [*] [b]Vanilla map[/b]: the "Image-based map" master toggle restores the vanilla vector map; icons and everything else keep working.
+[*] [b]Show the whole map (single player)[/b]: turn it on under "Base map & text" in the settings and neither map has fog, challenges included. Off by default and remembered per save. It only changes the display: turn it off and your explored areas show as before. Multiplayer follows the server's setting and doesn't list this option.
 [*] [b]Mod maps[/b]: the optional MOD Maps pack adds rendered imagery and outlines for supported mod maps, even ones that ship no imagery of their own.
 [*] [b]Not live[/b]: player building, demolition and tree cutting don't show on the images; only zombie, animal and vehicle icons update.
 [/list]

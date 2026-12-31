@@ -1040,6 +1040,25 @@ local function isAdornAlways()
 end
 
 
+-- 「顯示整張地圖（單人）」：玩家自己打開時才關原版 HideUnvisited。只改畫面，known／visited 一格都不寫，
+-- 關掉就恢復。值跟著存檔走（ModData → 該存檔的 global_mod_data.bin，GlobalModData.java:258-276），
+-- 不放 ModOptions（全部存檔共用一份）。多人與自己開房的主機 isClient() 都是真：不讀值也不動地圖
+-- test:reveal-map:start
+function Core.revealOn()
+    local saved = not isClient() and ModData.get("MinidoracatMiniMap")
+    return saved and saved.revealMap == true or false
+end
+function Core.revealSet(on)
+    if isClient() then return end
+    ModData.getOrCreate("MinidoracatMiniMap").revealMap = on
+    for pn = 0, 3 do -- 分割畫面每個座位各有一張小地圖
+        local mm = getPlayerMiniMap(pn)
+        if mm and mm.inner and mm.inner.mapAPI then mm.inner.mapAPI:setBoolean("HideUnvisited", not on) end
+    end
+    if ISWorldMap_instance then ISWorldMap_instance:setHideUnvisitedAreas(not on) end
+end
+-- test:reveal-map:end
+
 -- 把圖層開關套到指定小地圖 mapAPI（引擎選項名出自 WorldMapRenderer.java）
 -- test:map-toggles:start
 local function applyToggleOptions(mapAPI)
@@ -1069,6 +1088,8 @@ local function applyToggleOptions(mapAPI)
     -- 本函式只套用在角落小地圖的 mapAPI，不影響世界地圖。
     mapAPI:setBoolean("MiniMapSymbols", not getBoolOption("TextAnnotations", false))
     -- 街名（ShowStreetNames）不在這裡設：ISMiniMapInner:prerender 的縮放閘門每幀依選項決定
+    -- 新建的小地圖補套「顯示整張地圖」；沒打開就不碰 HideUnvisited（原版建圖時已是 true）
+    if Core.revealOn() then mapAPI:setBoolean("HideUnvisited", false) end
 end
 -- test:map-toggles:end
 
@@ -1826,6 +1847,8 @@ function ISWorldMap:initDataAndStyle()
     end
     -- 其他玩家標記：世界地圖每場第一次開時套回 ModOptions 存的值（原版從 true 開始）
     if isClient() then self.mapAPI:setBoolean("RemoteSymbols", getBoolOption("RemoteSymbols", true)) end
+    -- 「顯示整張地圖」：ShowWorldMap 緊接著用這個欄位設 HideUnvisited（ISWorldMap.lua:1514-1515）
+    if Core.revealOn() then self.hideUnvisitedAreas = false end
 end
 -- test:worldmap-init:end
 
@@ -3705,7 +3728,8 @@ Core.carrierStreets = CARRIER_STREETS -- _StreetData.lua：已知翻譯載體的
 Core.ready = true -- 模組檔載入閘門：最後設定＝主檔完整走完才放行
 
 -- MapAllKnown 只代表 known，不代表 visited；保留原版 HideUnvisited，讓原生 shader
--- 區分深霧／已知未到訪的薄霧／已到訪。SP 已在 WorldMapVisited.getInstance 載入時補 known。
+-- 區分深霧／已知未到訪的薄霧／已到訪（唯一例外是玩家自己打開的 Core.revealSet，只限單人）。
+-- SP 已在 WorldMapVisited.getInstance 載入時補 known。
 -- MP 的 PlayerVisited 可晚到且整包覆寫，沒有 Lua 完成事件（RequestDataPacket.java:315-345）。
 -- 不拿角落當完成哨兵：角落已知仍可能只收到局部探索。每 tick 輪轉 32 個 unit rows，
 -- known-only OR 不改 visited；全知時不設 changed，也不重傳霧貼圖。

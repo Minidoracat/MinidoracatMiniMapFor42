@@ -419,6 +419,9 @@ function H.load(opts)
         return v
     end
     Core.sandboxDist = function(name, pn) env.lastDistPn = pn; return env.dists[name] end
+    -- 「顯示整張地圖（單人）」的值在存檔裡，不在 ModOptions（主檔 Core.revealOn／revealSet）
+    Core.revealOn = function() return env.reveal == true end
+    Core.revealSet = function(on) env.reveal = on; env.revealSets = (env.revealSets or 0) + 1 end
     Core.livestockVisibilityMode = function() return env.livestockMode end
     Core.unifiedCsvSet = function(raw)
         local set = {}
