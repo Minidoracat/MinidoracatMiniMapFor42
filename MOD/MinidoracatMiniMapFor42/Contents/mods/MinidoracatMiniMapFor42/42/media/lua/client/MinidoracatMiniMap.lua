@@ -1048,14 +1048,96 @@ function Core.revealOn()
     local saved = not isClient() and ModData.get("MinidoracatMiniMap")
     return saved and saved.revealMap == true or false
 end
+-- 打開時引擎把「迷霧」換成 nil（UIWorldMap.java:182-186），繪圖執行緒可能還在畫舊畫面、剛檢查完就去讀它：例外會跳過
+-- GL 狀態還原，同 Core.heatViewUnsafe 那種閃退。所以地圖視窗先停畫 3 個遊戲格（setDefaultDraw 只管頂層要不要畫，
+-- 開關狀態不變，UIManager.java:310-321），舊畫面都畫完（SpriteRenderer.pushFrameDown）才切換；剛關掉的也要等。
+-- 關掉開關是 nil 換成有，沒有這個問題，立刻套用
 function Core.revealSet(on)
     if isClient() then return end
     ModData.getOrCreate("MinidoracatMiniMap").revealMap = on
+    local inners, windows, world, left = {}, {}, ISWorldMap_instance, 3
     for pn = 0, 3 do -- 分割畫面每個座位各有一張小地圖
         local mm = getPlayerMiniMap(pn)
-        if mm and mm.inner and mm.inner.mapAPI then mm.inner.mapAPI:setBoolean("HideUnvisited", not on) end
+        if mm and mm.inner and mm.inner.mapAPI then
+            inners[#inners + 1] = mm.inner
+            windows[#windows + 1] = mm.javaObject
+        end
     end
-    if ISWorldMap_instance then ISWorldMap_instance:setHideUnvisitedAreas(not on) end
+    if world then windows[#windows + 1] = world.javaObject end
+    local function apply()
+        local hide = not Core.revealOn() -- 等的時候可能又被關掉
+        for i = 1, #inners do inners[i].mapAPI:setBoolean("HideUnvisited", hide) end
+        if world then world:setHideUnvisitedAreas(hide) end
+    end
+    if not on then return apply() end
+    if Core.revealStep then Events.OnTickEvenPaused.Remove(Core.revealStep) end -- 前一輪還在等：重新數
+    for i = 1, #windows do windows[i]:setDefaultDraw(false) end
+    local function step()
+        left = left - 1
+        if left > 0 then return end
+        Events.OnTickEvenPaused.Remove(step)
+        Core.revealStep = nil
+        apply()
+        for i = 1, #windows do windows[i]:setDefaultDraw(true) end
+    end
+    Core.revealStep = step
+    Events.OnTickEvenPaused.Add(step)
+end
+-- 打開後沒去過的格子也要跑：引擎每次重畫先把畫面內每格的向量圖形全抄一遍，才發現沒有圖層要畫它們
+-- （WorldMapRenderer.java:1003-1049；世界地圖拉到最遠約 12.6 萬個，多 1.6 ms）。向量圖層都被底圖蓋住而收起來時
+-- （Core.hideVectorLayers），把世界地圖的向量資料拿掉；其他情形照原本的檔案清單放回去。世界地圖每次重畫跑一次。
+-- 小地圖不載樹林、範圍小，差不到 0.15 ms，不處理；除錯模式的圖形查詢工具要讀這份資料，也不處理
+function Core.trimWorldMap(map)
+    local trim, drop = map._minidoracatTrim, Core.revealOn() and not getDebug()
+    if not (trim or drop) then return end
+    local api = map.mapAPI
+    if drop then
+        trim = trim or {}
+        map._minidoracatTrim = trim
+        -- 別的 MOD 可能晚點才加或改自己的圖層：層數變了就重看，沒變也每重畫 60 次重看一次（1～3 秒）
+        local style = api:getStyleAPI()
+        local count = style:getLayerCount()
+        if trim.count ~= count or trim.age >= 60 then
+            trim.count, trim.age, trim.vector = count, 0, false
+            for i = 0, count - 1 do
+                local layer = style:getLayerByIndex(i)
+                local kind = layer:getTypeString()
+                if (kind == "Polygon" or kind == "Line") and layer:getMinZoom() < 100 then
+                    trim.vector = true
+                    break
+                end
+            end
+        end
+        trim.age = trim.age + 1
+        drop = not trim.vector
+    else
+        map._minidoracatTrim = nil
+    end
+    if not drop then
+        if trim.wait then api:setBoolean("Features", true) end
+        if trim.files then
+            -- 檔案引擎留在記憶體，不會重讀；放回第一份時視角會被重設（UIWorldMapV1.java:78-92）
+            local x, y, zoom = api:getCenterWorldX(), api:getCenterWorldY(), api:getZoomF()
+            for i = 1, #trim.files do api:addData(trim.files[i]) end
+            api:setZoom(zoom)
+            api:centerOn(x, y)
+        end
+        trim.wait, trim.files = nil, nil
+    elseif trim.files then
+        return
+    elseif api:getBoolean("Features") then
+        -- 先請引擎改成一格一格貼底圖（不讀向量資料）。繪圖執行緒手上最多還有三張舊畫面在讀這份清單，
+        -- 等它們畫完才拿掉（SpriteRenderer.pushFrameDown）；等的時候被別人開回去就重新等
+        trim.wait = 0
+        api:setBoolean("Features", false)
+    elseif trim.wait then
+        trim.wait = trim.wait + 1
+        if trim.wait < 4 then return end
+        trim.wait, trim.files = nil, {}
+        for i = 0, api:getDataCount() - 1 do trim.files[i + 1] = api:getDataFileByIndex(i) end
+        api:clearData()
+        api:setBoolean("Features", true)
+    end
 end
 -- test:reveal-map:end
 
@@ -3111,6 +3193,7 @@ if ISWorldMap and ISWorldMap.prerender then
         local layers = getBoolOption("WMLayers", true)
         -- 去過的房子整棟上色（_Tint.lua）：樣式層由引擎畫，這裡只決定要不要重排；「地圖圖層」關掉時由它自己收走
         Core.drawZonePass(self, "tintUpdate", "_minidoracatTintErrLogged")
+        Core.drawZonePass(self, "trimWorldMap", "_minidoracatTrimErrLogged")
         -- Zone 填色置於 wrap 最前端＝最底層：Java 地圖本體早在 Lua prerender 前畫完
         -- （UIWorldMap.java:152→317），置頂即壓在 base map 之上、動物圖標與框線之下
         if layers then Core.drawZonePass(self, "drawZoneFill", "_minidoracatWMZoneFillErrLogged") end

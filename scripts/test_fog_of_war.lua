@@ -98,18 +98,59 @@ local ModData = {
 local miniMaps = {}
 local function getPlayerMiniMap(pn) return miniMaps[pn] end
 local function applyMiniMapPyramids() end
+local function getDebug() return debugMode end
+-- 重畫：frame＝遊戲格，drawn＝那張地圖最後一次被畫的格；繪圖執行緒最多落後三格（SpriteRenderer.pushFrameDown）
+local frame, open = 0, {} -- open＝看得到的地圖
+local function drawable(map)
+    open[map], map.draws = true, true
+    map.javaObject = { setDefaultDraw = function(_, v) map.draws = v end }
+    function map:setBoolean(name, value)
+        if name == "HideUnvisited" and not value and self[name] and self.drawn then
+            assert(frame - self.drawn >= 3, "fog dropped while the render thread may still read it")
+        end
+        self[name] = value
+    end
+    return map
+end
 ]=]
 local suffix = [=[
 local function newMiniMap()
-    local map = { HideUnvisited = true }
-    function map:setBoolean(name, value) self[name] = value end
+    local map = drawable({ HideUnvisited = true })
+    function map:getBoolean(name) return self[name] end
     applyToggleOptions(map)
     return map
 end
 local function newWorldMap()
-    local map = setmetatable({}, { __index = ISWorldMap })
+    local map = drawable(setmetatable({}, { __index = ISWorldMap }))
     -- 原版 createChildren 先建好 mapAPI（ISWorldMap.lua:268），initDataAndStyle 才在 ShowWorldMap 跑
-    map.mapAPI = { setBoolean = function(_, name, value) map[name] = value end }
+    -- data＝載入的向量檔；放回第一份時引擎重設視角（UIWorldMapV1.java:78-92）
+    map.Features, map.data, map.dataCalls, map.x, map.y, map.zoom = true, { "forest", "roads", "addon" }, 0, 10500, 7800, 11.9
+    map.layers = { { "Polygon", 100 }, { "Line", 113.5 }, { "Text", 0 }, { "Texture", 0 }, { "Pyramid", 0 } } -- 底圖蓋滿、向量層收起來
+    local style = {}
+    function style:getLayerCount() return #map.layers end
+    function style:getLayerByIndex(i)
+        local l = map.layers[i + 1]
+        return { getTypeString = function() return l[1] end, getMinZoom = function() return l[2] end }
+    end
+    map.mapAPI = {
+        setBoolean = function(_, name, value) map:setBoolean(name, value) end,
+        getBoolean = function(_, name) return map[name] end,
+        getStyleAPI = function() return style end,
+        getDataCount = function() return #map.data end,
+        getDataFileByIndex = function(_, i) return map.data[i + 1] end,
+        addData = function(_, file)
+            if #map.data == 0 then map.x, map.y, map.zoom = 0, 0, 10 end
+            map.data[#map.data + 1], map.dataCalls = file, map.dataCalls + 1
+        end,
+        clearData = function()
+            assert(map.idle >= 3, "data dropped while the render thread may still read it")
+            map.data, map.dataCalls = {}, map.dataCalls + 1
+        end,
+        getCenterWorldX = function() return map.x end, getCenterWorldY = function() return map.y end,
+        getZoomF = function() return map.zoom end,
+        setZoom = function(_, z) map.zoom = z end,
+        centerOn = function(_, x, y) map.x, map.y = x, y end,
+    }
     ISWorldMap_instance = map -- 原版 ShowWorldMap 先存單例、再 initDataAndStyle、再套用（:1506-1515）
     map:initDataAndStyle()
     map:setHideUnvisitedAreas(map.hideUnvisitedAreas)
@@ -137,11 +178,21 @@ return {
     Core = Core,
     seat = function(pn) -- 座位 pn 的小地圖（建好並登記，同 ISMiniMap.InitPlayer）
         local map = newMiniMap()
-        miniMaps[pn] = { inner = { mapAPI = map } }
+        map.mapAPI = map
+        miniMaps[pn] = { inner = map, javaObject = map.javaObject }
         return map
     end,
+    -- 過 n 個遊戲格：先跑事件、再畫看得到的地圖
+    frames = function(n)
+        for _ = 1, n do
+            frame = frame + 1
+            Events.OnTickEvenPaused.fire()
+            for map in pairs(open) do if map.draws then map.drawn = frame end end
+        end
+    end,
+    show = function(map, v) open[map] = v or nil end,
     -- 離開到主選單再進存檔：Lua 重載，地圖元件全部重來，只有存檔自己的 ModData 留下
-    enter = function(data) save = data; miniMaps = {}; ISWorldMap_instance = nil end,
+    enter = function(data) save = data; miniMaps = {}; ISWorldMap_instance = nil; open = {} end,
     fog = function(map, i)
         if not map.HideUnvisited or cells[i] % 2 == 1 then return "clear" end
         return cells[i] >= 2 and "thin" or "opaque"
@@ -156,6 +207,8 @@ local function allKnown()
     end
 end
 local function tick() env.events.OnTickEvenPaused.fire() end
+-- 切換開關：地圖正在畫，切完等到穩定
+local function reveal(on) env.frames(2); env.Core.revealSet(on); env.frames(5) end
 
 -- 原始回報：全圖已知仍有薄霧，地圖重建／設定重套不可把整層關掉。
 for _, mp in ipairs({ false, true }) do
@@ -197,9 +250,10 @@ for _, known in ipairs({ false, true }) do
     end
     assert(env.Core.revealOn() == false, "reveal must default to off")
     all(fogged, "default")
-    env.Core.revealSet(true)
+    reveal(true)
     assert(env.Core.revealOn() == true, "reveal value was not stored")
     all("clear", "reveal on")
+    assert(p1.draws and p2.draws and world.draws, "a map was not drawn again after switching on")
     -- 開著時重建小地圖、重套設定、重建世界地圖，效果都還在
     p1, world = env.seat(0), env.world()
     env.apply(p2)
@@ -207,6 +261,20 @@ for _, known in ipairs({ false, true }) do
     env.Core.revealSet(false)
     assert(env.Core.revealOn() == false, "reveal value was not cleared")
     all(fogged, "reveal off again")
+    -- 打開到一半又關掉：迷霧回來、地圖要看得到
+    env.frames(2); env.Core.revealSet(true); env.frames(1); env.Core.revealSet(false); env.frames(5)
+    all(fogged, "switched off halfway")
+    assert(p2.draws and world.draws, "a map was not drawn again after switching off halfway")
+    -- 每格都切一次：每次打開都重新數滿
+    env.frames(2)
+    for i = 1, 7 do env.Core.revealSet(i % 2 == 1); env.frames(1) end
+    env.frames(5)
+    all("clear", "switched every frame")
+    env.Core.revealSet(false)
+    -- 剛關掉世界地圖就打開開關、等的時候又開圖：舊畫面還在畫，一樣要等（setBoolean 替身會驗）
+    env.frames(2); env.show(world, false); env.Core.revealSet(true); env.frames(1); env.show(world, true); env.frames(5)
+    all("clear", "switched on right after closing the world map")
+    env.Core.revealSet(false)
     p1, world = env.seat(0), env.world()
     all(fogged, "reveal off after rebuild")
     assert(cellsNow() == before and env.dirty() == dirty, "reveal must never write the exploration record")
@@ -216,7 +284,7 @@ end
 do
     env.setup(false, false); env.clear()
     local a, b = {}, {}
-    env.enter(a); env.seat(0); env.Core.revealSet(true)
+    env.enter(a); env.seat(0); reveal(true)
     env.enter(b)
     assert(env.fog(env.seat(0), 1) == "opaque" and env.fog(env.world(), 1) == "opaque", "reveal leaked into another save")
     env.enter(a)
@@ -232,6 +300,64 @@ do
     env.Core.revealSet(true)
     assert(env.fog(mini, 1) == "opaque" and env.fog(world, 1) == "opaque" and next(data) == nil,
         "reveal must do nothing in multiplayer")
+    env.enter({})
+end
+
+-- 打開時世界地圖用不到的向量資料拿掉（底圖蓋滿、向量層全收起來才拿），其他情形都在；視角不能跳。
+-- draw＝重畫一次：Features 關著的那幾張不讀資料（idle），連續三張以後才准拿掉
+do
+    env.setup(false, false); env.clear(); env.enter({})
+    local world = env.world()
+    local function draw(n)
+        for _ = 1, n or 10 do
+            world.idle = world.Features and 0 or (world.idle or 0) + 1
+            env.Core.trimWorldMap(world)
+        end
+    end
+    local function data() return table.concat(world.data, " ") end
+    local function view() return world.x == 10500 and world.y == 7800 and world.zoom == 11.9 end
+    draw()
+    assert(data() == "forest roads addon" and world.dataCalls == 0, "switch off: map data must not be touched")
+    reveal(true)
+    draw()
+    assert(data() == "" and world.Features == true and view(), "switch on: unused vector data was kept")
+    env.Core.revealSet(false)
+    draw()
+    assert(data() == "forest roads addon" and world.Features == true and view(), "switch off again: data or view not restored")
+    -- 拿到一半又關掉：引擎的畫法要還原，資料沒動過
+    reveal(true); draw(2)
+    assert(world.Features == false, "test setup: not in the middle of dropping")
+    env.Core.revealSet(false); draw(1)
+    assert(world.Features == true and data() == "forest roads addon", "switched off halfway: engine left in per-cell drawing")
+    -- 等到一半別人把引擎的向量畫法開回去：重新等（clearData 替身會驗連續三張沒讀資料）
+    reveal(true); draw(3); world.Features = true; draw()
+    assert(data() == "" and world.Features == true, "waiting did not restart after someone turned the option back on")
+    env.Core.revealSet(false); draw()
+    -- 向量層要畫（關掉圖片化地圖、有地圖沒底圖、別的 MOD 疊在底圖上面的線）：資料要在，之後不反覆增刪
+    reveal(true); draw()
+    world.layers[#world.layers + 1] = { "Line", 13 }
+    draw(1)
+    assert(data() == "forest roads addon" and world.HideUnvisited == false and view(), "a visible vector layer lost its data")
+    local calls = world.dataCalls
+    draw(200)
+    assert(world.dataCalls == calls and world.Features == true, "data was reloaded although nothing changed")
+    world.layers[#world.layers] = nil; draw()
+    assert(data() == "", "vector layer gone again: data was kept")
+    world.layers[1][2] = 5; draw(61) -- 層數沒變、只改了顯示縮放
+    assert(data() == "forest roads addon", "a re-enabled vector layer lost its data")
+    world.layers[1][2] = 105; draw(70)
+    -- 別人把引擎的向量畫法關掉：本來就不抄，不去動它
+    env.setup(false, false); env.enter({ MinidoracatMiniMap = { revealMap = true } })
+    world = env.world(); world.Features = false
+    draw()
+    assert(world.Features == false and world.dataCalls == 0, "per-cell drawing chosen by someone else was overridden")
+    -- 除錯模式、多人（存檔裡的值是開）：不拿
+    env.enter({ MinidoracatMiniMap = { revealMap = true } })
+    world = env.world(); debugMode = true; draw(); debugMode = false
+    assert(world.dataCalls == 0 and world.Features == true, "debug mode: map data must not be touched")
+    env.setup(true, false); env.enter({ MinidoracatMiniMap = { revealMap = true } })
+    world = env.world(); draw()
+    assert(world.dataCalls == 0 and world.Features == true, "multiplayer: map data must not be touched")
     env.enter({})
 end
 
