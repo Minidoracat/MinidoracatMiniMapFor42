@@ -824,7 +824,7 @@
     "UI_MinidoracatMiniMap_SketchShareWhy_savefailed": "Serwer nie zdołał zapisać; dane zostaną wysłane ponownie przy następnym logowaniu.",
     "UI_MinidoracatMiniMap_SketchShareWhy_readonly": "Nie można odczytać pliku szkiców na serwerze; udostępnianie wstrzymane.",
     "UI_MinidoracatMiniMap_SketchShareWhy_identity": "Graczy 2–4 na podzielonym ekranie nie da się zweryfikować, więc nie mogą udostępniać.",
-    "UI_MinidoracatMiniMap_WhatsNew": "Splądrowane budynki z nowym łupem zmieniają się na „uzupełnione”, gdy podejdziesz, bez wchodzenia. W trybie wieloosobowym do domów nadal trzeba wejść.",
+    "UI_MinidoracatMiniMap_WhatsNew": "W trybie jednoosobowym możesz pokazać całą mapę bez mgły: ustawienia mapy, „Mapa bazowa i tekst”.",
     "UI_MinidoracatMiniMap_PoiBlockMethod": "Sposób oznaczania",
     "UI_MinidoracatMiniMap_PoiBlockCats": "Kategorie",
     "UI_MinidoracatMiniMap_PoiBlockVisited": "Odwiedzone i splądrowane",

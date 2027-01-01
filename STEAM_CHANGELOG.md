@@ -1,35 +1,22 @@
-[h1]Minidoracat MiniMap for B42 42.23.0-0.69.0[/h1]
+[h1]Minidoracat MiniMap for B42 42.23.0-0.70.0[/h1]
 [i]2027-01-01[/i]
 
 [b]English summary[/b]
 [list]
-[*] Buildings you cleared or partly searched now turn "Restocked" once their containers get new loot and you come near. No need to walk in. Mods that refill whole buildings, like Extraction Mode, work too.
-[*] In multiplayer, this covers resource points you cleared or took loot from. Ordinary homes still change only after you walk in. The server has to update and restart first.
-[*] Search and navigation now show street names instead of codes on Anruisi and other maps that use the same naming format.
-[*] At Yellow St and Sheriff St (about 13030, 3330) on the vanilla map, AutoDrive is less likely to hit the trees in the median.
-[*] The trade-off at that junction: AutoDrive slows down earlier, so each westbound pass takes about 3–4 seconds longer, and eastbound about half a second.
+[*] Single player: a new option shows the whole map on both the mini-map and the world map, with no fog. It works in challenges too.
+[*] Find it in Map Display Settings under "Base map & text". It is off by default and remembered separately for each save.
+[*] Turning it off brings the original fog back. Your explored areas are never changed.
+[*] Multiplayer and hosted games don't have this option; they follow the server's settings.
+[*] If you turned off "Image-based map", the fully zoomed-out world map draws slower while this option is on. With the image map, it does not.
 [/list]
 
-[h3]🔄 變更[/h3]
+[h3]✨ 新增[/h3]
 [list]
-[*] [b]房子補貨後，不必走進去就會變「已刷新」[/b]：箱子重新長出東西時，已清空或翻過一部分的房子在地圖上馬上改標。單機的所有房子、多人遊戲的資源點都適用。
+[*] [b]單人可以顯示整張地圖[/b]：地圖顯示設定的「底圖與文字」多了「顯示整張地圖（單人）」，預設關閉。打開後小地圖和世界地圖都不蓋迷霧，玩到一半的存檔和挑戰模式也能用。
 [list]
-[*] 裝了 Extraction Mode 這類會整棟補貨的 MOD 也一樣。以前要再走進去才會變，有時走進去也不會變。
-[*] 要走到附近才會改；人在遠處時，地圖上照舊是原本的標記。
-[*] 多人遊戲的一般民宅照舊，要再走進去才會改；只翻過、沒拿過東西也還沒清空的資源點沒有存到伺服器，不會改標。
-[*] 多人遊戲要等伺服器更新並重新啟動後才生效；單人更新後就生效。
-[/list]
-[/list]
-
-[h3]🔧 修正[/h3]
-[list]
-[*] [b]安瑞斯鎮的街名不再顯示成代號[/b]：搜尋、導航和新加的行程站點，現在都寫正常的街名，不用另外設定。地圖作者 2026-12-28 更新後，用英文等語言玩，或沒裝 MOD Maps 地圖包時，會看到「MapLabel_Street_Anruisi St」這種字。
-[list]
-[*] 用同樣寫法的其他地圖也一起修好。
-[*] 之前已經存好的名稱不會自動改：行程請刪掉舊站，再從街道的搜尋結果加一次；收藏請自己改名。
-[/list]
-[*] [b]一個 Z 字路口的導航線，最後的直角改成斜線[/b]：在原版地圖 Yellow St 接 Sheriff St 的路口（約 13030, 3330），開自動駕駛轉出來比較不會貼上分隔島的樹。從南邊轉進來的線和以前一樣。
-[list]
-[*] 代價是比較慢：開自動駕駛往西經過這裡會提早減速，每次大約多花 3～4 秒，往東大約多半秒。
+[*] 只改畫面，不改探索紀錄：關掉就恢復原本的迷霧。打開時看不出哪裡去過，走過的地方照樣會記。
+[*] 每個存檔分開記，換一個存檔要另外打開。
+[*] 多人遊戲和自己開房的主機沒有這個選項，照伺服器的設定。
+[*] 關掉「圖片化地圖」的人要注意：打開後把世界地圖拉到最遠會變慢；用圖片化地圖不受影響。
 [/list]
 [/list]

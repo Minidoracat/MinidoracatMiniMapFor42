@@ -824,7 +824,7 @@
     "UI_MinidoracatMiniMap_SketchShareWhy_savefailed": "サーバーで保存に失敗しました。次にログインしたときにもう一度送ります。",
     "UI_MinidoracatMiniMap_SketchShareWhy_readonly": "サーバーの手描きファイルを読めないため、共有を止めています。",
     "UI_MinidoracatMiniMap_SketchShareWhy_identity": "画面分割の 2～4 人目は本人確認ができないため、手描きを共有できません。",
-    "UI_MinidoracatMiniMap_WhatsNew": "漁り済みの建物は、補充されると近くに行くだけで「補充済み」に変わります。マルチプレイの民家は、今までどおり中に入ると変わります。",
+    "UI_MinidoracatMiniMap_WhatsNew": "シングルプレイでマップ全体を霧なしで表示できます。マップ表示設定の「ベースマップと文字」でオンに。",
     "UI_MinidoracatMiniMap_PoiBlockMethod": "表示方法",
     "UI_MinidoracatMiniMap_PoiBlockCats": "カテゴリ",
     "UI_MinidoracatMiniMap_PoiBlockVisited": "訪問済みと漁り済み",

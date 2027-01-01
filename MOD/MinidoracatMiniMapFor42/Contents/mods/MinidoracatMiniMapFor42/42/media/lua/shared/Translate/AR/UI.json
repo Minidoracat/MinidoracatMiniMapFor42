@@ -824,7 +824,7 @@
     "UI_MinidoracatMiniMap_SketchShareWhy_savefailed": "El servidor no pudo guardar; se enviará de nuevo la próxima vez que entres.",
     "UI_MinidoracatMiniMap_SketchShareWhy_readonly": "No se puede leer el archivo de dibujos del servidor; compartir está en pausa.",
     "UI_MinidoracatMiniMap_SketchShareWhy_identity": "Los jugadores 2-4 de pantalla dividida no se pueden verificar, así que no pueden compartir.",
-    "UI_MinidoracatMiniMap_WhatsNew": "Los edificios saqueados con botín nuevo pasan a “reabastecido” al acercarte, sin entrar. En multijugador, en las casas aún hay que entrar.",
+    "UI_MinidoracatMiniMap_WhatsNew": "En un jugador ya puedes ver todo el mapa sin niebla. Actívalo en los ajustes del mapa, «Mapa base y texto».",
     "UI_MinidoracatMiniMap_PoiBlockMethod": "Método de marcado",
     "UI_MinidoracatMiniMap_PoiBlockCats": "Categorías",
     "UI_MinidoracatMiniMap_PoiBlockVisited": "Visitados y saqueados",

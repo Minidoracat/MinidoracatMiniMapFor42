@@ -824,7 +824,7 @@
     "UI_MinidoracatMiniMap_SketchShareWhy_savefailed": "O servidor não conseguiu salvar; será enviado de novo na próxima vez que você entrar.",
     "UI_MinidoracatMiniMap_SketchShareWhy_readonly": "O arquivo de desenhos do servidor não pode ser lido; o compartilhamento está pausado.",
     "UI_MinidoracatMiniMap_SketchShareWhy_identity": "Os jogadores 2-4 da tela dividida não podem ser verificados, então não podem compartilhar.",
-    "UI_MinidoracatMiniMap_WhatsNew": "Prédio saqueado com itens novos passa a “reabastecido” quando você chega perto. Só nas casas do multijogador é preciso entrar.",
+    "UI_MinidoracatMiniMap_WhatsNew": "Em um jogador, veja o mapa inteiro sem névoa: ative nas configurações do mapa, em \"Mapa base e texto\".",
     "UI_MinidoracatMiniMap_PoiBlockMethod": "Método de marcação",
     "UI_MinidoracatMiniMap_PoiBlockCats": "Categorias",
     "UI_MinidoracatMiniMap_PoiBlockVisited": "Visitados e saqueados",
