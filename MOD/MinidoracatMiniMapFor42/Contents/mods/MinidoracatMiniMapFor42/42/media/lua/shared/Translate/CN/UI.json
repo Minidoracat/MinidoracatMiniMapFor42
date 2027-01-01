@@ -822,7 +822,7 @@
     "UI_MinidoracatMiniMap_SketchShareWhy_savefailed": "服务器保存失败，下次登录会再发送一次。",
     "UI_MinidoracatMiniMap_SketchShareWhy_readonly": "服务器的手绘文件无法读取，暂时不能分享。",
     "UI_MinidoracatMiniMap_SketchShareWhy_identity": "分屏的第 2～4 位玩家无法确认身份，不能分享手绘。",
-    "UI_MinidoracatMiniMap_WhatsNew": "去过的房子会整栋上色，民宅也算，一看就知道翻完没。收藏可以自选图标、颜色和大小。",
+    "UI_MinidoracatMiniMap_WhatsNew": "已清空的房子补货后，走到附近就会变「已刷新」，不必进门。多人游戏的民宅照旧要走进去才会变。",
     "UI_MinidoracatMiniMap_PoiBlockMethod": "标示方式",
     "UI_MinidoracatMiniMap_PoiBlockCats": "分类",
     "UI_MinidoracatMiniMap_PoiBlockVisited": "去过与已清空",

@@ -822,7 +822,7 @@
     "UI_MinidoracatMiniMap_SketchShareWhy_savefailed": "The server couldn't save; it will be sent again next time you log in.",
     "UI_MinidoracatMiniMap_SketchShareWhy_readonly": "The server's sketch file can't be read; sharing is paused.",
     "UI_MinidoracatMiniMap_SketchShareWhy_identity": "Split-screen players 2-4 can't be verified, so they can't share sketches.",
-    "UI_MinidoracatMiniMap_WhatsNew": "Buildings you visit are now colored on both maps, homes included. Pick an icon and color for your favorites.",
+    "UI_MinidoracatMiniMap_WhatsNew": "Cleared buildings with new loot now turn \"Restocked\" when you get near, no need to go in. Homes in multiplayer still need you to go in.",
     "UI_MinidoracatMiniMap_PoiBlockMethod": "Marking method",
     "UI_MinidoracatMiniMap_PoiBlockCats": "Categories",
     "UI_MinidoracatMiniMap_PoiBlockVisited": "Visited and cleared",
