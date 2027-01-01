@@ -154,10 +154,69 @@ function C.uploadable(m)
     return C.relevant(m) and m.w <= C.MAX_EDGE and m.h <= C.MAX_EDGE
 end
 
--- 刷新：清空、翻過進度與拿過歸零（只有去過的時數留著）
+-- 刷新：清空、翻過進度與拿過歸零（只有去過的時數留著）。l 也歸零：這次補貨已經算過，之後手動再標，走進去不能拿補貨前的
+-- 基準再算一次（B1 要「被拿過的變少」；下次整棟掃描會重新記）
 function C.refresh(m, now)
-    m.ch, m.cs, m.s, m.rh, m.t = 0, "-", 0, now, 0
+    m.ch, m.cs, m.s, m.rh, m.t, m.l = 0, "-", 0, now, 0, 0
     m.keys, m.kn = nil, nil
+end
+
+-- 補貨偵測（B4，OnFillContainer）：單機由客戶端檔、多人由伺服器檔登記；多人客戶端引擎不裝填（ItemPickerJava.java:559）。
+-- 原版重生（LootRespawn.java:159）與整箱重抽的 MOD（Extraction Mode 的 LocationRefresh.lua refill）都會發這個事件，
+-- 但第一次裝填也會發，不能當成補貨：
+--   載入時只裝物件的第一個容器，裝完才把那一格設成 overlayDone（LoadGridsquarePerformanceWorkaround.java:52-82；
+--   會存檔，IsoGridSquare.java:2865、:3237），所以走遠再回來不會再裝；
+--   其他沒裝過的（冷凍庫這類第二個容器、玩家自己焊的桶爐 buildRecipeCode.lua:609-623）等玩家第一次打開才裝，那時人一定貼著
+--   箱子：搜刮視窗列身邊 3×3、點擊 ±1 格（ISInventoryPage.lua:1511-1525、ISObjectClickHandler.lua:262-289、
+--   RequestItemsForContainerPacket.java:43-50），可能站在門外。
+-- 所以只認：被拿過的容器；或沒有人在那棟旁邊（C.beside）時，已經裝過的格子上物件的第一個容器。
+-- 後者裝填當下還要是「沒打開過」（整箱重抽的 MOD 先設成 false 再裝）：對打開過的箱子補裝可能一件都沒加。多人玩家打開的
+-- 在裝填前就設成 true（RequestItemsForContainerPacket.java:46-47），所以伺服器上他的位置落後（GameServer.java:932-948）也不會誤判。
+-- 事件比「被拿過」改回 false 早（原版件數有變才改，LootRespawn.java:161-162）：先記下，之後的 tick 再確認；
+-- 還是被拿過＝這次沒抽到東西，空的也不算
+C.fills, C.fillN = {}, 0
+-- 不計入的物件：屍體、玩家蓋的箱子、堆肥箱、地上物品（同 LootRespawn.java:131-133 的排除）
+function C.excluded(o)
+    return instanceof(o, "IsoDeadBody") or instanceof(o, "IsoThumpable") or instanceof(o, "IsoCompost")
+        or instanceof(o, "IsoWorldInventoryObject")
+end
+-- 計入的容器回所在的格子；角色身上與載具的（IsoMovingObject，不在 sq:getObjects 裡）也不算
+function C.counted(cont)
+    local o = cont and cont:getParent()
+    if not o or C.excluded(o) or instanceof(o, "IsoMovingObject") then return nil end
+    return o:getSquare()
+end
+-- 玩家在外框裡或外框外 2 格內（貼著箱子是 1 格，多 1 格給多人的位置落差）
+function C.beside(p, def)
+    local x, y = p:getX() - def:getX(), p:getY() - def:getY()
+    return x >= -2 and y >= -2 and x < def:getW() + 2 and y < def:getH() + 2
+end
+-- occupied(def)＝現在有沒有人在那棟或旁邊
+function C.noteFill(cont, occupied)
+    if not instanceof(cont, "ItemContainer") then return end -- 屍體身上的背包，引擎有時給的是分配表（ItemPickerJava.java:629）
+    local sq = C.counted(cont)
+    local def = sq and sq:getBuildingDef()
+    if not def or def:isUserDefined() then return end -- 玩家自己蓋的不記
+    if not cont:isHasBeenLooted() and (cont:isExplored() or not sq:isOverlayDone()
+        or cont:getParent():getContainer() ~= cont or occupied(def)) then return end
+    C.fillN = C.fillN + 1
+    C.fills[C.fillN] = { cont, def }
+end
+-- 確認記下的裝填，真的補了貨的每棟呼叫一次 fn(def)
+function C.eachRestocked(fn)
+    local list, n, seen = C.fills, C.fillN, {}
+    C.fills, C.fillN = {}, 0
+    for i = 1, n do
+        local cont, def = list[i][1], list[i][2]
+        local items = cont:getItems() -- 別的 MOD 可以 setItems(nil)：只跳過這一箱，不能讓整批中斷
+        if items and items:size() > 0 and not cont:isHasBeenLooted() then
+            local id = def:getIDString()
+            if not seen[id] then
+                seen[id] = true
+                fn(def)
+            end
+        end
+    end
 end
 
 -- 外框蓋到的 chunk 數（O(1)，伺服器預算用）

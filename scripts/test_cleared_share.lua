@@ -93,7 +93,7 @@ function isClient() return clientFlag end
 function isServer() return serverFlag end
 function getText(key) return key end
 function getTexture() return nil end
-function instanceof() return false end
+function instanceof(o, cls) return o._cls == cls end
 function ZombRand() return 0 end
 local printed = {}
 local realPrint = print
@@ -113,7 +113,8 @@ end }
 local function player(name, pn, seat)
     return { getUsername = function() return name end, getOnlineID = function() return 1 end,
         getPlayerNum = function() return seat or 0 end,
-        getCurrentBuildingDef = function() return nil end, isDead = function() return false end, pn = pn }
+        getCurrentBuildingDef = function() return nil end, getX = function() return 0 end, getY = function() return 0 end,
+        isDead = function() return false end, pn = pn }
 end
 local P = { alice = player("alice", 0), bob = player("bob"), carol = player("carol"), dave = player("dave"),
     admin = player("admin"), ["a:b"] = player("a:b"), seat = player("frank", nil, 1), gina = player("gina"),
@@ -398,9 +399,9 @@ end
 nowMs = nowMs + 1000
 send("alice", "clrPut", { marks = { wire(mark(128, 64, 700, 1, 1)) }, share = true })
 local since = CS.index.since
-local function aliceMark(x)
+local function aliceMark(x, size)
     local e = CS.authors[HEX_ALICE]
-    return e.at[ORIGIN][C.key({ x = x, y = 64, w = 16, h = 16 })]
+    return e.at[ORIGIN][C.key({ x = x, y = 64, w = size or 16, h = size or 16 })]
 end
 files[RESETS] = resetsFile({
     { id = "2026-11-09_06-00-00", ms = since + 10, chunks = { "16,8", "17,8" } },
@@ -1003,6 +1004,13 @@ do
     check(cs0.store.refreshSeq == 5, "17e 沒帶 seq 的包不推進游標")
     S.handlers.clrRefreshed(0, { marks = {}, seq = 300 })
     check(cs0.store.refreshSeq == 300, "17f 帶 seq 的最後一包處理完才推進")
+    -- 中心互含的另一層（那筆在這台已經忘記、刪除還沒送到伺服器）被刷新：這一層不動
+    lm.u = true
+    local inner = mark(7701, 7701, 0, 0, 10)
+    inner.w, inner.h, inner.rh, inner.rs = 14, 14, 500, 900
+    check(C.same(inner, lm), "17f2 前提：兩層中心互含")
+    S.handlers.clrRefreshed(0, { marks = { wire(inner) } })
+    check(lm.ch == 950 and lm.rs == 200 and lm.u, "17f2 另一層的刷新不套到這一層")
     -- I7：功能閘門關＝不送、留著；開了補送
     quiet()
     local gate = false
@@ -1654,6 +1662,152 @@ do
     check(got and got.t == 1 and got.s == 2, "21j 拿過：送出（帶拿過與翻過數）")
     cs0.store.marks[cs0.store.count] = nil
     cs0.store.count = cs0.store.count - 1
+end
+
+-- 22. B4 補貨：伺服器收到重新裝填就把資源點改已刷新、通知主人與隊友，不必有人走進去 --------------------------------
+do
+    freshServer()
+    local poi = {}
+    local realApi = MinidoracatMiniMapResourceAPI
+    MinidoracatMiniMapResourceAPI = { buildingCategories = function(d) return poi[d] and { pharmacy = true } or nil end }
+    local ids = 0
+    local function building(x, y, w, h)
+        ids = ids + 1
+        local id = "b" .. ids
+        return { getIDString = function() return id end, getX = function() return x end, getY = function() return y end,
+            getW = function() return w end, getH = function() return h end, isUserDefined = function() return false end }
+    end
+    local function crate(def, looted, second)
+        local c = { _cls = "ItemContainer", looted = looted, n = 4, explored = looted } -- 被拿過的一定打開過（LootRespawn.java:139）
+        local o = {}
+        c.isHasBeenLooted = function() return c.looted end
+        c.isExplored = function() return c.explored end
+        c.getItems = function() return c.n and { size = function() return c.n end } end
+        c.getParent = function() return o end
+        o.getContainer = function() return not second and c or nil end
+        o.getSquare = function()
+            return { getBuildingDef = function() return def end, isOverlayDone = function() return true end }
+        end
+        return c
+    end
+    local function fill(c, after)
+        fire("OnFillContainer", "pharmacy", "crate", c)
+        if after ~= nil then c.looted = after end
+        tickServer(1)
+    end
+    local shop, home, other = building(64, 64, 16, 16), building(64, 64, 16, 16), building(96, 64, 16, 16)
+    poi[shop], poi[other] = true, true
+    local function clearedAgain() -- 收到上一次的刷新之後再清空
+        local m, old = mark(64, 64, 300), CS.author(HEX_ALICE, "alice").at[ORIGIN] and aliceMark(64)
+        m.rs = old and old.rs or 0
+        tsend("alice", "clrPut", { marks = { wire(m) }, share = true })
+    end
+    tsend("alice", "clrSync", { seq = 0, count = 0, share = true })
+    clearedAgain()
+    tsend("alice", "clrPut", { marks = { wire(mark(96, 64, 300)) }, share = true })
+    before = #sent
+    fill(crate(shop, true), false)
+    check(aliceMark(64).ch == 0 and aliceMark(64).rh > 0 and aliceMark(96).ch > 0, "22a 補貨那棟變已刷新，隔壁不變")
+    check(#sentSince(before, "clrRefreshed", "alice") == 1 and #sentSince(before, "clrTeamUpsert", "bob") == 1,
+        "22b 通知主人與隊友")
+    before = #sent
+    fill(crate(shop, true), false)
+    check(#sentSince(before) == 0, "22c 已刷新的再補一箱不重送")
+    clearedAgain()
+    before = #sent
+    check(aliceMark(64).ch > 0, "22d0 前提：再清空一次")
+    fill(crate(home, true), false)
+    check(aliceMark(64).ch > 0 and #sentSince(before) == 0, "22d 疊在同一處的民宅補貨不動資源點")
+    fill(crate(shop, false, true))
+    check(aliceMark(64).ch > 0, "22e 第一次打開冷凍庫不算")
+    fill(crate(shop, true))
+    check(aliceMark(64).ch > 0, "22f 還是被拿過（沒抽到新東西）不算")
+    P.dave.getY = function() return 70 end
+    for _, x in ipairs({ 70, 62.5, 81.5 }) do -- 屋內、西邊門外、東邊門外
+        P.dave.getX = function() return x end
+        fill(crate(shop, false))
+        check(aliceMark(64).ch > 0, "22g 有人在裡面或貼在屋外、沒拿過的箱子不算（x=" .. x .. "）")
+    end
+    P.dave.getX = function() return 82.5 end
+    local opened = crate(shop, false)
+    opened.explored = true -- RequestItemsForContainerPacket.java:46-47：先設成打開過再裝填
+    fill(opened)
+    check(aliceMark(64).ch > 0, "22g2 玩家第一次打開的箱子不算，就算伺服器上他的位置還在 2 格外")
+    fill(crate(shop, false))
+    check(aliceMark(64).rh > 0, "22h 沒有人在裡面、沒拿過的箱子重裝：已刷新")
+    -- 主人不在線：記在作者檔，下次同步補
+    clearedAgain()
+    local was = online
+    online = { P.bob }
+    saveRound()
+    restart()
+    before = #sent
+    fill(crate(shop, true), false)
+    CS.author(HEX_ALICE, "alice")
+    check(aliceMark(64).rh > 0 and #sentSince(before, "clrTeamUpsert", "bob") == 1, "22i 主人離線、作者檔還沒載入也改到")
+    online = was
+    -- 開服前的事件（索引還沒載入）不收，也不丟錯
+    CS.index = nil
+    fill(crate(shop, true), false)
+    check(C.fillN == 0, "22j 開服前不收")
+    restart()
+    -- 一次補整棟 200 箱、另一棟 200 箱：各只刷新一次
+    clearedAgain()
+    before = #sent
+    for _ = 1, 200 do
+        for _, d in ipairs({ shop, other }) do
+            local c = crate(d, true)
+            fire("OnFillContainer", "pharmacy", "crate", c)
+            c.looted = false
+        end
+    end
+    tickServer(1)
+    check(aliceMark(64).rh > 0 and aliceMark(96).rh > 0 and #sentSince(before, "clrRefreshed", "alice") == 1,
+        "22k 兩棟各補 200 箱：一次通知")
+    -- 中心在同一個 chunk 的兩棟小店：只動補了貨的；兩棟都補就都改
+    local small = { building(200, 64, 3, 3), building(204, 64, 3, 3) }
+    poi[small[1]], poi[small[2]] = true, true
+    local function smallAgain()
+        for i = 1, 2 do
+            local old, m = aliceMark(small[i].getX(), 3), C.newMark(small[i].getX(), 64, 3, 3)
+            m.vh, m.ch, m.cs, m.n, m.oh, m.rs = 100, 300, "m", 2, 100, old and old.rs or 0
+            tsend("alice", "clrPut", { marks = { wire(m) }, share = true })
+        end
+    end
+    smallAgain()
+    fill(crate(small[1], true), false)
+    check(aliceMark(200, 3).rh > 0 and aliceMark(204, 3).ch > 0 and aliceMark(204, 3).rs == 0,
+        "22l 同一個 chunk 的隔壁小店不變")
+    smallAgain()
+    for i = 1, 2 do
+        local c = crate(small[i], true)
+        fire("OnFillContainer", "pharmacy", "crate", c)
+        c.looted = false
+    end
+    tickServer(1)
+    check(aliceMark(200, 3).rh > 0 and aliceMark(204, 3).rh > 0, "22m 同一個 chunk 的兩棟都補貨：都改")
+    -- 中心互含、外框不同的兩層：只動補了貨的那一層
+    local up, down = building(400, 64, 16, 16), building(401, 64, 14, 14)
+    poi[up], poi[down] = true, true
+    local wires = {}
+    for i, d in ipairs({ up, down }) do
+        local m = C.newMark(d.getX(), d.getY(), d.getW(), d.getH())
+        m.vh, m.ch, m.cs, m.n, m.oh = 100, 300, "m", 2, 100
+        wires[i] = wire(m)
+    end
+    tsend("alice", "clrPut", { marks = wires, share = true })
+    check(C.same(aliceMark(400), aliceMark(401, 14)), "22n0 前提：兩層中心互含")
+    fill(crate(down, true), false)
+    check(aliceMark(400).ch > 0 and aliceMark(400).rs == 0 and aliceMark(401, 14).rh > 0, "22n 另一層補貨，這一層不變")
+    -- 同一批有一箱的清單被別的 MOD 拿掉：其他棟照改
+    clearedAgain()
+    local broken = crate(up, true)
+    fire("OnFillContainer", "pharmacy", "crate", broken)
+    fire("OnFillContainer", "pharmacy", "crate", crate(shop, false))
+    broken.looted, broken.n = false, nil
+    tickServer(1)
+    check(aliceMark(64).rh > 0 and aliceMark(400).ch > 0, "22o 一箱沒有清單：跳過，同一批其他棟照改")
+    MinidoracatMiniMapResourceAPI = realApi
 end
 
 print("cleared share assertions " .. assertions .. ", failures " .. failures)

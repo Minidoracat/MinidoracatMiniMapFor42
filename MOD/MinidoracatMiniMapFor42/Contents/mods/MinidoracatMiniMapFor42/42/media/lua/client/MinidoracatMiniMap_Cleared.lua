@@ -30,7 +30,7 @@
 --   逾時被引擎丟掉的那次兩個都回 true，TransactionManager.java）；原版 perform 會把 transactionId 清成 0（:509-510）、
 --   被拒走 forceStop 不會到 perform（:161-166）。單機＝來源容器物品數變少（perform 裡
 --   transferItem，:501-503）。搬移當下先同步目前建築（CL.sync），不等下一次 CHECK_TICKS。
---   來源要是目前這棟的計入容器（CL.counted，同翻過）；身上、背包、載具、屍體、地上的不算。多人只有「拿過」或已清空、
+--   來源要是目前這棟的計入容器（C.counted，同翻過）；身上、背包、載具、屍體、地上的不算。多人只有「拿過」或已清空、
 --   已刷新的才上傳（C.relevant；2026-11-08 使用者裁定）。
 -- 再走進去比對（B1）：進門的整棟掃描「被拿過的容器數變少、物品總數變多」＝補過貨（LootRespawn.java:156-161 會把
 --   hasBeenLooted 改回 false），標「已刷新」（同 B2、B3，留到下次走進去）。自己拿東西、搬走家具都是反方向。
@@ -49,6 +49,8 @@
 --   會上傳的那本。
 -- 單機的 B2：LoadChunk（IsoChunk.java:3969）時 chunk:isNewChunk()（IsoChunk.java:5170，存檔不存在而重新生成才為真）
 --   ＝那個 chunk 被重置，碰到它的已清空／有進度標記改「已刷新」。多人由伺服器做（server/MinidoracatMiniMapClearedShare.lua）。
+-- 單機的 B4：箱子被重新裝填（C.noteFill）就改「已刷新」，不必走進去。多人的資源點由伺服器做；多人的其他房子伺服器
+--   沒有資料，還是靠 B1。
 -- 狀態改變（新去過、第一次有進度、清空、刷新、隊友的已清空）才 CL.bump；提示文字在停留時現查。
 -- helper 全掛 CL（主 chunk local 上限）。
 local Core = MinidoracatMiniMapCore
@@ -663,11 +665,6 @@ function CL.visit(pn, s, def)
 end
 
 -- 容器掃描 ----------------------------------------------------------------------------
-function CL.excluded(o)
-    return instanceof(o, "IsoDeadBody") or instanceof(o, "IsoThumpable") or instanceof(o, "IsoCompost")
-        or instanceof(o, "IsoWorldInventoryObject")
-end
-
 -- 外框蓋到的每個 chunk 都已載入
 function CL.loaded(m)
     local cell = getCell()
@@ -682,7 +679,7 @@ function CL.loaded(m)
 end
 
 -- 進門掃描排了還沒完成（s.entering，只在記憶體）：照樣記翻過，但自動判斷等 finish（見 CL.searched）。
--- job.t＝排程當下的拿過（F3 看的是進門前有沒有拿過，不看掃描期間剛拿的）
+-- job.t＝排程當下的拿過（F3 看的是進門前有沒有拿過，不看掃描期間剛拿的）；job.g＝排程當下的刷新次數（CL.refresh）
 function CL.queue(pn, s, m, def, phase)
     if phase == "enter" then s.entering = m end
     for i = 1, CL.jobN do
@@ -691,7 +688,7 @@ function CL.queue(pn, s, m, def, phase)
     end
     local rooms = def:getRooms()
     local job = { pn = pn, slot = s, mark = m, phase = phase, rooms = rooms, rn = rooms and rooms:size() or 0,
-        ri = 0, n = 0, l = 0, i = 0, seen = {}, full = CL.loaded(m), t = m.t }
+        ri = 0, n = 0, l = 0, i = 0, seen = {}, full = CL.loaded(m), t = m.t, g = m.g }
     CL.jobN = CL.jobN + 1
     CL.jobs[CL.jobN] = job
     if not CL.hooked then
@@ -706,7 +703,7 @@ function CL.onSquare(m, sq, fn)
     for k = 0, objs:size() - 1 do
         local o = objs:get(k)
         local cc = o and o:getContainerCount() or 0
-        if cc > 0 and not CL.excluded(o) then
+        if cc > 0 and not C.excluded(o) then
             kinds = kinds or {} -- 同一格同類型的第幾個
             for c = 0, cc - 1 do
                 local cont = o:getContainerByIndex(c)
@@ -768,6 +765,7 @@ end
 
 function CL.step()
     local t0 = getTimestampMs()
+    CL.drainFills() -- 先於掃描：補貨發生在掃到一半時，這次掃描要作廢（CL.tick 每 10 個 tick 才確認一次，會來不及）
     while CL.jobN > 0 do
         local job = CL.jobs[1]
         local ok, done = pcall(CL.stepJob, job, t0)
@@ -792,8 +790,14 @@ function CL.finish(job)
     if held then s.entering = nil end
     if m.dead or CL.slots[job.pn] ~= s then return end
     local C = CL.codec()
+    if m.g ~= job.g then
+        -- 掃到一半被刷新：數字混了補貨前的，丟掉；人還在這棟就從頭掃（掃完前照樣壓著自動判斷）
+        if s.cur == m and s.curOwn then CL.queue(job.pn, s, m, s.lastDef, "enter") end
+        return
+    end
     if not job.full then
-        if s.cur == m then s.rescanAt = getTimestampMs() + CL.RESCAN_MS end
+        -- 站在同一筆的另一個 def（curOwn 為假）不補掃：掃到的是那一層的數字
+        if s.cur == m and s.curOwn then s.rescanAt = getTimestampMs() + CL.RESCAN_MS end
         -- 掃描期間壓著的自動判斷：沒整棟載入，照舊用上次的容器數判
         if held and s.cur == m then
             local was = C.relevant(m)
@@ -860,16 +864,9 @@ function CL.autoCheck(m)
     return true
 end
 
--- 計入的容器（翻過、拿過共用；同整棟掃描：格子上的物件，不算屍體、玩家蓋的箱子、堆肥箱、地上物品，
--- 也不算角色身上與載具——它們是 IsoMovingObject，不在 sq:getObjects 裡）：回容器所在的格子
-function CL.counted(cont)
-    local o = cont and cont:getParent()
-    if not o or CL.excluded(o) or instanceof(o, "IsoMovingObject") then return nil end
-    return o:getSquare()
-end
--- 容器在目前這棟：回容器鍵；不計或在別棟回 nil
+-- 容器在目前這棟：回容器鍵；不計（C.counted，翻過、拿過共用，同整棟掃描）或在別棟回 nil
 function CL.keyHere(s, cont)
-    local sq = CL.counted(cont)
+    local sq = CL.codec().counted(cont)
     local bd = sq and sq:getBuildingDef()
     if not (bd and bd:getIDString() == s.lastDefId) then return nil end
     local key = nil
@@ -1028,15 +1025,14 @@ end
 -- 刷新時數就會早於本機最後一次掃描）。伺服器那筆現在不是已刷新（之後又清空過）只記下序號
 function CL.applyRefresh(pn, srv)
     local s = CL.slots[pn]
-    local m = s and CL.findIn(s.store, srv, false)
+    -- 伺服器存的就是這台上傳的外框：只認完全一樣的，中心互含的另一層不動
+    local m = s and CL.findIn(s.store, srv, true)
     if not m or srv.rs <= (m.rs or 0) then return false end
     m.rs = srv.rs
     CL.dirty(s, m)
     if srv.rh <= 0 then return false end
-    local C = CL.codec()
-    C.refresh(m, srv.rh)
+    CL.refresh(s, m, srv.rh)
     m.u = nil -- 伺服器那份已經是刷新後的狀態
-    CL.bump(m)
     return true
 end
 
@@ -1049,20 +1045,35 @@ function CL.chunkXY(chunk)
     return nil
 end
 
--- 這個 chunk 重新生成：碰到它的已清空／有進度標記改已刷新（一個 chunk 只在一格裡，CL.GRID）
+-- m.g＝刷新過幾次（只在記憶體）：排著還沒掃完的工作靠它作廢（CL.finish）
+function CL.refresh(s, m, rh)
+    CL.codec().refresh(m, rh)
+    m.g = (m.g or 0) + 1
+    CL.dirty(s, m)
+    CL.bump(m)
+end
+
+-- 單機看到這棟補了貨或重新生成：已清空／有進度的改已刷新；只有去過的不改標，但補貨前的比對基準一樣作廢（之後手動標
+-- 已清空，走進去不能拿它再算一次）
+function CL.renewed(s, m)
+    if m.ch > 0 or m.s > 0 then return CL.refresh(s, m, CL.now()) end
+    m.g = (m.g or 0) + 1
+    if m.l > 0 or m.t > 0 then
+        m.l, m.t = 0, 0 -- B1 的兩條比對各看一個
+        CL.dirty(s, m)
+    end
+end
+
+-- 這個 chunk 重新生成：碰到它的標記都通知（一個 chunk 只在一格裡，CL.GRID）
 function CL.refreshChunk(s, cx, cy)
-    local C, now = CL.codec(), CL.now()
+    local C = CL.codec()
     local k = CL.cellKey(cx * C.CHUNK, cy * C.CHUNK)
     for b = 1, 2 do
         local list = CL.cells(b == 1 and s.store or s.homes)[k]
         for i = 1, list and list.n or 0 do
             local m = list[i]
             -- 沒走進去過的（vh＝0，手動標的）不算：isNewChunk 第一次生成也是真（IsoChunk.java:2260、:5170）
-            if (m.ch > 0 or m.s > 0) and m.vh > 0 and C.touchesChunk(m, cx, cy) then
-                C.refresh(m, now)
-                CL.dirty(s, m)
-                CL.bump(m)
-            end
+            if m.vh > 0 and C.touchesChunk(m, cx, cy) then CL.renewed(s, m) end
         end
     end
 end
@@ -1106,6 +1117,37 @@ function CL.catchUp(s)
     for i = 1, CL.newN do CL.refreshChunk(s, CL.newChunks[i][1], CL.newChunks[i][2]) end
 end
 
+-- 單機 B4 ----------------------------------------------------------------------------
+function CL.occupied(def)
+    for pn = 0, 3 do
+        local p = getSpecificPlayer(pn)
+        if p and CL.codec().beside(p, def) then return true end
+    end
+    return false
+end
+function CL.onFill(_, _, cont)
+    if isClient() or isServer() then return end
+    CL.codec().noteFill(cont, CL.occupied)
+end
+-- 這棟補了貨。只認同一本裡外框一樣的那筆（同 B1）：外框一樣、分類不同的可能是疊在同一處的另一棟（地下酒吧與上面的
+-- 民宅），不走 CL.find。分割畫面還沒加入的玩家也要改到：先把有帳號檔的 slot 建起來
+function CL.restocked(def)
+    if not CL.adopted then
+        CL.adopted = true
+        CL.adopt()
+    end
+    local box = CL.defBox(def)
+    for pn = 0, 3 do
+        local s = CL.slots[pn]
+        local m = s and CL.findIn(box.home and s.homes or s.store, box, true)
+        if m then CL.renewed(s, m) end
+    end
+end
+function CL.drainFills()
+    local C = CL.codec()
+    if C.fillN > 0 then C.eachRestocked(CL.restocked) end
+end
+
 -- 換建築：去過判定、進門／出門掃描；同一棟時到期補掃（CL.tick 每 CHECK_TICKS、CL.onTransfer 搬移當下）
 function CL.sync(pn, s, p, nowMs)
     local def = p:getCurrentBuildingDef()
@@ -1143,10 +1185,12 @@ function CL.tick()
         end
         if CL.slots[pn] then CL.saveDue(CL.slots[pn], nowMs) end
     end
+    CL.drainFills()
 end
 
 Events.OnTick.Add(CL.tick)
 Events.LoadChunk.Add(CL.onLoadChunk)
+Events.OnFillContainer.Add(CL.onFill)
 Events.OnSave.Add(CL.flush)
 Events.OnCreatePlayer.Add(function(pn)
     local s = CL.slots[pn]
